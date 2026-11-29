@@ -1,0 +1,539 @@
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  Download,
+  Film,
+  Image as ImageIcon,
+  Pause,
+  Play,
+  RotateCcw,
+  Square,
+  Volume2,
+  VolumeX,
+} from 'lucide-react';
+import { JerseyConcept } from '../types/jersey';
+import {
+  CANVAS_HEIGHT,
+  CANVAS_WIDTH,
+  renderStaticFlatSketchPlate,
+  renderVideoFrame,
+} from '../engine/jerseyRenderer';
+import {
+  AudioPlaybackController,
+  startStudioAudioEngine,
+  VIDEO_DURATION_SEC,
+} from '../engine/studioAudio';
+import { subscribeCrestLoaded } from '../engine/crestRenderer';
+import type { RecordedVideoAsset } from './SocialPublishPanel';
+
+interface VideoStageProps {
+  concept: JerseyConcept;
+  currentTime: number;
+  onTimeChange: (timeSec: number) => void;
+  narrationBase64: string | null;
+  narrationEnabled: boolean;
+  onToggleNarration: () => void;
+  crestVersion: number;
+  onVideoExported?: (asset: RecordedVideoAsset) => void;
+  exportRequestNonce?: number;
+  onExportStateChange?: (exporting: boolean) => void;
+}
+
+function formatClock(sec: number): string {
+  const clamped = Math.max(0, Math.min(VIDEO_DURATION_SEC, sec));
+  const whole = Math.floor(clamped);
+  const tenths = Math.floor((clamped - whole) * 10);
+  return `${String(whole).padStart(2, '0')}.${tenths}s`;
+}
+
+function getPreferredVideoMime(): { mimeType: string; ext: string } {
+  const candidates = [
+    { mimeType: 'video/mp4;codecs=avc1.42E01E,mp4a.40.2', ext: 'mp4' },
+    { mimeType: 'video/webm;codecs=vp9,opus', ext: 'webm' },
+    { mimeType: 'video/webm;codecs=vp8,opus', ext: 'webm' },
+    { mimeType: 'video/webm', ext: 'webm' },
+  ];
+  for (const c of candidates) {
+    if (typeof MediaRecorder !== 'undefined' && MediaRecorder.isTypeSupported(c.mimeType)) {
+      return c;
+    }
+  }
+  return { mimeType: 'video/webm', ext: 'webm' };
+}
+
+export const VideoStage: React.FC<VideoStageProps> = ({
+  concept,
+  currentTime,
+  onTimeChange,
+  narrationBase64,
+  narrationEnabled,
+  onToggleNarration,
+  crestVersion,
+  onVideoExported,
+  exportRequestNonce = 0,
+  onExportStateChange,
+}) => {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const rafRef = useRef<number | null>(null);
+  const audioRef = useRef<AudioPlaybackController | null>(null);
+  const recorderRef = useRef<MediaRecorder | null>(null);
+  const exportCancelledRef = useRef<boolean>(false);
+
+  const [isPlaying, setIsPlaying] = useState(false);
+  const [sfxEnabled, setSfxEnabled] = useState(true);
+  const [isExporting, setIsExporting] = useState(false);
+  const [exportProgress, setExportProgress] = useState(0);
+  const [exportMessage, setExportMessage] = useState<string | null>(null);
+  const [exportError, setExportError] = useState<string | null>(null);
+  const [loadedTick, setLoadedTick] = useState(0);
+  const lastExportNonceRef = useRef(exportRequestNonce);
+
+  useEffect(() => {
+    onExportStateChange?.(isExporting);
+  }, [isExporting, onExportStateChange]);
+
+  const stopAudio = useCallback(() => {
+    if (audioRef.current) {
+      audioRef.current.stop();
+      audioRef.current = null;
+    }
+  }, []);
+
+  const stopPlayback = useCallback(() => {
+    if (rafRef.current !== null) {
+      cancelAnimationFrame(rafRef.current);
+      rafRef.current = null;
+    }
+    stopAudio();
+    setIsPlaying(false);
+  }, [stopAudio]);
+
+  // Repaint automatically when an official crest image or webfont finishes loading
+  useEffect(() => {
+    const unsubCrest = subscribeCrestLoaded(() => {
+      setLoadedTick((n) => n + 1);
+    });
+    let cancelled = false;
+    const onFontsDone = () => {
+      if (!cancelled) setLoadedTick((n) => n + 1);
+    };
+    if (typeof document !== 'undefined' && 'fonts' in document) {
+      document.fonts.ready.then(onFontsDone).catch(() => {});
+      document.fonts.addEventListener?.('loadingdone', onFontsDone);
+    }
+    return () => {
+      cancelled = true;
+      unsubCrest();
+      if (typeof document !== 'undefined' && 'fonts' in document) {
+        document.fonts.removeEventListener?.('loadingdone', onFontsDone);
+      }
+    };
+  }, []);
+
+  // Paint frame whenever concept, currentTime, or crest updates
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    renderVideoFrame(ctx, concept, currentTime);
+  }, [concept, currentTime, loadedTick, crestVersion]);
+
+  useEffect(() => {
+    return () => {
+      stopPlayback();
+    };
+  }, [stopPlayback]);
+
+  const conceptIdRef = useRef(concept.id);
+  useEffect(() => {
+    if (conceptIdRef.current !== concept.id) {
+      conceptIdRef.current = concept.id;
+      if (isPlaying && !isExporting) {
+        stopPlayback();
+      }
+    }
+  }, [concept.id, isPlaying, isExporting, stopPlayback]);
+
+  const handlePlayPause = async () => {
+    if (isExporting) return;
+
+    if (isPlaying) {
+      stopPlayback();
+      return;
+    }
+
+    const startOffset = currentTime >= VIDEO_DURATION_SEC - 0.15 ? 0 : currentTime;
+    onTimeChange(startOffset);
+    setIsPlaying(true);
+
+    if (sfxEnabled || (narrationEnabled && narrationBase64)) {
+      try {
+        audioRef.current = await startStudioAudioEngine({
+          concept,
+          startOffsetSec: startOffset,
+          narrationBase64,
+          narrationEnabled,
+          sfxEnabled,
+          captureForExport: false,
+          muteSpeakers: false,
+        });
+      } catch (err) {
+        console.warn('Audio playback skipped:', err);
+      }
+    }
+
+    const startWallMs = performance.now();
+    const tick = (nowMs: number) => {
+      const elapsed = startOffset + (nowMs - startWallMs) / 1000;
+      if (elapsed >= VIDEO_DURATION_SEC) {
+        onTimeChange(VIDEO_DURATION_SEC);
+        stopPlayback();
+        return;
+      }
+      onTimeChange(elapsed);
+      rafRef.current = requestAnimationFrame(tick);
+    };
+    rafRef.current = requestAnimationFrame(tick);
+  };
+
+  const handleRestart = () => {
+    if (isExporting) return;
+    stopPlayback();
+    onTimeChange(0);
+  };
+
+  const handleToggleSfx = () => {
+    const next = !sfxEnabled;
+    setSfxEnabled(next);
+    if (!next && isPlaying) {
+      stopAudio();
+    }
+  };
+
+  const handleDownloadStaticPng = () => {
+    const offscreen = document.createElement('canvas');
+    renderStaticFlatSketchPlate(offscreen, concept);
+    const url = offscreen.toDataURL('image/png');
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `molde-2d-${concept.clubId}.png`;
+    a.click();
+  };
+
+  const handleCancelExport = () => {
+    exportCancelledRef.current = true;
+    if (recorderRef.current && recorderRef.current.state !== 'inactive') {
+      recorderRef.current.stop();
+    }
+    stopPlayback();
+    setIsExporting(false);
+    setExportProgress(0);
+    setExportMessage(null);
+  };
+
+  const handleExportVideo = async () => {
+    if (isExporting) return;
+    stopPlayback();
+    setExportError(null);
+    setExportMessage(null);
+
+    if (typeof MediaRecorder === 'undefined') {
+      setExportError('Seu navegador não suporta exportação direta via MediaRecorder.');
+      return;
+    }
+
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    exportCancelledRef.current = false;
+    setIsExporting(true);
+    setExportProgress(0);
+
+    try {
+      renderVideoFrame(ctx, concept, 0);
+      onTimeChange(0);
+
+      const audioController = await startStudioAudioEngine({
+        concept,
+        startOffsetSec: 0,
+        narrationBase64,
+        narrationEnabled,
+        sfxEnabled,
+        captureForExport: true,
+        muteSpeakers: !sfxEnabled && !(narrationEnabled && narrationBase64),
+      });
+      audioRef.current = audioController;
+
+      const videoStream = canvas.captureStream(30);
+      const tracks: MediaStreamTrack[] = [...videoStream.getVideoTracks()];
+      if (audioController.stream) {
+        tracks.push(...audioController.stream.getAudioTracks());
+      }
+      const combinedStream = new MediaStream(tracks);
+
+      const { mimeType, ext } = getPreferredVideoMime();
+      const chunks: BlobPart[] = [];
+      const recorder = new MediaRecorder(combinedStream, {
+        mimeType,
+        videoBitsPerSecond: 6_500_000,
+      });
+      recorderRef.current = recorder;
+
+      recorder.ondataavailable = (ev) => {
+        if (ev.data && ev.data.size > 0) {
+          chunks.push(ev.data);
+        }
+      };
+
+      recorder.onstop = () => {
+        stopAudio();
+        if (!exportCancelledRef.current && chunks.length > 0) {
+          const blob = new Blob(chunks, { type: mimeType });
+          onVideoExported?.({
+            blob,
+            ext,
+            mimeType,
+            clubId: concept.clubId,
+            clubName: concept.clubName,
+            createdAt: Date.now(),
+          });
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = `manto-lab-${concept.clubId}-1080x1920.${ext}`;
+          a.click();
+          setTimeout(() => URL.revokeObjectURL(url), 10_000);
+          setExportMessage(
+            `Vídeo 1080×1920 (${VIDEO_DURATION_SEC.toFixed(0)}s, .${ext}) exportado e anexado ao painel de publicação.`
+          );
+        }
+        setIsExporting(false);
+        setExportProgress(0);
+      };
+
+      recorder.start(250);
+      const startWallMs = performance.now();
+
+      const recordTick = (nowMs: number) => {
+        if (exportCancelledRef.current) return;
+        const elapsed = (nowMs - startWallMs) / 1000;
+        if (elapsed >= VIDEO_DURATION_SEC) {
+          renderVideoFrame(ctx, concept, VIDEO_DURATION_SEC);
+          onTimeChange(VIDEO_DURATION_SEC);
+          setExportProgress(100);
+          if (recorder.state !== 'inactive') {
+            recorder.stop();
+          }
+          return;
+        }
+        renderVideoFrame(ctx, concept, elapsed);
+        onTimeChange(elapsed);
+        setExportProgress(Math.min(99, Math.round((elapsed / VIDEO_DURATION_SEC) * 100)));
+        rafRef.current = requestAnimationFrame(recordTick);
+      };
+      rafRef.current = requestAnimationFrame(recordTick);
+    } catch (err) {
+      stopPlayback();
+      setIsExporting(false);
+      setExportError(
+        err instanceof Error ? err.message : 'Falha ao gravar o vídeo 1080×1920.'
+      );
+    }
+  };
+
+  useEffect(() => {
+    if (exportRequestNonce > lastExportNonceRef.current) {
+      lastExportNonceRef.current = exportRequestNonce;
+      void handleExportVideo();
+    }
+  });
+
+  return (
+    <div className="bg-white border border-[#E4E4E0] rounded-2xl p-5 flex flex-col gap-4">
+      <div className="flex items-center justify-between gap-4">
+        <div>
+          <h2 className="font-display text-lg font-semibold tracking-tight text-[#111113]">
+            Prévia Vertical 9:16
+          </h2>
+          <p className="text-xs text-[#6B6B72] mt-0.5 tabular-nums">
+            1080 × 1920 px · 19.0s · Reels, TikTok, Shorts e Facebook
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={handleDownloadStaticPng}
+          className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-[#111113] bg-[#F4F4F0] hover:bg-[#EAEAE4] rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          title="Baixar prancha estática 2D em alta resolução"
+        >
+          <ImageIcon className="w-3.5 h-3.5" />
+          Molde PNG
+        </button>
+      </div>
+
+      {/* True 1080x1920 Canvas framed in crisp 9:16 studio viewport */}
+      <div className="relative mx-auto w-full max-w-[332px] aspect-[9/16] bg-[#111113] rounded-xl overflow-hidden border border-[#27272A]">
+        <canvas
+          ref={canvasRef}
+          width={CANVAS_WIDTH}
+          height={CANVAS_HEIGHT}
+          className="w-full h-full object-contain block"
+        />
+
+        {isExporting && (
+          <div className="absolute inset-x-3 bottom-3 bg-[#111113]/92 backdrop-blur-sm border border-white/15 rounded-xl p-3 text-white">
+            <div className="flex items-center justify-between text-xs mb-2">
+              <span className="font-medium">Renderizando 1080×1920...</span>
+              <span className="font-mono tabular-nums">{exportProgress}%</span>
+            </div>
+            <div className="w-full h-1.5 bg-white/15 rounded-full overflow-hidden">
+              <div
+                className="h-full bg-[#2563EB] transition-[width] duration-150"
+                style={{ width: `${exportProgress}%` }}
+              />
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Timeline Scrubber */}
+      <div className="flex flex-col gap-2">
+        <div className="flex items-center justify-between text-xs font-mono text-[#52525B] tabular-nums">
+          <span>{formatClock(currentTime)}</span>
+          <span>19.0s</span>
+        </div>
+        <input
+          type="range"
+          min={0}
+          max={VIDEO_DURATION_SEC}
+          step={0.05}
+          value={currentTime}
+          disabled={isExporting}
+          onChange={(e) => {
+            if (isPlaying) stopPlayback();
+            onTimeChange(Number(e.target.value));
+          }}
+          aria-label="Linha do tempo da animação do vídeo"
+          className="w-full accent-[#2563EB] cursor-pointer h-1.5 bg-[#E4E4E0] rounded-lg"
+        />
+
+        {/* Quick 5-Stage Scrub Tabs */}
+        <div className="grid grid-cols-5 gap-1 pt-1">
+          {concept.stageCaptions.map((stage, idx) => {
+            const active =
+              currentTime >= stage.startSec &&
+              (idx === concept.stageCaptions.length - 1
+                ? currentTime <= stage.endSec
+                : currentTime < stage.endSec);
+            return (
+              <button
+                key={stage.id}
+                type="button"
+                disabled={isExporting}
+                onClick={() => {
+                  if (isPlaying) stopPlayback();
+                  onTimeChange(stage.startSec + 0.35);
+                }}
+                className={`px-1.5 py-1.5 text-[11px] font-medium rounded-md transition-colors truncate cursor-pointer ${
+                  active
+                    ? 'bg-[#111113] text-white'
+                    : 'bg-[#F4F4F0] text-[#52525B] hover:text-[#111113]'
+                }`}
+              >
+                {stage.label}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Transport & Contextual Audio Controls */}
+      <div className="flex items-center justify-between gap-2 pt-1 border-t border-[#ECECE7]">
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            disabled={isExporting}
+            onClick={handlePlayPause}
+            className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-white bg-[#111113] hover:bg-[#27272A] rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
+          >
+            {isPlaying ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
+            {isPlaying ? 'Pausar' : 'Reproduzir'}
+          </button>
+
+          <button
+            type="button"
+            disabled={isExporting}
+            onClick={handleRestart}
+            className="p-2 text-[#52525B] hover:text-[#111113] hover:bg-[#F4F4F0] rounded-lg transition-colors cursor-pointer disabled:opacity-50"
+            aria-label="Reiniciar vídeo"
+            title="Reiniciar do início"
+          >
+            <RotateCcw className="w-4 h-4" />
+          </button>
+
+          <button
+            type="button"
+            onClick={handleToggleSfx}
+            className={`inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              sfxEnabled
+                ? 'bg-[#F4F4F0] text-[#111113]'
+                : 'bg-[#F4F4F0] text-[#A1A1AA]'
+            }`}
+            title="Cliques de mouse e digitação sincronizados"
+          >
+            {sfxEnabled ? <Volume2 className="w-3.5 h-3.5" /> : <VolumeX className="w-3.5 h-3.5" />}
+            Cliques
+          </button>
+        </div>
+
+        <button
+          type="button"
+          onClick={onToggleNarration}
+          className={`px-3 py-1.5 text-xs font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+            narrationEnabled && narrationBase64
+              ? 'bg-[#2563EB]/10 text-[#2563EB]'
+              : 'bg-[#F4F4F0] text-[#52525B] hover:text-[#111113]'
+          }`}
+        >
+          {narrationBase64
+            ? narrationEnabled
+              ? 'Voz IA ativa'
+              : 'Voz IA pausada'
+            : 'Sem voz IA'}
+        </button>
+      </div>
+
+      {/* Primary Video Export Action */}
+      <div className="pt-1 flex flex-col gap-2">
+        {isExporting ? (
+          <button
+            type="button"
+            onClick={handleCancelExport}
+            className="w-full inline-flex items-center justify-center gap-2 px-4 py-3 text-sm font-semibold text-[#B91C1C] bg-[#FEF2F2] hover:bg-[#FEE2E2] rounded-xl transition-colors cursor-pointer"
+          >
+            <Square className="w-4 h-4" />
+            Cancelar gravação ({exportProgress}%)
+          </button>
+        ) : (
+          <button
+            type="button"
+            onClick={handleExportVideo}
+            className="w-full inline-flex items-center justify-center gap-2 px-4 py-3 text-sm font-semibold text-white bg-[#2563EB] hover:bg-[#1D4ED8] rounded-xl transition-colors cursor-pointer"
+          >
+            <Film className="w-4 h-4" />
+            Exportar Vídeo 1080×1920 (19s)
+          </button>
+        )}
+
+        {exportMessage && (
+          <p className="text-xs text-[#15803D] flex items-center gap-1.5">
+            <Download className="w-3.5 h-3.5 shrink-0" />
+            <span>{exportMessage}</span>
+          </p>
+        )}
+        {exportError && <p className="text-xs text-[#B91C1C]">{exportError}</p>}
+      </div>
+    </div>
+  );
+};

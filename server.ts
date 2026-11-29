@@ -1,0 +1,584 @@
+import 'dotenv/config';
+import express from 'express';
+import fs from 'fs';
+import path from 'path';
+import { fileURLToPath } from 'url';
+import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
+import { registerSocialRoutes } from './server/socialService';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
+const PORT = Number(process.env.PORT || 3000);
+
+// Official team crest URLs for all 60 Brazilian Série A, Série B & Série C clubs (100% HTTP 200 verified PNGs)
+// Served same-origin via /api/crest/:clubId so HTML5 Canvas captureStream() stays CORS-safe!
+const CLUB_CREST_URLS: Record<string, string> = {
+  // Série A (20)
+  flamengo: 'https://a.espncdn.com/i/teamlogos/soccer/500/819.png',
+  palmeiras: 'https://a.espncdn.com/i/teamlogos/soccer/500/2029.png',
+  'sao-paulo': 'https://a.espncdn.com/i/teamlogos/soccer/500/2026.png',
+  corinthians: 'https://a.espncdn.com/i/teamlogos/soccer/500/874.png',
+  botafogo: 'https://a.espncdn.com/i/teamlogos/soccer/500/6086.png',
+  fluminense: 'https://a.espncdn.com/i/teamlogos/soccer/500/3445.png',
+  vasco: 'https://a.espncdn.com/i/teamlogos/soccer/500/3454.png',
+  'atletico-mg': 'https://a.espncdn.com/i/teamlogos/soccer/500/7632.png',
+  cruzeiro: 'https://a.espncdn.com/i/teamlogos/soccer/500/2022.png',
+  gremio: 'https://a.espncdn.com/i/teamlogos/soccer/500/6273.png',
+  internacional: 'https://a.espncdn.com/i/teamlogos/soccer/500/1936.png',
+  bahia: 'https://a.espncdn.com/i/teamlogos/soccer/500/9967.png',
+  fortaleza: 'https://a.espncdn.com/i/teamlogos/soccer/500/6272.png',
+  santos: 'https://a.espncdn.com/i/teamlogos/soccer/500/2674.png',
+  vitoria: 'https://a.espncdn.com/i/teamlogos/soccer/500/3457.png',
+  juventude: 'https://a.espncdn.com/i/teamlogos/soccer/500/6270.png',
+  bragantino: 'https://a.espncdn.com/i/teamlogos/soccer/500/6079.png',
+  sport: 'https://a.espncdn.com/i/teamlogos/soccer/500/7635.png',
+  ceara: 'https://a.espncdn.com/i/teamlogos/soccer/500/9969.png',
+  mirassol: 'https://a.espncdn.com/i/teamlogos/soccer/500/9169.png',
+  // Série B (20)
+  'athletico-pr': 'https://a.espncdn.com/i/teamlogos/soccer/500/3458.png',
+  coritiba: 'https://a.espncdn.com/i/teamlogos/soccer/500/3456.png',
+  goias: 'https://a.espncdn.com/i/teamlogos/soccer/500/3395.png',
+  'america-mg': 'https://a.espncdn.com/i/teamlogos/soccer/500/6154.png',
+  criciuma: 'https://a.espncdn.com/i/teamlogos/soccer/500/9971.png',
+  cuiaba: 'https://a.espncdn.com/i/teamlogos/soccer/500/17313.png',
+  'atletico-go': 'https://a.espncdn.com/i/teamlogos/soccer/500/10357.png',
+  avai: 'https://a.espncdn.com/i/teamlogos/soccer/500/9966.png',
+  chapecoense: 'https://a.espncdn.com/i/teamlogos/soccer/500/9318.png',
+  paysandu: 'https://a.espncdn.com/i/teamlogos/soccer/500/15424.png',
+  remo: 'https://a.espncdn.com/i/teamlogos/soccer/500/4936.png',
+  'vila-nova': 'https://a.espncdn.com/i/teamlogos/soccer/500/9973.png',
+  novorizontino: 'https://a.espncdn.com/i/teamlogos/soccer/500/18127.png',
+  'operario-pr': 'https://a.espncdn.com/i/teamlogos/soccer/500/18187.png',
+  crb: 'https://a.espncdn.com/i/teamlogos/soccer/500/9970.png',
+  amazonas: 'https://a.espncdn.com/i/teamlogos/soccer/500/21888.png',
+  'botafogo-sp': 'https://a.espncdn.com/i/teamlogos/soccer/500/10281.png',
+  ferroviaria: 'https://a.espncdn.com/i/teamlogos/soccer/500/18126.png',
+  'volta-redonda': 'https://a.espncdn.com/i/teamlogos/soccer/500/4806.png',
+  'athletic-club': 'https://a.espncdn.com/i/teamlogos/soccer/500/20851.png',
+  // Série C (20)
+  'ponte-preta': 'https://a.espncdn.com/i/teamlogos/soccer/500/3459.png',
+  guarani: 'https://a.espncdn.com/i/teamlogos/soccer/500/3448.png',
+  ituano: 'https://a.espncdn.com/i/teamlogos/soccer/500/4774.png',
+  brusque: 'https://a.espncdn.com/i/teamlogos/soccer/500/18428.png',
+  nautico: 'https://a.espncdn.com/i/teamlogos/soccer/500/7633.png',
+  figueirense: 'https://a.espncdn.com/i/teamlogos/soccer/500/3461.png',
+  csa: 'https://a.espncdn.com/i/teamlogos/soccer/500/7531.png',
+  abc: 'https://a.espncdn.com/i/teamlogos/soccer/500/9965.png',
+  londrina: 'https://a.espncdn.com/i/teamlogos/soccer/500/17333.png',
+  confianca: 'https://a.espncdn.com/i/teamlogos/soccer/500/4875.png',
+  tombense: 'https://a.espncdn.com/i/teamlogos/soccer/500/17339.png',
+  'botafogo-pb': 'https://a.espncdn.com/i/teamlogos/soccer/500/17317.png',
+  ypiranga: 'https://a.espncdn.com/i/teamlogos/soccer/500/4935.png',
+  caxias: 'https://a.espncdn.com/i/teamlogos/soccer/500/17131.png',
+  'sao-bernardo': 'https://a.espncdn.com/i/teamlogos/soccer/500/11268.png',
+  maringa:
+    'https://upload.wikimedia.org/wikipedia/commons/thumb/d/d4/Maring%C3%A1_Futebol_Clube_logo.svg/500px-Maring%C3%A1_Futebol_Clube_logo.svg.png',
+  anapolis: 'https://a.espncdn.com/i/teamlogos/soccer/500/18424.png',
+  retro: 'https://upload.wikimedia.org/wikipedia/pt/4/4b/Retr%C3%B4_FC_Brasil-PE_%28BRA%29.png',
+  itabaiana: 'https://a.espncdn.com/i/teamlogos/soccer/500/6214.png',
+  floresta: 'https://a.espncdn.com/i/teamlogos/soccer/500/18958.png',
+};
+
+const crestBufferCache = new Map<string, { data: Buffer; contentType: string }>();
+
+function getGeminiClient(): GoogleGenAI {
+  const apiKey = process.env.GEMINI_API_KEY;
+  if (!apiKey) {
+    throw new Error('GEMINI_API_KEY não configurada nas variáveis de ambiente.');
+  }
+  return new GoogleGenAI({
+    apiKey,
+    httpOptions: {
+      headers: {
+        'User-Agent': 'aistudio-build',
+      },
+    },
+  });
+}
+
+function isTransientDemandError(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err);
+  return (
+    msg.includes('503') ||
+    msg.includes('UNAVAILABLE') ||
+    msg.includes('high demand') ||
+    msg.includes('429') ||
+    msg.includes('overloaded')
+  );
+}
+
+async function sleep(ms: number) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function generateWithRetryAndFailover<T>(
+  run: (model: string) => Promise<T>,
+  models: string[]
+): Promise<T> {
+  let lastError: unknown;
+  for (const model of models) {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        return await run(model);
+      } catch (err) {
+        lastError = err;
+        if (!isTransientDemandError(err)) {
+          throw err;
+        }
+        await sleep(550 * (attempt + 1));
+      }
+    }
+  }
+  throw lastError;
+}
+
+async function startServer() {
+  const app = express();
+  app.set('trust proxy', 1);
+  app.use(express.json({ limit: '4mb' }));
+
+  app.get('/api/health', (_req, res) => {
+    res.json({ ok: true });
+  });
+
+  // Persistent 90-day OAuth & direct publishing routes for YouTube, Facebook & Instagram
+  registerSocialRoutes(app);
+
+  // Same-origin official club crest proxy with in-memory caching (prevents Canvas CORS taint)
+  app.get('/api/crest/:clubId', async (req, res) => {
+    const { clubId } = req.params;
+    const url = CLUB_CREST_URLS[clubId];
+    if (!url) {
+      res.status(404).end();
+      return;
+    }
+
+    const cached = crestBufferCache.get(clubId);
+    if (cached) {
+      res.setHeader('Content-Type', cached.contentType);
+      res.setHeader('Cache-Control', 'public, max-age=86400');
+      res.send(cached.data);
+      return;
+    }
+
+    try {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 5000);
+      const upstream = await fetch(url, {
+        signal: controller.signal,
+        headers: {
+          'User-Agent': 'MantoLabFootballStudio/1.0 (https://mantolab.local; contact@mantolab.local)',
+        },
+      });
+      clearTimeout(timer);
+
+      if (!upstream.ok) {
+        res.status(404).end();
+        return;
+      }
+
+      const contentType = upstream.headers.get('content-type') || 'image/png';
+      const arrayBuf = await upstream.arrayBuffer();
+      const buf = Buffer.from(arrayBuf);
+      if (buf.length < 200) {
+        res.status(404).end();
+        return;
+      }
+
+      crestBufferCache.set(clubId, { data: buf, contentType });
+      res.setHeader('Content-Type', contentType);
+      res.setHeader('Cache-Control', 'public, max-age=86400');
+      res.send(buf);
+    } catch {
+      res.status(404).end();
+    }
+  });
+
+  app.post('/api/concept', async (req, res) => {
+    try {
+      const { club, referenceHint, kitEdition } = req.body as {
+        club?: {
+          id: string;
+          name: string;
+          shortName: string;
+          chestWordmark: string;
+          defaultBackName: string;
+          division: string;
+          city: string;
+          state: string;
+          founded: number;
+          nickname: string;
+          mascot: string;
+          iconicNumber: string;
+          colors: {
+            primary: string;
+            secondary: string;
+            accent: string;
+            trim: string;
+            collar: string;
+            boardTint: string;
+          };
+        };
+        referenceHint?: string;
+        kitEdition?: string;
+      };
+
+      if (!club || !club.name) {
+        res.status(400).json({ error: 'Dados do clube são obrigatórios.' });
+        return;
+      }
+
+      const ai = getGeminiClient();
+
+      const prompt = `Crie um conceito PROFISSIONAL e REALISTA de camisa de futebol 2D (molde técnico flat-sketch frente e costas estilo CorelDRAW) para o clube brasileiro:
+- Clube: ${club.name} (${club.division})
+- Cidade/Estado: ${club.city}, ${club.state}
+- Fundação: ${club.founded}
+- Apelido: ${club.nickname}
+- Cores oficiais base: primária ${club.colors.primary}, secundária ${club.colors.secondary}, destaque ${club.colors.accent}, friso ${club.colors.trim}
+- Número icônico sugerido: ${club.iconicNumber}
+- Edição desejada: ${kitEdition || 'tradicional'} (pode ser tradicional, all-black, all-white, retro ou futurista)
+${referenceHint ? `- Referência de modelagem escolhida: ${referenceHint}` : ''}
+
+REGRAS OBRIGATÓRIAS DE DESIGN FUTEBOLÍSTICO:
+1. O conceito DEVE fazer total sentido com a história e cultura real do ${club.name}. PROIBIDO sugerir elementos infantis, carinhas, solzinhos, chamas aleatórias ou desenhos sem nexo.
+2. Funda 3 pilares reais de camisas profissionais: CLÁSSICO (gola polo listrada, gola V canelada, gola padre ou punhos trabalhados), ATUAL (recortes laterais anatômicos, faixa lateral limpa, moldura com vivo, uma faixa horizontal passando atrás do escudo, trama jacquard/colmeia/mosaico, degradê limpo, escudo oficial no peito esquerdo ou centralizado) e FUTURISTA (geometria limpa, painéis ergonômicos tipo ampulheta, halftone reticulado ou conceito All-Black / All-White monocromático quando adequado).
+3. Se a edição for "all-black", use paleta toda em tons de preto/grafite sofisticados e crestColorMode="all-black". Se for "all-white", use branco/off-white/prata e crestColorMode="all-white". Caso contrário, respeite fielmente as cores do clube e garanta alto contraste entre primary, secondary e accent/trim.
+4. ATENÇÃO AOS NOMES E TIPOGRAFIA NA CAMISA: Defina "chestWordmark" como o nome POPULAR e CONCISO do clube (ex: "${club.chestWordmark || club.name.toUpperCase()}", MÁXIMO 14 caracteres — NUNCA escreva nomes burocráticos longos como "ASSOCIAÇÃO CHAPECOENSE DE FUTEBOL" ou "CLUBE DE REGATAS DO FLAMENGO" para não ficar pequeno ou cortado!). Defina "backName" também curto (máx 12 caracteres, ex: "${club.defaultBackName || club.shortName}"). Para "fontStyle", priorize fontes com pegada street/retrô de futebol ("retro-arch-serif" para arco retrô itálico estilo anos 90/2000, "street-blackletter" para gótica streetwear blokecore, "vintage-slab-arch" para arco vintage serifado de clube, "street-script" para script retrô street, "y2k-street-wide" para streetwear Y2K largo, além de "classic-serif" ou "pro-grotesque") variando o estilo de acordo com a identidade do clube!
+5. O campo narrationScript deve ser em português brasileiro natural (~19 segundos, 42 a 55 palavras), começando EXATAMENTE com: "Como seriam as camisas dos times se fossem feitas por mim?", explicando os detalhes reais da camisa criada e TERMINANDO OBRIGATORIAMENTE com uma chamada para seguir a página (ex: "Já segue a página para não perder o próximo time e comenta qual clube você quer ver amanhã!").`;
+
+      const responseSchema = {
+        type: Type.OBJECT,
+        properties: {
+          conceptTitle: {
+            type: Type.STRING,
+            description: 'Nome editorial marcante do conceito da camisa (máx 4 palavras).',
+          },
+          editionSubtitle: {
+            type: Type.STRING,
+            description: 'Subtítulo curto (ex: Releitura 1914 · Modelagem Pro).',
+          },
+          creativePitch: {
+            type: Type.STRING,
+            description: 'Resumo criativo realista de 1 a 2 frases coerente com o clube.',
+          },
+          kitEdition: {
+            type: Type.STRING,
+            enum: ['tradicional', 'all-black', 'all-white', 'retro', 'futurista'],
+          },
+          palette: {
+            type: Type.OBJECT,
+            properties: {
+              primary: { type: Type.STRING },
+              secondary: { type: Type.STRING },
+              accent: { type: Type.STRING },
+              trim: { type: Type.STRING },
+              collar: { type: Type.STRING },
+              boardTint: { type: Type.STRING },
+            },
+            required: ['primary', 'secondary', 'accent', 'trim', 'collar', 'boardTint'],
+          },
+          collarStyle: {
+            type: Type.STRING,
+            enum: [
+              'polo-striped',
+              'v-rib-striped',
+              'v-kinetic-split',
+              'crew-rib-modern',
+              'polo-placket',
+              'mandarin-notch',
+              'crew-striped-piping',
+            ],
+          },
+          panelStyle: {
+            type: Type.STRING,
+            enum: [
+              'clean-none',
+              'lateral-stripe',
+              'tapered-pro-sides',
+              'piping-frame-pro',
+              'aura-hourglass',
+              'raglan-classic',
+              'raglan-arch',
+            ],
+          },
+          patternStyle: {
+            type: Type.STRING,
+            enum: [
+              'solid-clean',
+              'chest-horizontal-band',
+              'vertical-pinstripes',
+              'bold-vertical-stripes',
+              'double-pinstripe-pro',
+              'horizontal-hoops',
+              'diagonal-sash',
+              'diagonal-sash-reverse',
+              'gradient-fade',
+              'halftone-band',
+              'half-and-half',
+              'jacquard-weave',
+              'honeycomb-hoops',
+              'azulejo-mosaic',
+            ],
+          },
+          detailStyle: {
+            type: Type.STRING,
+            enum: [
+              'none',
+              'shoulder-tri-stripes',
+              'side-chevrons',
+              'ornamental-side-tape',
+              'cuff-jacquard-band',
+              'hem-gussets',
+            ],
+          },
+          fontStyle: {
+            type: Type.STRING,
+            enum: [
+              'retro-arch-serif',
+              'street-blackletter',
+              'vintage-slab-arch',
+              'street-script',
+              'y2k-street-wide',
+              'classic-serif',
+              'pro-grotesque',
+            ],
+          },
+          crestPosition: {
+            type: Type.STRING,
+            enum: ['left', 'center'],
+          },
+          crestColorMode: {
+            type: Type.STRING,
+            enum: ['official', 'monochrome', 'all-black', 'all-white', 'gold'],
+          },
+          backNumber: {
+            type: Type.STRING,
+          },
+          chestWordmark: {
+            type: Type.STRING,
+          },
+          backName: {
+            type: Type.STRING,
+          },
+          fusion: {
+            type: Type.OBJECT,
+            properties: {
+              classico: { type: Type.STRING },
+              atual: { type: Type.STRING },
+              futurista: { type: Type.STRING },
+            },
+            required: ['classico', 'atual', 'futurista'],
+          },
+          narrationScript: {
+            type: Type.STRING,
+          },
+          stageHighlights: {
+            type: Type.OBJECT,
+            properties: {
+              blueprintNote: { type: Type.STRING },
+              blocksNote: { type: Type.STRING },
+              futuristicNote: { type: Type.STRING },
+              ctaNote: { type: Type.STRING },
+            },
+            required: ['blueprintNote', 'blocksNote', 'futuristicNote', 'ctaNote'],
+          },
+          socialCaption: {
+            type: Type.STRING,
+          },
+          hashtags: {
+            type: Type.ARRAY,
+            items: { type: Type.STRING },
+          },
+        },
+        required: [
+          'conceptTitle',
+          'editionSubtitle',
+          'creativePitch',
+          'kitEdition',
+          'palette',
+          'collarStyle',
+          'panelStyle',
+          'patternStyle',
+          'detailStyle',
+          'fontStyle',
+          'crestPosition',
+          'crestColorMode',
+          'backNumber',
+          'chestWordmark',
+          'backName',
+          'fusion',
+          'narrationScript',
+          'stageHighlights',
+          'socialCaption',
+          'hashtags',
+        ],
+      };
+
+      // Automatic retry + failover from gemini-4-hydrogen to gemini-3.1-flash-lite on 503 UNAVAILABLE
+      const response = await generateWithRetryAndFailover(
+        (model) =>
+          ai.models.generateContent({
+            model,
+            contents: prompt,
+            config: {
+              ...(model === 'gemini-4-hydrogen'
+                ? { thinkingConfig: { thinkingLevel: ThinkingLevel.LOW } }
+                : {}),
+              systemInstruction:
+                'Você é um designer sênior de uniformes de futebol profissional (estilo Adidas/Nike/Umbro/Kappa pro flat-sketch 2D no CorelDRAW). Nunca invente elementos infantis ou desconexos. Responda apenas no JSON estruturado em português do Brasil.',
+              responseMimeType: 'application/json',
+              responseSchema,
+            },
+          }),
+        ['gemini-4-hydrogen', 'gemini-3.1-flash-lite']
+      );
+
+      const raw = (response.text ?? '').trim();
+      if (!raw) {
+        res.status(502).json({ error: 'Resposta vazia ao gerar conceito.' });
+        return;
+      }
+
+      const parsed = JSON.parse(raw);
+      res.json({ concept: parsed });
+    } catch (error: unknown) {
+      console.error('[/api/concept] Error:', error);
+      if (isTransientDemandError(error)) {
+        res.status(503).json({
+          error:
+            'O serviço de IA está com alta demanda neste instante. Aguarde alguns segundos e clique em "Recriar Conceito IA" novamente — você já pode editar o molde e exportar o vídeo normalmente.',
+        });
+        return;
+      }
+      const message =
+        error instanceof Error ? error.message : 'Erro desconhecido ao gerar conceito com IA.';
+      res.status(500).json({ error: message });
+    }
+  });
+
+  app.post('/api/narrate', async (req, res) => {
+    try {
+      const { script, voiceName } = req.body as { script?: string; voiceName?: string };
+      if (!script || !script.trim()) {
+        res.status(400).json({ error: 'Texto da narração é obrigatório.' });
+        return;
+      }
+
+      const apiKey = process.env.GEMINI_API_KEY;
+      if (!apiKey) {
+        res.status(500).json({ error: 'GEMINI_API_KEY não configurada no servidor.' });
+        return;
+      }
+
+      const allowedVoices = ['Puck', 'Charon', 'Kore', 'Fenrir', 'Zephyr'];
+      const selectedVoice = allowedVoices.includes(voiceName ?? '') ? voiceName! : 'Puck';
+
+      const aiBeta = new GoogleGenAI({
+        apiKey,
+        apiVersion: 'v1beta',
+        httpOptions: {
+          headers: {
+            'User-Agent': 'aistudio-build',
+          },
+        },
+      });
+
+      const runTts = async (withSpeechMetadata: boolean) =>
+        aiBeta.models.generateContent({
+          model: 'gemini-3.8-flash-lite-tts',
+          contents: [
+            {
+              role: 'user',
+              parts: [
+                withSpeechMetadata
+                  ? {
+                      text: script.trim(),
+                      speechMetadata: {
+                        style:
+                          'Criador brasileiro de design esportivo, dicção natural, envolvente e objetiva em português do Brasil',
+                      },
+                    }
+                  : {
+                      text: `Narre em português do Brasil com energia natural de vídeo curto: ${script.trim()}`,
+                    },
+              ],
+            },
+          ],
+          config: {
+            responseModalities: ['AUDIO'],
+            speechConfig: {
+              voiceConfig: {
+                prebuiltVoiceConfig: { voiceName: selectedVoice },
+              },
+            },
+          },
+        });
+
+      let response;
+      try {
+        response = await generateWithRetryAndFailover(() => runTts(true), ['gemini-3.8-flash-lite-tts']);
+      } catch (firstErr) {
+        const msg = firstErr instanceof Error ? firstErr.message : String(firstErr);
+        if (msg.includes('INVALID_ARGUMENT') || msg.includes('400')) {
+          response = await generateWithRetryAndFailover(() => runTts(false), ['gemini-3.8-flash-lite-tts']);
+        } else {
+          throw firstErr;
+        }
+      }
+
+      const base64Audio = response.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
+      if (!base64Audio) {
+        res.status(502).json({ error: 'Não foi possível sintetizar o áudio da narração.' });
+        return;
+      }
+
+      res.json({
+        audioBase64: base64Audio,
+        mimeType: 'audio/wav',
+      });
+    } catch (error: unknown) {
+      console.error('[/api/narrate] Error:', error);
+      if (isTransientDemandError(error)) {
+        res.status(503).json({
+          error:
+            'O serviço de voz está com alta demanda agora. Tente novamente em alguns segundos.',
+        });
+        return;
+      }
+      const message =
+        error instanceof Error ? error.message : 'Erro ao sintetizar narração em áudio.';
+      res.status(500).json({ error: message });
+    }
+  });
+
+  const distPath = path.resolve(__dirname, 'dist');
+  const isCompiledServer = path.basename(process.argv[1] || '') === 'server.js';
+  const useStaticDist =
+    process.env.NODE_ENV === 'production' ||
+    (isCompiledServer && fs.existsSync(path.join(distPath, 'index.html')));
+
+  if (!useStaticDist) {
+    const { createServer: createViteServer } = await import('vite');
+    const vite = await createViteServer({
+      server: { middlewareMode: true },
+      appType: 'spa',
+    });
+    app.use(vite.middlewares);
+  } else {
+    app.use(express.static(distPath));
+    app.get('*', (_req, res) => {
+      res.sendFile(path.join(distPath, 'index.html'));
+    });
+  }
+
+  app.listen(PORT, '0.0.0.0', () => {
+    console.log(`Manto Lab server running on http://0.0.0.0:${PORT}`);
+  });
+}
+
+startServer().catch((err) => {
+  console.error('Failed to start server:', err);
+  process.exit(1);
+});

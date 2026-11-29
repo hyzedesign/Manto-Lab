@@ -1,0 +1,6 @@
+{
+  "name": "Manto Lab",
+  "description": "Estúdio diário de conceitos 2D para camisas de times brasileiros da Série A e Série B com gerador de vídeos verticais 1080x1920 no estilo CorelDRAW.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

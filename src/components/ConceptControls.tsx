@@ -1,0 +1,531 @@
+import React, { useRef, useState } from 'react';
+import { Check, Copy, Mic, RotateCcw, Save, Upload } from 'lucide-react';
+import {
+  CollarStyle,
+  CrestColorMode,
+  CrestPosition,
+  DetailStyle,
+  FontStyle,
+  JerseyConcept,
+  KitEdition,
+  PanelStyle,
+  PatternStyle,
+} from '../types/jersey';
+
+interface ConceptControlsProps {
+  concept: JerseyConcept;
+  onUpdateConcept: (patch: Partial<JerseyConcept>) => void;
+  onUpdatePalette: (key: keyof JerseyConcept['palette'], value: string) => void;
+  onApplyKitEdition: (edition: KitEdition) => void;
+  onUploadCustomCrest: (dataUrl: string) => void;
+  onResetCustomCrest: () => void;
+  hasCustomCrest: boolean;
+  onGenerateNarration: () => void;
+  isGeneratingNarration: boolean;
+  narrationReady: boolean;
+  narrationError: string | null;
+  conceptError: string | null;
+  onSaveToArchive: () => void;
+  savedJustNow: boolean;
+}
+
+const EDITION_OPTIONS: Array<{ value: KitEdition; label: string }> = [
+  { value: 'tradicional', label: 'Tradicional' },
+  { value: 'all-black', label: 'All-Black' },
+  { value: 'all-white', label: 'All-White' },
+  { value: 'retro', label: 'Retrô' },
+  { value: 'futurista', label: 'Futurista' },
+];
+
+const COLLAR_OPTIONS: Array<{ value: CollarStyle; label: string }> = [
+  { value: 'polo-striped', label: 'Polo Listrada Clássica' },
+  { value: 'v-rib-striped', label: 'Gola V Canelada Dupla' },
+  { value: 'v-kinetic-split', label: 'Gola V Recorte Cinético' },
+  { value: 'crew-rib-modern', label: 'Gola Redonda Canelada' },
+  { value: 'polo-placket', label: 'Polo com Vista Retrô' },
+  { value: 'mandarin-notch', label: 'Gola Padre Recorte V' },
+  { value: 'crew-striped-piping', label: 'Gola Redonda Friso Duplo' },
+];
+
+const PANEL_OPTIONS: Array<{ value: PanelStyle; label: string }> = [
+  { value: 'clean-none', label: 'Limpo (Sem Recorte e Laterais)' },
+  { value: 'lateral-stripe', label: 'Faixa Lateral' },
+  { value: 'tapered-pro-sides', label: 'Laterais Curvas Pro' },
+  { value: 'piping-frame-pro', label: 'Moldura com Vivo Lateral' },
+  { value: 'aura-hourglass', label: 'Ampulheta Futurista' },
+  { value: 'raglan-classic', label: 'Raglan Clássica' },
+  { value: 'raglan-arch', label: 'Arco Raglan Retrô' },
+];
+
+const PATTERN_OPTIONS: Array<{ value: PatternStyle; label: string }> = [
+  { value: 'solid-clean', label: 'Lisa Profissional' },
+  { value: 'chest-horizontal-band', label: 'Uma Faixa (Horizontal no Escudo)' },
+  { value: 'vertical-pinstripes', label: 'Risca de Giz Fina' },
+  { value: 'bold-vertical-stripes', label: 'Listras Verticais Clássicas' },
+  { value: 'double-pinstripe-pro', label: 'Listras Duplas com Filete' },
+  { value: 'horizontal-hoops', label: 'Faixas Horizontais' },
+  { value: 'diagonal-sash', label: 'Faixa Transversal (Esq → Dir)' },
+  { value: 'diagonal-sash-reverse', label: 'Faixa Transversal Invertida (Dir → Esq)' },
+  { value: 'gradient-fade', label: 'Degradê Vertical Pro' },
+  { value: 'halftone-band', label: 'Degradê Reticulado (Halftone)' },
+  { value: 'half-and-half', label: 'Bipartida (Meio a Meio)' },
+  { value: 'jacquard-weave', label: 'Trama Jacquard Losangos' },
+  { value: 'honeycomb-hoops', label: 'Colmeia Hexagonal Tonal' },
+  { value: 'azulejo-mosaic', label: 'Mosaico Geométrico Tonal' },
+];
+
+const DETAIL_OPTIONS: Array<{ value: DetailStyle; label: string }> = [
+  { value: 'none', label: 'Limpo (Sem Adorno Extra)' },
+  { value: 'shoulder-tri-stripes', label: 'Três Listras nos Ombros' },
+  { value: 'side-chevrons', label: 'Chevrons Laterais 90s' },
+  { value: 'ornamental-side-tape', label: 'Fita Geométrica Lateral' },
+  { value: 'cuff-jacquard-band', label: 'Punhos Trabalhados Premium' },
+  { value: 'hem-gussets', label: 'Recorte Triangular na Barra' },
+];
+
+const FONT_OPTIONS: Array<{ value: FontStyle; label: string }> = [
+  { value: 'retro-arch-serif', label: 'Arco Retrô Itálico (V1 Street)' },
+  { value: 'street-blackletter', label: 'Gótica Streetwear (Blokecore)' },
+  { value: 'vintage-slab-arch', label: 'Arco Vintage Clube (Serifada)' },
+  { value: 'street-script', label: 'Script Retrô Street (90s)' },
+  { value: 'y2k-street-wide', label: 'Streetwear Y2K Wide' },
+  { value: 'classic-serif', label: 'Editorial Serifada (Clássica)' },
+  { value: 'pro-grotesque', label: 'Pro Moderna (Esportiva)' },
+];
+
+const CREST_COLOR_OPTIONS: Array<{ value: CrestColorMode; label: string }> = [
+  { value: 'official', label: 'Cores Oficiais' },
+  { value: 'all-black', label: 'All-Black (Preto Tonal)' },
+  { value: 'all-white', label: 'All-White (Branco Tonal)' },
+  { value: 'gold', label: 'Dourado Especial' },
+  { value: 'monochrome', label: 'Monocromático (Cor Destaque)' },
+];
+
+export const ConceptControls: React.FC<ConceptControlsProps> = ({
+  concept,
+  onUpdateConcept,
+  onUpdatePalette,
+  onApplyKitEdition,
+  onUploadCustomCrest,
+  onResetCustomCrest,
+  hasCustomCrest,
+  onGenerateNarration,
+  isGeneratingNarration,
+  narrationReady,
+  narrationError,
+  conceptError,
+  onSaveToArchive,
+  savedJustNow,
+}) => {
+  const [copiedSocial, setCopiedSocial] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  const handleCopyCaption = async () => {
+    const fullText = `${concept.socialCaption}\n\n${concept.hashtags.join(' ')}`;
+    try {
+      await navigator.clipboard.writeText(fullText);
+      setCopiedSocial(true);
+      setTimeout(() => setCopiedSocial(false), 2200);
+    } catch {
+      // Clipboard fallback ignored silently
+    }
+  };
+
+  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        onUploadCustomCrest(reader.result);
+      }
+    };
+    reader.readAsDataURL(file);
+    e.target.value = '';
+  };
+
+  return (
+    <div className="flex flex-col gap-6">
+      {/* Concept Overview & 3-Era Fusion */}
+      <section className="bg-white border border-[#E4E4E0] rounded-2xl p-6 flex flex-col gap-5">
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div className="max-w-xl">
+            <p className="text-xs text-[#6B6B72]">
+              {concept.editionSubtitle} ·{' '}
+              {concept.source === 'ai' ? 'Conceito gerado por IA' : 'Base editorial do ateliê'}
+            </p>
+            <h2 className="font-display text-2xl font-bold tracking-tight text-[#111113] mt-1">
+              {concept.conceptTitle}
+            </h2>
+            <p className="text-sm text-[#52525B] leading-relaxed mt-2">
+              {concept.creativePitch}
+            </p>
+          </div>
+
+          <button
+            type="button"
+            onClick={onSaveToArchive}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-[#111113] bg-[#F4F4F0] hover:bg-[#EAEAE4] rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            {savedJustNow ? (
+              <Check className="w-3.5 h-3.5 text-[#15803D]" />
+            ) : (
+              <Save className="w-3.5 h-3.5" />
+            )}
+            {savedJustNow ? 'Salvo no acervo' : 'Salvar no acervo'}
+          </button>
+        </div>
+
+        {conceptError && (
+          <div className="text-xs text-[#B91C1C] bg-[#FEF2F2] border border-[#FECACA] rounded-lg px-3.5 py-2.5">
+            {conceptError}
+          </div>
+        )}
+
+        {/* 3-Era Fusion Breakdown */}
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-5 pt-4 border-t border-[#ECECE7]">
+          <div>
+            <h3 className="text-xs font-semibold text-[#111113]">01. Clássico</h3>
+            <p className="text-xs text-[#52525B] leading-relaxed mt-1.5">
+              {concept.fusion.classico}
+            </p>
+          </div>
+          <div className="md:border-l md:border-[#ECECE7] md:pl-5">
+            <h3 className="text-xs font-semibold text-[#111113]">02. Atual</h3>
+            <p className="text-xs text-[#52525B] leading-relaxed mt-1.5">
+              {concept.fusion.atual}
+            </p>
+          </div>
+          <div className="md:border-l md:border-[#ECECE7] md:pl-5">
+            <h3 className="text-xs font-semibold text-[#111113]">03. Futurista</h3>
+            <p className="text-xs text-[#52525B] leading-relaxed mt-1.5">
+              {concept.fusion.futurista}
+            </p>
+          </div>
+        </div>
+
+        {/* Kit Edition Presets (Tradicional, All-Black, All-White, Retrô, Futurista) */}
+        <div className="pt-5 border-t border-[#ECECE7] flex flex-col gap-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h3 className="font-display text-base font-semibold text-[#111113]">
+              Edição, Molde 2D & Escudo Oficial
+            </h3>
+            <div className="flex flex-wrap items-center gap-1 p-1 bg-[#F4F4F0] rounded-lg">
+              {EDITION_OPTIONS.map((ed) => {
+                const active = concept.kitEdition === ed.value;
+                return (
+                  <button
+                    key={ed.value}
+                    type="button"
+                    onClick={() => onApplyKitEdition(ed.value)}
+                    className={`px-2.5 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                      active
+                        ? 'bg-white text-[#111113] shadow-xs'
+                        : 'text-[#52525B] hover:text-[#111113]'
+                    }`}
+                  >
+                    {ed.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Structural Molde Controls */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+            <label className="flex flex-col gap-1">
+              <span className="text-xs text-[#52525B]">Gola Estruturada</span>
+              <select
+                value={concept.collarStyle}
+                onChange={(e) =>
+                  onUpdateConcept({ collarStyle: e.target.value as CollarStyle })
+                }
+                className="text-xs font-medium text-[#111113] bg-[#F8F8F6] border border-[#E4E4E0] rounded-lg px-2.5 py-2"
+              >
+                {COLLAR_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <label className="flex flex-col gap-1">
+              <span className="text-xs text-[#52525B]">Recorte & Laterais</span>
+              <select
+                value={concept.panelStyle}
+                onChange={(e) =>
+                  onUpdateConcept({ panelStyle: e.target.value as PanelStyle })
+                }
+                className="text-xs font-medium text-[#111113] bg-[#F8F8F6] border border-[#E4E4E0] rounded-lg px-2.5 py-2"
+              >
+                {PANEL_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <label className="flex flex-col gap-1">
+              <span className="text-xs text-[#52525B]">Padronagem</span>
+              <select
+                value={concept.patternStyle}
+                onChange={(e) =>
+                  onUpdateConcept({ patternStyle: e.target.value as PatternStyle })
+                }
+                className="text-xs font-medium text-[#111113] bg-[#F8F8F6] border border-[#E4E4E0] rounded-lg px-2.5 py-2"
+              >
+                {PATTERN_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <label className="flex flex-col gap-1">
+              <span className="text-xs text-[#52525B]">Detalhe Esportivo</span>
+              <select
+                value={concept.detailStyle}
+                onChange={(e) =>
+                  onUpdateConcept({ detailStyle: e.target.value as DetailStyle })
+                }
+                className="text-xs font-medium text-[#111113] bg-[#F8F8F6] border border-[#E4E4E0] rounded-lg px-2.5 py-2"
+              >
+                {DETAIL_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+
+          {/* Official Crest Position, Color Mode & Custom Crest Upload */}
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div className="flex flex-col gap-1">
+              <span className="text-xs text-[#52525B]">Posição do Escudo</span>
+              <div className="grid grid-cols-2 gap-1 p-1 bg-[#F4F4F0] rounded-lg">
+                {(
+                  [
+                    ['left', 'Peito Esquerdo'],
+                    ['center', 'Centralizado'],
+                  ] as Array<[CrestPosition, string]>
+                ).map(([pos, label]) => (
+                  <button
+                    key={pos}
+                    type="button"
+                    onClick={() => onUpdateConcept({ crestPosition: pos })}
+                    className={`px-2 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
+                      concept.crestPosition === pos
+                        ? 'bg-white text-[#111113] shadow-xs'
+                        : 'text-[#52525B] hover:text-[#111113]'
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <label className="flex flex-col gap-1">
+              <span className="text-xs text-[#52525B]">Cor do Escudo</span>
+              <select
+                value={concept.crestColorMode}
+                onChange={(e) =>
+                  onUpdateConcept({ crestColorMode: e.target.value as CrestColorMode })
+                }
+                className="text-xs font-medium text-[#111113] bg-[#F8F8F6] border border-[#E4E4E0] rounded-lg px-2.5 py-2"
+              >
+                {CREST_COLOR_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <div className="flex flex-col gap-1">
+              <span className="text-xs text-[#52525B]">Escudo Personalizado (Opcional)</span>
+              <div className="flex items-center gap-1.5">
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept="image/png,image/svg+xml,image/webp"
+                  onChange={handleFileChange}
+                  className="hidden"
+                />
+                <button
+                  type="button"
+                  onClick={() => fileInputRef.current?.click()}
+                  className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-medium text-[#111113] bg-[#F4F4F0] hover:bg-[#EAEAE4] rounded-lg transition-colors whitespace-nowrap cursor-pointer"
+                >
+                  <Upload className="w-3.5 h-3.5" />
+                  {hasCustomCrest ? 'Trocar PNG' : 'Enviar PNG'}
+                </button>
+                {hasCustomCrest && (
+                  <button
+                    type="button"
+                    onClick={onResetCustomCrest}
+                    className="p-2 text-[#52525B] hover:text-[#111113] bg-[#F4F4F0] rounded-lg cursor-pointer"
+                    title="Voltar ao escudo oficial"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+
+          {/* Front Sponsor Text, Back Name (Player/Club), Back Number & Font Style */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+            <label className="flex flex-col gap-1">
+              <span className="text-xs text-[#52525B]">Nome na Frente (Patrocinador)</span>
+              <input
+                type="text"
+                maxLength={24}
+                value={concept.chestWordmark}
+                onChange={(e) => onUpdateConcept({ chestWordmark: e.target.value })}
+                className="text-xs font-medium text-[#111113] bg-[#F8F8F6] border border-[#E4E4E0] rounded-lg px-3 py-2"
+              />
+            </label>
+
+            <label className="flex flex-col gap-1">
+              <span className="text-xs text-[#52525B]">Nome nas Costas (Jogador/Clube)</span>
+              <input
+                type="text"
+                maxLength={24}
+                value={concept.backName}
+                onChange={(e) => onUpdateConcept({ backName: e.target.value })}
+                className="text-xs font-medium text-[#111113] bg-[#F8F8F6] border border-[#E4E4E0] rounded-lg px-3 py-2"
+              />
+            </label>
+
+            <label className="flex flex-col gap-1">
+              <span className="text-xs text-[#52525B]">Número nas Costas</span>
+              <input
+                type="text"
+                maxLength={2}
+                value={concept.backNumber}
+                onChange={(e) =>
+                  onUpdateConcept({ backNumber: e.target.value.replace(/[^0-9]/g, '') })
+                }
+                className="text-xs font-mono font-medium text-[#111113] bg-[#F8F8F6] border border-[#E4E4E0] rounded-lg px-3 py-2 tabular-nums"
+              />
+            </label>
+
+            <label className="flex flex-col gap-1">
+              <span className="text-xs text-[#52525B]">Estilo da Fonte</span>
+              <select
+                value={concept.fontStyle ?? 'retro-arch-serif'}
+                onChange={(e) =>
+                  onUpdateConcept({ fontStyle: e.target.value as FontStyle })
+                }
+                className="text-xs font-medium text-[#111113] bg-[#F8F8F6] border border-[#E4E4E0] rounded-lg px-2.5 py-2"
+              >
+                {FONT_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+
+          {/* Interactive Color Swatches */}
+          <div className="flex flex-wrap items-center gap-4 pt-1">
+            {(
+              [
+                ['primary', 'Base'],
+                ['secondary', 'Recorte'],
+                ['accent', 'Destaque'],
+                ['trim', 'Vivo/Friso'],
+                ['collar', 'Gola'],
+              ] as Array<[keyof JerseyConcept['palette'], string]>
+            ).map(([key, label]) => (
+              <label key={key} className="flex items-center gap-2 cursor-pointer">
+                <input
+                  type="color"
+                  value={concept.palette[key]}
+                  onChange={(e) => onUpdatePalette(key, e.target.value)}
+                  className="w-7 h-7 rounded-md border border-black/15 cursor-pointer bg-transparent p-0"
+                />
+                <div className="flex flex-col">
+                  <span className="text-[11px] font-medium text-[#111113] leading-tight">
+                    {label}
+                  </span>
+                  <span className="text-[10px] font-mono text-[#6B6B72] uppercase">
+                    {concept.palette[key]}
+                  </span>
+                </div>
+              </label>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      {/* Narration Script & Social Post Copy */}
+      <section
+        id="roteiro"
+        className="bg-white border border-[#E4E4E0] rounded-2xl p-6 flex flex-col gap-5"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="font-display text-lg font-semibold text-[#111113]">
+              Narração & Roteiro de 19 Segundos
+            </h2>
+            <p className="text-xs text-[#6B6B72] mt-0.5">
+              Voz sintetizada em português acompanhada apenas pelos cliques do mouse e digitação na tela
+            </p>
+          </div>
+
+          <button
+            type="button"
+            onClick={onGenerateNarration}
+            disabled={isGeneratingNarration}
+            className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-white bg-[#111113] hover:bg-[#27272A] rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
+          >
+            <Mic className={`w-3.5 h-3.5 ${isGeneratingNarration ? 'animate-pulse' : ''}`} />
+            {isGeneratingNarration
+              ? 'Sintetizando voz...'
+              : narrationReady
+                ? 'Regerar Narração IA'
+                : 'Gerar Narração em Voz'}
+          </button>
+        </div>
+
+        <textarea
+          rows={3}
+          value={concept.narrationScript}
+          onChange={(e) => onUpdateConcept({ narrationScript: e.target.value })}
+          aria-label="Roteiro da narração do vídeo"
+          className="w-full text-sm text-[#111113] leading-relaxed bg-[#F8F8F6] border border-[#E4E4E0] rounded-xl p-3.5 focus:outline-none focus:ring-2 focus:ring-[#2563EB]/25"
+        />
+
+        {narrationError && <p className="text-xs text-[#B91C1C]">{narrationError}</p>}
+
+        {/* Social Media Caption Ready to Post */}
+        <div className="pt-4 border-t border-[#ECECE7] flex flex-col gap-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-semibold text-[#111113]">
+              Legenda pronta para Instagram, TikTok, YouTube Shorts e Facebook
+            </span>
+            <button
+              type="button"
+              onClick={handleCopyCaption}
+              className="inline-flex items-center gap-1.5 text-xs font-medium text-[#2563EB] hover:underline whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              {copiedSocial ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+              {copiedSocial ? 'Copiado' : 'Copiar legenda'}
+            </button>
+          </div>
+          <p className="text-xs text-[#52525B] leading-relaxed">
+            {concept.socialCaption}{' '}
+            <span className="text-[#2563EB] font-medium">{concept.hashtags.join(' ')}</span>
+          </p>
+        </div>
+      </section>
+    </div>
+  );
+};

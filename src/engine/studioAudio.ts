@@ -1,0 +1,292 @@
+import { JerseyConcept } from '../types/jersey';
+
+export const VIDEO_DURATION_SEC = 19.0;
+
+export type StudioSfxType = 'mouse-down' | 'mouse-up' | 'key-tap';
+
+export interface StudioAudioEvent {
+  timeSec: number;
+  type: StudioSfxType;
+  pitchJitter?: number;
+}
+
+export interface AudioPlaybackController {
+  stop: () => void;
+  audioContext: AudioContext;
+  stream?: MediaStream;
+}
+
+/**
+ * Generates exact, contextual foley timestamps strictly aligned with
+ * the CorelDRAW cursor clicks, swatch drags, and per-character keyboard typing
+ * in `jerseyRenderer.ts`. Zero background music; zero arbitrary sounds.
+ */
+export function computeStudioAudioEvents(concept: JerseyConcept): StudioAudioEvent[] {
+  const events: StudioAudioEvent[] = [];
+
+  // Stage 2 (2.50s - 6.00s): Pen tool Bezier anchor clicks while tracing silhouette & lateral seams
+  const penClicks = [2.56, 3.05, 3.55, 4.05, 4.42, 4.95, 5.42, 5.82];
+  penClicks.forEach((t, i) => {
+    events.push({ timeSec: t, type: 'mouse-down', pitchJitter: (i % 3) * 0.04 });
+  });
+
+  // Stage 3a (6.00s - 7.35s): Pick Primary Swatch (down) -> Drag to torso -> Drop (up)
+  events.push({ timeSec: 6.22, type: 'mouse-down', pitchJitter: 0 });
+  events.push({ timeSec: 7.05, type: 'mouse-up', pitchJitter: 0.05 });
+
+  // Stage 3b (7.35s - 8.75s): Pick Secondary Swatch (down) -> Drag to side panels & collar -> Drop (up)
+  events.push({ timeSec: 7.58, type: 'mouse-down', pitchJitter: -0.02 });
+  events.push({ timeSec: 8.42, type: 'mouse-up', pitchJitter: 0.04 });
+
+  // Stage 3c (8.75s - 10.20s): Drag Pattern / Draw Lateral Details
+  events.push({ timeSec: 8.95, type: 'mouse-down', pitchJitter: 0.02 });
+  events.push({ timeSec: 9.85, type: 'mouse-up', pitchJitter: -0.03 });
+
+  // Stage 4a (10.20s - 11.45s): Drag Official Club Crest from dock -> Drop onto chest
+  events.push({ timeSec: 10.4, type: 'mouse-down', pitchJitter: 0.01 });
+  events.push({ timeSec: 11.18, type: 'mouse-up', pitchJitter: 0.06 });
+
+  // Stage 4b (11.45s - 12.95s): Click chest text box -> Type chestWordmark letter-by-letter
+  events.push({ timeSec: 11.58, type: 'mouse-down', pitchJitter: 0 });
+  const frontChars = (concept.chestWordmark || 'CLUBE').trim().slice(0, 24).length;
+  const frontTypeStart = 11.72;
+  const frontTypeDur = 1.05;
+  for (let i = 0; i < frontChars; i++) {
+    const frac = frontChars <= 1 ? 0 : i / Math.max(1, frontChars - 1);
+    events.push({
+      timeSec: frontTypeStart + frac * frontTypeDur,
+      type: 'key-tap',
+      pitchJitter: ((i * 7) % 5 - 2) * 0.045,
+    });
+  }
+
+  // Stage 4c (12.95s - 14.40s): Click back text box -> Type backName + backNumber letter-by-letter
+  events.push({ timeSec: 13.08, type: 'mouse-down', pitchJitter: -0.02 });
+  const backChars = (concept.backName || concept.clubName).trim().slice(0, 24).length;
+  const backTypeStart = 13.2;
+  const backTypeDur = 0.72;
+  for (let i = 0; i < backChars; i++) {
+    const frac = backChars <= 1 ? 0 : i / Math.max(1, backChars - 1);
+    events.push({
+      timeSec: backTypeStart + frac * backTypeDur,
+      type: 'key-tap',
+      pitchJitter: ((i * 5) % 5 - 2) * 0.05,
+    });
+  }
+
+  // Final stamp of back number (2 quick keystrokes)
+  const numChars = (concept.backNumber || '10').slice(0, 2).length;
+  for (let i = 0; i < numChars; i++) {
+    events.push({
+      timeSec: 14.04 + i * 0.12,
+      type: 'key-tap',
+      pitchJitter: 0.06 * i,
+    });
+  }
+
+  return events.sort((a, b) => a.timeSec - b.timeSec);
+}
+
+function createShortNoiseBuffer(ctx: AudioContext, durationSec = 0.05): AudioBuffer {
+  const len = Math.max(1, Math.floor(ctx.sampleRate * durationSec));
+  const buffer = ctx.createBuffer(1, len, ctx.sampleRate);
+  const data = buffer.getChannelData(0);
+  for (let i = 0; i < len; i++) {
+    // Rapid exponential micro-transient envelope for crisp switch / keycap impulse
+    const env = Math.exp((-i / len) * 9);
+    data[i] = (Math.random() * 2 - 1) * env;
+  }
+  return buffer;
+}
+
+function scheduleMouseClick(
+  ctx: AudioContext,
+  dest: AudioNode,
+  noiseBuffer: AudioBuffer,
+  time: number,
+  isUp: boolean,
+  jitter = 0
+) {
+  // High-frequency plastic micro-switch transient
+  const src = ctx.createBufferSource();
+  src.buffer = noiseBuffer;
+  const bp = ctx.createBiquadFilter();
+  bp.type = 'bandpass';
+  bp.frequency.setValueAtTime((isUp ? 3400 : 2750) * (1 + jitter), time);
+  bp.Q.setValueAtTime(2.6, time);
+
+  const gain = ctx.createGain();
+  gain.gain.setValueAtTime(isUp ? 0.22 : 0.32, time);
+  gain.gain.exponentialRampToValueAtTime(0.001, time + (isUp ? 0.022 : 0.028));
+
+  src.connect(bp);
+  bp.connect(gain);
+  gain.connect(dest);
+  src.start(time);
+  src.stop(time + 0.035);
+
+  // Subtle low-mid switch body thump
+  const osc = ctx.createOscillator();
+  const oscGain = ctx.createGain();
+  osc.type = 'triangle';
+  osc.frequency.setValueAtTime((isUp ? 920 : 680) * (1 + jitter), time);
+  osc.frequency.exponentialRampToValueAtTime(220, time + 0.018);
+
+  oscGain.gain.setValueAtTime(isUp ? 0.08 : 0.13, time);
+  oscGain.gain.exponentialRampToValueAtTime(0.001, time + 0.022);
+
+  osc.connect(oscGain);
+  oscGain.connect(dest);
+  osc.start(time);
+  osc.stop(time + 0.026);
+}
+
+function scheduleKeyTap(
+  ctx: AudioContext,
+  dest: AudioNode,
+  noiseBuffer: AudioBuffer,
+  time: number,
+  jitter = 0
+) {
+  // Tactile mechanical keycap clack (bandpass noise burst + short woody resonance)
+  const src = ctx.createBufferSource();
+  src.buffer = noiseBuffer;
+  const bp = ctx.createBiquadFilter();
+  bp.type = 'bandpass';
+  bp.frequency.setValueAtTime(2150 * (1 + jitter), time);
+  bp.Q.setValueAtTime(1.8, time);
+
+  const gain = ctx.createGain();
+  gain.gain.setValueAtTime(0.28, time);
+  gain.gain.exponentialRampToValueAtTime(0.001, time + 0.032);
+
+  src.connect(bp);
+  bp.connect(gain);
+  gain.connect(dest);
+  src.start(time);
+  src.stop(time + 0.038);
+
+  const body = ctx.createOscillator();
+  const bodyGain = ctx.createGain();
+  body.type = 'sine';
+  body.frequency.setValueAtTime(420 * (1 + jitter), time);
+  body.frequency.exponentialRampToValueAtTime(145, time + 0.024);
+
+  bodyGain.gain.setValueAtTime(0.11, time);
+  bodyGain.gain.exponentialRampToValueAtTime(0.001, time + 0.028);
+
+  body.connect(bodyGain);
+  bodyGain.connect(dest);
+  body.start(time);
+  body.stop(time + 0.032);
+}
+
+export async function startStudioAudioEngine(options: {
+  concept: JerseyConcept;
+  startOffsetSec?: number;
+  narrationBase64?: string | null;
+  narrationEnabled?: boolean;
+  sfxEnabled?: boolean;
+  captureForExport?: boolean;
+  muteSpeakers?: boolean;
+}): Promise<AudioPlaybackController> {
+  const {
+    concept,
+    startOffsetSec = 0,
+    narrationBase64,
+    narrationEnabled = true,
+    sfxEnabled = true,
+    captureForExport = false,
+    muteSpeakers = false,
+  } = options;
+
+  const AudioCtx =
+    window.AudioContext ||
+    (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+  const ctx = new AudioCtx();
+  if (ctx.state === 'suspended') {
+    await ctx.resume();
+  }
+
+  const masterGain = ctx.createGain();
+  masterGain.gain.value = 0.92;
+
+  const sfxBus = ctx.createGain();
+  sfxBus.gain.value = 0.85;
+  sfxBus.connect(masterGain);
+
+  let streamDestination: MediaStreamAudioDestinationNode | undefined;
+  if (captureForExport) {
+    streamDestination = ctx.createMediaStreamDestination();
+    masterGain.connect(streamDestination);
+  }
+  if (!muteSpeakers) {
+    masterGain.connect(ctx.destination);
+  }
+
+  const now = ctx.currentTime + 0.04;
+  const noiseBuffer = createShortNoiseBuffer(ctx, 0.045);
+
+  // Schedule strictly contextual mouse clicks & keyboard typing foley
+  if (sfxEnabled) {
+    const events = computeStudioAudioEvents(concept);
+    for (const ev of events) {
+      if (ev.timeSec < startOffsetSec || ev.timeSec >= VIDEO_DURATION_SEC) continue;
+      const t = now + (ev.timeSec - startOffsetSec);
+      if (ev.type === 'mouse-down') {
+        scheduleMouseClick(ctx, sfxBus, noiseBuffer, t, false, ev.pitchJitter ?? 0);
+      } else if (ev.type === 'mouse-up') {
+        scheduleMouseClick(ctx, sfxBus, noiseBuffer, t, true, ev.pitchJitter ?? 0);
+      } else {
+        scheduleKeyTap(ctx, sfxBus, noiseBuffer, t, ev.pitchJitter ?? 0);
+      }
+    }
+  }
+
+  // Mix optional Gemini TTS WAV voiceover narration
+  let narrationSource: AudioBufferSourceNode | null = null;
+  if (narrationEnabled && narrationBase64) {
+    try {
+      const binaryString = atob(narrationBase64);
+      const bytes = new Uint8Array(binaryString.length);
+      for (let i = 0; i < binaryString.length; i++) {
+        bytes[i] = binaryString.charCodeAt(i);
+      }
+      const decoded = await ctx.decodeAudioData(bytes.buffer.slice(0));
+      narrationSource = ctx.createBufferSource();
+      narrationSource.buffer = decoded;
+
+      if (decoded.duration > 18.2) {
+        narrationSource.playbackRate.value = Math.min(1.22, decoded.duration / 18.0);
+      }
+
+      const voiceGain = ctx.createGain();
+      voiceGain.gain.value = 1.0;
+      narrationSource.connect(voiceGain);
+      voiceGain.connect(masterGain);
+
+      const voiceStartOffset = Math.max(0, startOffsetSec - 0.12);
+      const voiceDelay = startOffsetSec < 0.12 ? 0.12 - startOffsetSec : 0;
+      if (voiceStartOffset < decoded.duration) {
+        narrationSource.start(now + voiceDelay, voiceStartOffset);
+      }
+    } catch (err) {
+      console.warn('Could not decode TTS narration audio:', err);
+    }
+  }
+
+  return {
+    audioContext: ctx,
+    stream: streamDestination?.stream,
+    stop: () => {
+      try {
+        if (narrationSource) {
+          narrationSource.stop();
+        }
+      } catch {
+        // Ignore already stopped source
+      }
+      ctx.close().catch(() => undefined);
+    },
+  };
+}

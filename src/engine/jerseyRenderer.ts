@@ -1,0 +1,3322 @@
+import { BrazilianClub, FontStyle, JerseyConcept } from '../types/jersey';
+import { BRAZILIAN_CLUBS } from '../data/clubs';
+import { drawClubCrest } from './crestRenderer';
+import { VIDEO_DURATION_SEC } from './studioAudio';
+
+export const CANVAS_WIDTH = 1080;
+export const CANVAS_HEIGHT = 1920;
+
+interface DrawJerseyOptions {
+  view: 'front' | 'back';
+  cx: number;
+  cy: number;
+  scale: number;
+  outlineProgress: number; // 0..1
+  collarProgress: number; // 0..1
+  baseFillProgress: number; // 0..1
+  panelFillProgress: number; // 0..1
+  lateralDrawProgress: number; // 0..1
+  patternProgress: number; // 0..1
+  detailProgress: number; // 0..1
+  crestProgress: number; // 0..1
+  frontTypeProgress: number; // 0..1
+  backNameProgress: number; // 0..1
+  backNumberProgress: number; // 0..1
+  showFrontCaret: boolean;
+  showBackCaret: boolean;
+  showNodes: boolean;
+  showGuides: boolean;
+}
+
+interface CursorState {
+  x: number;
+  y: number;
+  tool: 'pen' | 'select' | 'fill' | 'type';
+  pressing: boolean;
+  ripple: number; // 0..1
+  draggedSwatchColor?: string;
+  draggedPatternLabel?: string;
+  draggedCrest?: boolean;
+}
+
+function clamp01(v: number): number {
+  return Math.max(0, Math.min(1, v));
+}
+
+function easeOutCubic(t: number): number {
+  const x = clamp01(t);
+  return 1 - Math.pow(1 - x, 3);
+}
+
+function easeInOutCubic(t: number): number {
+  const x = clamp01(t);
+  return x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
+}
+
+function easeOutBack(t: number): number {
+  const x = clamp01(t);
+  const c1 = 1.70158;
+  const c3 = c1 + 1;
+  return 1 + c3 * Math.pow(x - 1, 3) + c1 * Math.pow(x - 1, 2);
+}
+
+function lerp(a: number, b: number, t: number): number {
+  return a + (b - a) * t;
+}
+
+function hexToRgb(hex: string): [number, number, number] {
+  const clean = (hex || '#000000').replace('#', '');
+  const full =
+    clean.length === 3
+      ? clean
+          .split('')
+          .map((c) => c + c)
+          .join('')
+      : clean.padEnd(6, '0');
+  const r = parseInt(full.slice(0, 2), 16) || 0;
+  const g = parseInt(full.slice(2, 4), 16) || 0;
+  const b = parseInt(full.slice(4, 6), 16) || 0;
+  return [r, g, b];
+}
+
+function hexLuminance(hex: string): number {
+  const [r8, g8, b8] = hexToRgb(hex);
+  const toLinear = (v: number) => {
+    const s = v / 255;
+    return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+  };
+  return 0.2126 * toLinear(r8) + 0.7152 * toLinear(g8) + 0.0722 * toLinear(b8);
+}
+
+function colorDistance(hexA: string, hexB: string): number {
+  const [r1, g1, b1] = hexToRgb(hexA);
+  const [r2, g2, b2] = hexToRgb(hexB);
+  return Math.sqrt((r1 - r2) ** 2 + (g1 - g2) ** 2 + (b1 - b2) ** 2);
+}
+
+function contrastRatio(hexA: string, hexB: string): number {
+  const l1 = hexLuminance(hexA);
+  const l2 = hexLuminance(hexB);
+  return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+}
+
+function shadeHex(hex: string, amount: number): string {
+  const [r0, g0, b0] = hexToRgb(hex);
+  const r = Math.max(0, Math.min(255, Math.round(r0 + amount)));
+  const g = Math.max(0, Math.min(255, Math.round(g0 + amount)));
+  const b = Math.max(0, Math.min(255, Math.round(b0 + amount)));
+  return `rgb(${r}, ${g}, ${b})`;
+}
+
+function pickHighContrastColor(bgHex: string, preferred: string, fallback: string): string {
+  if (contrastRatio(bgHex, preferred) >= 3.2 && colorDistance(bgHex, preferred) >= 95) {
+    return preferred;
+  }
+  if (contrastRatio(bgHex, fallback) >= 3.2 && colorDistance(bgHex, fallback) >= 95) {
+    return fallback;
+  }
+  return hexLuminance(bgHex) > 0.42 ? '#151517' : '#F6F5F0';
+}
+
+function getEffectiveStripeColor(palette: JerseyConcept['palette']): string {
+  return colorDistance(palette.primary, palette.secondary) > 60
+    ? palette.secondary
+    : shadeHex(palette.primary, hexLuminance(palette.primary) > 0.45 ? -26 : 28);
+}
+
+function getEffectiveSashColor(palette: JerseyConcept['palette']): string {
+  if (colorDistance(palette.primary, palette.trim) > 85) return palette.trim;
+  if (colorDistance(palette.primary, palette.secondary) > 85) return palette.secondary;
+  return palette.accent;
+}
+
+/**
+ * Guarantees that chest sponsor text and back name/number NEVER share the same color
+ * as the jersey's base OR active stripe/sash/hoop pattern!
+ */
+function resolveTextColors(concept: JerseyConcept): {
+  fill: string;
+  outline: string;
+  inlineAccent: string;
+} {
+  const { palette, patternStyle, kitEdition } = concept;
+
+  if (kitEdition === 'all-black') {
+    return {
+      fill: '#787882',
+      outline: '#0A0A0C',
+      inlineAccent: '#18181B',
+    };
+  }
+  if (kitEdition === 'all-white') {
+    return {
+      fill: '#8E8A80',
+      outline: '#FFFFFF',
+      inlineAccent: '#F7F6F2',
+    };
+  }
+
+  const twoTonePatterns = new Set<JerseyConcept['patternStyle']>([
+    'chest-horizontal-band',
+    'bold-vertical-stripes',
+    'double-pinstripe-pro',
+    'horizontal-hoops',
+    'gradient-fade',
+    'halftone-band',
+    'half-and-half',
+  ]);
+  const sashPatterns = new Set<JerseyConcept['patternStyle']>([
+    'diagonal-sash',
+    'diagonal-sash-reverse',
+  ]);
+
+  const bgColors: string[] = [palette.primary];
+  if (twoTonePatterns.has(patternStyle) && colorDistance(palette.primary, palette.secondary) > 55) {
+    bgColors.push(palette.secondary);
+  } else if (sashPatterns.has(patternStyle)) {
+    bgColors.push(getEffectiveSashColor(palette));
+  }
+
+  // Deduplicated candidate pool prioritizing club trim/accent, then pure white, gold, and charcoal
+  const rawCandidates =
+    bgColors.length > 1
+      ? [palette.trim, palette.accent, '#FFFFFF', '#E6B926', '#141416']
+      : [palette.accent, palette.trim, palette.secondary, '#FFFFFF', '#141416', '#E6B926'];
+
+  const candidates = rawCandidates.filter((c) => c && c.startsWith('#'));
+
+  let bestFill = '#FFFFFF';
+  let bestScore = -1;
+
+  for (const cand of candidates) {
+    const minDist = Math.min(...bgColors.map((bg) => colorDistance(cand, bg)));
+    const minContrast = Math.min(...bgColors.map((bg) => contrastRatio(cand, bg)));
+    const avgContrast =
+      bgColors.reduce((acc, bg) => acc + contrastRatio(cand, bg), 0) / bgColors.length;
+
+    // Strictly disqualify any color that looks similar to ANY background stripe/sash color!
+    if (minDist < 95) continue;
+
+    const score = minContrast * 2.2 + avgContrast * 0.8 + (minDist > 160 ? 1.2 : 0);
+    if (score > bestScore) {
+      bestScore = score;
+      bestFill = cand;
+    }
+  }
+
+  // Ultimate fallback if a wild custom palette has both pure white & black stripes: use crisp metallic gold!
+  if (bestScore < 0) {
+    const fallbackPool = ['#E6B926', '#FFFFFF', '#141416'];
+    bestFill =
+      fallbackPool.sort((a, b) => {
+        const da = Math.min(...bgColors.map((bg) => colorDistance(a, bg)));
+        const db = Math.min(...bgColors.map((bg) => colorDistance(b, bg)));
+        return db - da;
+      })[0] || '#E6B926';
+  }
+
+  const fillLum = hexLuminance(bestFill);
+  const outline = fillLum > 0.32 ? '#111113' : '#FFFFFF';
+  const inlineAccent = fillLum > 0.32 ? '#151518' : '#F4F4F0';
+
+  return { fill: bestFill, outline, inlineAccent };
+}
+
+function getClubById(clubId: string): BrazilianClub {
+  return BRAZILIAN_CLUBS.find((c) => c.id === clubId) ?? BRAZILIAN_CLUBS[0];
+}
+
+// Canonical silhouette waypoints for BOTH rendering and causal Pen Tool tracing!
+const SILHOUETTE_WAYPOINTS: Array<[number, number]> = [
+  [-62, -204],
+  [62, -204],
+  [140, -172],
+  [254, -90],
+  [208, 12],
+  [146, -18],
+  [144, 214],
+  [-144, 214],
+  [-146, -18],
+  [-208, 12],
+  [-254, -90],
+  [-140, -172],
+  [-62, -204],
+];
+
+function samplePolylinePoint(
+  pts: Array<[number, number]>,
+  progress: number
+): { x: number; y: number } {
+  const p = clamp01(progress);
+  const segCount = pts.length - 1;
+  const scaled = p * segCount;
+  const idx = Math.min(segCount - 1, Math.floor(scaled));
+  const localT = scaled - idx;
+  return {
+    x: lerp(pts[idx][0], pts[idx + 1][0], localT),
+    y: lerp(pts[idx][1], pts[idx + 1][1], localT),
+  };
+}
+
+/**
+ * Refined pro football flat-sketch silhouette matching the 8 pro jersey references.
+ */
+function traceJerseySilhouette(ctx: CanvasRenderingContext2D) {
+  ctx.beginPath();
+  ctx.moveTo(-62, -204);
+  ctx.quadraticCurveTo(0, -184, 62, -204);
+  ctx.lineTo(140, -172);
+  ctx.lineTo(254, -90);
+  ctx.lineTo(208, 12);
+  ctx.lineTo(146, -18);
+  ctx.lineTo(144, 214);
+  ctx.lineTo(-144, 214);
+  ctx.lineTo(-146, -18);
+  ctx.lineTo(-208, 12);
+  ctx.lineTo(-254, -90);
+  ctx.lineTo(-140, -172);
+  ctx.closePath();
+}
+
+function traceTorsoClip(ctx: CanvasRenderingContext2D) {
+  ctx.beginPath();
+  ctx.moveTo(-144, 214);
+  ctx.lineTo(-146, -18);
+  ctx.quadraticCurveTo(-132, -134, -70, -198);
+  ctx.lineTo(70, -198);
+  ctx.quadraticCurveTo(132, -134, 146, -18);
+  ctx.lineTo(144, 214);
+  ctx.closePath();
+}
+
+function drawSleeveCuffStripes(
+  ctx: CanvasRenderingContext2D,
+  concept: JerseyConcept,
+  progress: number
+) {
+  if (progress <= 0.01) return;
+  const { palette, collarStyle } = concept;
+  const p = easeOutCubic(progress);
+
+  ctx.save();
+  traceJerseySilhouette(ctx);
+  ctx.clip();
+  ctx.globalAlpha = p;
+
+  const cuffColor = palette.collar;
+  const trimColor =
+    Math.abs(hexLuminance(palette.trim) - hexLuminance(cuffColor)) > 0.14
+      ? palette.trim
+      : palette.accent;
+
+  for (const dir of [-1, 1] as const) {
+    // Cuff angled line parallel to sleeve opening (254,-90) -> (208,12)
+    ctx.strokeStyle = cuffColor;
+    ctx.lineWidth = collarStyle === 'crew-rib-modern' ? 14 : 18;
+    ctx.beginPath();
+    ctx.moveTo(dir * 250, -90);
+    ctx.lineTo(dir * 204, 12);
+    ctx.stroke();
+
+    if (
+      collarStyle === 'polo-striped' ||
+      collarStyle === 'v-rib-striped' ||
+      collarStyle === 'v-kinetic-split' ||
+      collarStyle === 'mandarin-notch' ||
+      collarStyle === 'crew-striped-piping'
+    ) {
+      ctx.strokeStyle = trimColor;
+      ctx.lineWidth = collarStyle === 'crew-striped-piping' ? 2.6 : 3.2;
+      ctx.beginPath();
+      ctx.moveTo(dir * 246, -90);
+      ctx.lineTo(dir * 200, 12);
+      ctx.stroke();
+
+      if (collarStyle === 'crew-striped-piping') {
+        ctx.beginPath();
+        ctx.moveTo(dir * 239, -90);
+        ctx.lineTo(dir * 193, 12);
+        ctx.stroke();
+      }
+    }
+  }
+  ctx.restore();
+}
+
+function drawPatternLayer(
+  ctx: CanvasRenderingContext2D,
+  concept: JerseyConcept,
+  progress: number
+) {
+  if (progress <= 0.01 || concept.patternStyle === 'solid-clean') return;
+  const { patternStyle, palette } = concept;
+  const p = easeOutCubic(progress);
+
+  ctx.save();
+  traceTorsoClip(ctx);
+  ctx.clip();
+
+  // Smooth horizontal sweep reveal directly synced with cursor drag across torso
+  ctx.beginPath();
+  ctx.rect(-170, -210, 340 * p, 440);
+  ctx.clip();
+
+  const stripeColor = getEffectiveStripeColor(palette);
+  const sashColor = getEffectiveSashColor(palette);
+  const tonal = shadeHex(palette.primary, hexLuminance(palette.primary) > 0.48 ? -16 : 18);
+
+  if (patternStyle === 'bold-vertical-stripes') {
+    ctx.fillStyle = stripeColor;
+    for (let x = -138; x <= 145; x += 52) {
+      ctx.fillRect(x, -210, 26, 430);
+    }
+    ctx.strokeStyle = palette.trim;
+    ctx.globalAlpha = 0.25;
+    ctx.lineWidth = 1.4;
+    for (let x = -125; x <= 145; x += 52) {
+      ctx.beginPath();
+      ctx.moveTo(x, -210);
+      ctx.lineTo(x, 220);
+      ctx.stroke();
+    }
+  } else if (patternStyle === 'double-pinstripe-pro') {
+    // Ajax-inspired alternating bold stripe + crisp metallic accent pinstripe
+    ctx.fillStyle = stripeColor;
+    for (let x = -140; x <= 145; x += 48) {
+      ctx.fillRect(x, -210, 20, 430);
+    }
+    ctx.strokeStyle =
+      colorDistance(palette.accent, palette.primary) > 75 ? palette.accent : palette.trim;
+    ctx.lineWidth = 2.6;
+    for (let x = -106; x <= 145; x += 48) {
+      ctx.beginPath();
+      ctx.moveTo(x, -210);
+      ctx.lineTo(x, 220);
+      ctx.stroke();
+    }
+  } else if (patternStyle === 'vertical-pinstripes') {
+    ctx.strokeStyle = stripeColor;
+    ctx.globalAlpha = 0.38;
+    ctx.lineWidth = 2.4;
+    for (let x = -136; x <= 136; x += 17) {
+      ctx.beginPath();
+      ctx.moveTo(x, -210);
+      ctx.lineTo(x, 220);
+      ctx.stroke();
+    }
+  } else if (patternStyle === 'horizontal-hoops') {
+    ctx.fillStyle = stripeColor;
+    for (let y = -115; y <= 200; y += 64) {
+      ctx.fillRect(-170, y, 340, 32);
+    }
+  } else if (patternStyle === 'diagonal-sash') {
+    // Classic Left-Shoulder -> Right-Hip sash
+    ctx.fillStyle = sashColor;
+    ctx.beginPath();
+    ctx.moveTo(-170, -198);
+    ctx.lineTo(-104, -214);
+    ctx.lineTo(170, 162);
+    ctx.lineTo(170, 224);
+    ctx.lineTo(116, 224);
+    ctx.lineTo(-170, -142);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = palette.accent;
+    ctx.lineWidth = 3.5;
+    ctx.stroke();
+  } else if (patternStyle === 'diagonal-sash-reverse') {
+    // Reversed Right-Shoulder -> Left-Hip sash (Venezia-inspired dual-edge sash)
+    ctx.fillStyle = sashColor;
+    ctx.beginPath();
+    ctx.moveTo(170, -198);
+    ctx.lineTo(104, -214);
+    ctx.lineTo(-170, 162);
+    ctx.lineTo(-170, 224);
+    ctx.lineTo(-116, 224);
+    ctx.lineTo(170, -142);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.strokeStyle = palette.accent;
+    ctx.lineWidth = 5.0;
+    ctx.beginPath();
+    ctx.moveTo(96, -216);
+    ctx.lineTo(-174, 154);
+    ctx.moveTo(174, -134);
+    ctx.lineTo(-106, 226);
+    ctx.stroke();
+  } else if (patternStyle === 'chest-horizontal-band') {
+    // Classic single horizontal chest band crossing cleanly behind the club crest
+    const bandColor =
+      colorDistance(palette.primary, palette.secondary) > 65 ? palette.secondary : sashColor;
+    ctx.fillStyle = bandColor;
+    ctx.fillRect(-170, -126, 340, 62);
+
+    const trimLine =
+      colorDistance(palette.trim, bandColor) > 65 && colorDistance(palette.trim, palette.primary) > 65
+        ? palette.trim
+        : colorDistance(palette.accent, bandColor) > 65
+          ? palette.accent
+          : null;
+    if (trimLine) {
+      ctx.fillStyle = trimLine;
+      ctx.fillRect(-170, -130, 340, 4);
+      ctx.fillRect(-170, -64, 340, 4);
+    }
+  } else if (patternStyle === 'gradient-fade') {
+    // Pure, ultra-smooth vertical gradient across the torso (NO horizontal lines!)
+    const grad = ctx.createLinearGradient(0, -175, 0, 215);
+    grad.addColorStop(0, palette.primary);
+    grad.addColorStop(0.28, palette.primary);
+    grad.addColorStop(1, stripeColor);
+    ctx.fillStyle = grad;
+    ctx.fillRect(-170, -210, 340, 435);
+  } else if (patternStyle === 'halftone-band') {
+    // Boca-inspired geometric dot-matrix halftone gradient chest band
+    const dotCol =
+      colorDistance(palette.secondary, palette.primary) > 70 ? palette.secondary : palette.accent;
+    ctx.fillStyle = dotCol;
+    const stepX = 11;
+    const stepY = 11;
+    for (let y = -126; y <= 110; y += stepY) {
+      const dist = Math.abs(y + 8) / 118;
+      const radius = Math.max(0, (1 - dist) * 5.2);
+      if (radius < 0.7) continue;
+      const rowOffset = Math.round((y + 126) / stepY) % 2 === 0 ? 0 : stepX * 0.5;
+      for (let x = -156 + rowOffset; x <= 156; x += stepX) {
+        ctx.beginPath();
+        ctx.arc(x, y, radius, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+  } else if (patternStyle === 'half-and-half') {
+    // Classic 50/50 vertical split torso
+    ctx.fillStyle = stripeColor;
+    ctx.fillRect(0, -210, 170, 435);
+    ctx.strokeStyle = palette.trim;
+    ctx.lineWidth = 2.2;
+    ctx.globalAlpha = 0.65;
+    ctx.beginPath();
+    ctx.moveTo(0, -210);
+    ctx.lineTo(0, 220);
+    ctx.stroke();
+  } else if (patternStyle === 'jacquard-weave') {
+    ctx.fillStyle = tonal;
+    ctx.globalAlpha = 0.55;
+    const step = 28;
+    for (let y = -200; y <= 220; y += step) {
+      for (let x = -150; x <= 150; x += step) {
+        ctx.beginPath();
+        ctx.moveTo(x, y - 9);
+        ctx.lineTo(x + 9, y);
+        ctx.lineTo(x, y + 9);
+        ctx.lineTo(x - 9, y);
+        ctx.closePath();
+        ctx.fill();
+      }
+    }
+  } else if (patternStyle === 'honeycomb-hoops') {
+    // Lazio-inspired alternating horizontal tonal bands with interlocking hexagons
+    const r = 9;
+    const dx = r * 1.75;
+    const dy = r * 1.5;
+    ctx.strokeStyle = tonal;
+    ctx.fillStyle = tonal;
+    for (let row = 0; row < 32; row++) {
+      const y = -205 + row * dy;
+      const bandIdx = Math.floor((y + 205) / 56);
+      const isFilledBand = bandIdx % 2 === 0;
+      ctx.globalAlpha = isFilledBand ? 0.52 : 0.16;
+      const xShift = row % 2 === 0 ? 0 : dx * 0.5;
+      for (let x = -158 + xShift; x <= 158; x += dx) {
+        ctx.beginPath();
+        for (let k = 0; k < 6; k++) {
+          const ang = (Math.PI / 3) * k - Math.PI / 6;
+          const px = x + Math.cos(ang) * (r - 1.2);
+          const py = y + Math.sin(ang) * (r - 1.2);
+          if (k === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+        ctx.closePath();
+        if (isFilledBand) ctx.fill();
+        else {
+          ctx.lineWidth = 1.1;
+          ctx.stroke();
+        }
+      }
+    }
+  } else if (patternStyle === 'azulejo-mosaic') {
+    // Vasco/Persis/Venezia inspired architectural geometric tile jacquard
+    ctx.strokeStyle = tonal;
+    ctx.lineWidth = 1.6;
+    ctx.globalAlpha = 0.58;
+    const cell = 34;
+    for (let y = -204; y <= 216; y += cell) {
+      for (let x = -154; x <= 154; x += cell) {
+        ctx.strokeRect(x, y, cell, cell);
+        const cx = x + cell / 2;
+        const cy = y + cell / 2;
+        ctx.beginPath();
+        ctx.arc(cx, cy, cell * 0.34, 0, Math.PI * 2);
+        ctx.moveTo(cx, cy - 10);
+        ctx.lineTo(cx + 10, cy);
+        ctx.lineTo(cx, cy + 10);
+        ctx.lineTo(cx - 10, cy);
+        ctx.closePath();
+        ctx.stroke();
+      }
+    }
+  }
+
+  ctx.restore();
+}
+
+function drawPanelCutLayer(
+  ctx: CanvasRenderingContext2D,
+  concept: JerseyConcept,
+  view: 'front' | 'back',
+  fillProgress: number,
+  lateralStrokeProgress: number
+) {
+  if (fillProgress <= 0.01 && lateralStrokeProgress <= 0.01) return;
+  const fp = easeOutCubic(fillProgress);
+  const sp = easeOutCubic(lateralStrokeProgress);
+  const { panelStyle, detailStyle, palette } = concept;
+  const ink = '#17171A';
+  const hasShoulderDetail = detailStyle === 'shoulder-tri-stripes';
+
+  ctx.save();
+  traceJerseySilhouette(ctx);
+  ctx.clip();
+
+  if (panelStyle === 'clean-none') {
+    // Minimalist clean jersey — NO side panels or lateral color blocks, only subtle armhole tailoring seam
+    if (sp > 0.2) {
+      ctx.strokeStyle = 'rgba(20, 20, 24, 0.18)';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(-144, -18);
+      ctx.quadraticCurveTo(-132, -110, -138, -172);
+      ctx.moveTo(144, -18);
+      ctx.quadraticCurveTo(132, -110, 138, -172);
+      ctx.stroke();
+    }
+  } else if (panelStyle === 'lateral-stripe') {
+    // Clean, bold vertical stripe running down both sides of the jersey torso
+    const stripeFill =
+      colorDistance(palette.secondary, palette.primary) > 55 ? palette.secondary : palette.accent;
+    const innerTrim =
+      colorDistance(palette.accent, stripeFill) > 65 && colorDistance(palette.accent, palette.primary) > 65
+        ? palette.accent
+        : palette.trim;
+
+    for (const dir of [-1, 1] as const) {
+      if (fp > 0.01) {
+        ctx.save();
+        ctx.globalAlpha = fp;
+        ctx.fillStyle = stripeFill;
+        ctx.beginPath();
+        ctx.moveTo(dir * 147, -18);
+        ctx.lineTo(dir * 124, -18);
+        ctx.lineTo(dir * 122, 218);
+        ctx.lineTo(dir * 147, 218);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+      }
+
+      if (sp > 0.01) {
+        ctx.save();
+        const dashLen = 300;
+        ctx.setLineDash([dashLen * sp, dashLen]);
+        ctx.strokeStyle = innerTrim;
+        ctx.lineWidth = 3.2;
+        ctx.beginPath();
+        ctx.moveTo(dir * 122, -16);
+        ctx.lineTo(dir * 120, 216);
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+
+    ctx.strokeStyle = 'rgba(20, 20, 24, 0.2)';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.moveTo(-144, -18);
+    ctx.quadraticCurveTo(-132, -110, -138, -172);
+    ctx.moveTo(144, -18);
+    ctx.quadraticCurveTo(132, -110, 138, -172);
+    ctx.stroke();
+  } else if (panelStyle === 'tapered-pro-sides') {
+    for (const dir of [-1, 1] as const) {
+      if (fp > 0.01) {
+        ctx.save();
+        ctx.globalAlpha = fp;
+        ctx.fillStyle = palette.secondary;
+        ctx.beginPath();
+        ctx.moveTo(dir * 148, -18);
+        ctx.quadraticCurveTo(dir * 102, 54, dir * 124, 218);
+        ctx.lineTo(dir * 150, 218);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+      }
+
+      if (sp > 0.01) {
+        ctx.save();
+        const dashLen = 600;
+        ctx.setLineDash([dashLen * sp, dashLen]);
+        ctx.strokeStyle = palette.accent;
+        ctx.lineWidth = 4.0;
+        ctx.beginPath();
+        ctx.moveTo(dir * 142, -16);
+        ctx.quadraticCurveTo(dir * 96, 54, dir * 118, 216);
+        ctx.stroke();
+
+        // Never cross over shoulder stripes!
+        if (!hasShoulderDetail) {
+          ctx.strokeStyle = palette.accent;
+          ctx.lineWidth = 3.0;
+          ctx.beginPath();
+          ctx.moveTo(dir * 116, -180);
+          ctx.quadraticCurveTo(dir * 136, -124, dir * 194, -84);
+          ctx.quadraticCurveTo(dir * 218, -52, dir * 214, 14);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+    }
+
+    ctx.strokeStyle = 'rgba(20, 20, 24, 0.22)';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(-144, -18);
+    ctx.quadraticCurveTo(-116, -124, -64, -196);
+    ctx.moveTo(144, -18);
+    ctx.quadraticCurveTo(116, -124, 64, -196);
+    ctx.stroke();
+  } else if (panelStyle === 'aura-hourglass') {
+    for (const dir of [-1, 1] as const) {
+      if (fp > 0.01) {
+        ctx.save();
+        ctx.globalAlpha = fp;
+        ctx.fillStyle = palette.secondary;
+        ctx.beginPath();
+        ctx.moveTo(dir * 42, -196);
+        ctx.quadraticCurveTo(dir * 98, -142, dir * 138, -112);
+        ctx.lineTo(dir * 138, -70);
+        ctx.quadraticCurveTo(dir * 94, -52, dir * 88, 30);
+        ctx.quadraticCurveTo(dir * 84, 128, dir * 118, 218);
+        ctx.lineTo(dir * 66, 218);
+        ctx.quadraticCurveTo(dir * 48, 120, dir * 64, 24);
+        ctx.quadraticCurveTo(dir * 88, -74, dir * 32, -184);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+      }
+
+      if (sp > 0.01) {
+        ctx.save();
+        const dashLen = 450;
+        ctx.setLineDash([dashLen * sp, dashLen]);
+        ctx.strokeStyle = palette.trim;
+        ctx.lineWidth = 2.8;
+        ctx.beginPath();
+        ctx.moveTo(dir * 136, 12);
+        ctx.quadraticCurveTo(dir * 92, 92, dir * 136, 216);
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+  } else if (panelStyle === 'raglan-classic') {
+    for (const dir of [-1, 1] as const) {
+      if (fp > 0.01) {
+        ctx.save();
+        ctx.globalAlpha = fp;
+        ctx.fillStyle = palette.secondary;
+        ctx.beginPath();
+        ctx.moveTo(dir * 62, -204);
+        ctx.lineTo(dir * 142, -172);
+        ctx.lineTo(dir * 256, -90);
+        ctx.lineTo(dir * 210, 14);
+        ctx.lineTo(dir * 146, -18);
+        ctx.quadraticCurveTo(dir * 124, -124, dir * 62, -186);
+        ctx.closePath();
+        ctx.fill();
+
+        if (detailStyle !== 'side-chevrons') {
+          ctx.beginPath();
+          ctx.moveTo(dir * 146, -18);
+          ctx.quadraticCurveTo(dir * 124, 52, dir * 128, 218);
+          ctx.lineTo(dir * 148, 218);
+          ctx.closePath();
+          ctx.fill();
+        }
+        ctx.restore();
+      }
+
+      if (sp > 0.01) {
+        ctx.save();
+        const dashLen = 480;
+        ctx.setLineDash([dashLen * sp, dashLen]);
+        ctx.strokeStyle = ink;
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        ctx.moveTo(dir * 146, -18);
+        ctx.quadraticCurveTo(dir * 124, -124, dir * 62, -186);
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+  } else if (panelStyle === 'raglan-arch') {
+    if (fp > 0.01) {
+      ctx.save();
+      ctx.globalAlpha = fp;
+      ctx.fillStyle = palette.trim;
+      ctx.beginPath();
+      ctx.moveTo(-258, -92);
+      ctx.lineTo(-140, -174);
+      ctx.lineTo(0, -204);
+      ctx.lineTo(140, -174);
+      ctx.lineTo(258, -92);
+      ctx.lineTo(208, 14);
+      ctx.lineTo(146, -18);
+      ctx.lineTo(146, 218);
+      ctx.lineTo(-146, 218);
+      ctx.lineTo(-146, -18);
+      ctx.lineTo(-208, 14);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.fillStyle = palette.primary;
+      ctx.beginPath();
+      ctx.moveTo(-124, 218);
+      ctx.lineTo(-124, -10);
+      ctx.bezierCurveTo(-124, -132, 124, -132, 124, -10);
+      ctx.lineTo(124, 218);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.save();
+      ctx.clip();
+      drawPatternLayer(ctx, concept, 1);
+      ctx.restore();
+
+      ctx.fillStyle = palette.secondary;
+      for (const dir of [-1, 1] as const) {
+        ctx.beginPath();
+        ctx.moveTo(dir * 96, -192);
+        ctx.lineTo(dir * 256, -90);
+        ctx.lineTo(dir * 232, -44);
+        ctx.quadraticCurveTo(dir * 156, -102, dir * 96, -158);
+        ctx.closePath();
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+
+    if (sp > 0.01) {
+      ctx.save();
+      const dashLen = 820;
+      ctx.setLineDash([dashLen * sp, dashLen]);
+      ctx.strokeStyle = palette.accent;
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.moveTo(-124, 216);
+      ctx.lineTo(-124, -10);
+      ctx.bezierCurveTo(-124, -132, 124, -132, 124, -10);
+      ctx.lineTo(124, 216);
+      ctx.stroke();
+      ctx.restore();
+    }
+  } else {
+    // 'piping-frame-pro' — sculpted lower flank panels + continuous architectural piping frame
+    for (const dir of [-1, 1] as const) {
+      if (fp > 0.01) {
+        ctx.save();
+        ctx.globalAlpha = fp;
+        ctx.fillStyle = palette.secondary;
+        ctx.beginPath();
+        ctx.moveTo(dir * 146, 86);
+        ctx.quadraticCurveTo(dir * 106, 98, dir * 96, 218);
+        ctx.lineTo(dir * 148, 218);
+        ctx.closePath();
+        ctx.fill();
+
+        ctx.fillStyle = shadeHex(palette.secondary, hexLuminance(palette.secondary) > 0.5 ? -18 : 14);
+        ctx.beginPath();
+        ctx.moveTo(dir * 146, -18);
+        ctx.quadraticCurveTo(dir * 116, 18, dir * 108, 92);
+        ctx.lineTo(dir * 148, 86);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+      }
+
+      if (sp > 0.01) {
+        ctx.save();
+        const dashLen = 680;
+        ctx.setLineDash([dashLen * sp, dashLen]);
+        ctx.strokeStyle =
+          colorDistance(palette.accent, palette.primary) > 70 ? palette.accent : palette.trim;
+        ctx.lineWidth = 4.2;
+        ctx.beginPath();
+        ctx.moveTo(dir * 60, -196);
+        ctx.bezierCurveTo(dir * 134, -132, dir * 134, -44, dir * 114, 24);
+        ctx.quadraticCurveTo(dir * 96, 110, dir * 96, 216);
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+  }
+
+  if (view === 'back' && sp > 0.3) {
+    ctx.strokeStyle = 'rgba(20, 20, 24, 0.25)';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(-144, -18);
+    ctx.quadraticCurveTo(-114, -116, -64, -132);
+    ctx.lineTo(64, -132);
+    ctx.quadraticCurveTo(114, -116, 144, -18);
+    ctx.stroke();
+  }
+
+  ctx.restore();
+}
+
+/**
+ * Football-authentic geometric structural details — guaranteed ZERO overlapping stripes!
+ */
+function drawDetailLayer(
+  ctx: CanvasRenderingContext2D,
+  concept: JerseyConcept,
+  _view: 'front' | 'back',
+  progress: number
+) {
+  if (progress <= 0.01 || concept.detailStyle === 'none') return;
+  const p = easeOutCubic(progress);
+  const { detailStyle, panelStyle, palette } = concept;
+
+  ctx.save();
+  traceJerseySilhouette(ctx);
+  ctx.clip();
+  ctx.globalAlpha = p;
+
+  const detailColor = pickHighContrastColor(palette.primary, palette.secondary, palette.accent);
+
+  if (detailStyle === 'side-chevrons') {
+    ctx.fillStyle = detailColor;
+    for (const dir of [-1, 1] as const) {
+      for (let i = 0; i < 3; i++) {
+        const y0 = 14 + i * 54;
+        ctx.beginPath();
+        ctx.moveTo(dir * 146, y0);
+        ctx.lineTo(dir * 104, y0 + 34);
+        ctx.lineTo(dir * 104, y0 + 62);
+        ctx.lineTo(dir * 146, y0 + 28);
+        ctx.closePath();
+        ctx.fill();
+      }
+    }
+  } else if (detailStyle === 'shoulder-tri-stripes') {
+    const shoulderBg = panelStyle === 'raglan-classic' ? palette.secondary : palette.primary;
+    const stripeCol = pickHighContrastColor(shoulderBg, palette.accent, palette.trim);
+    for (const dir of [-1, 1] as const) {
+      for (let i = 0; i < 3; i++) {
+        const perp = i * 9.5;
+        ctx.strokeStyle = stripeCol;
+        ctx.lineWidth = 4.4;
+        ctx.lineCap = 'butt';
+        ctx.beginPath();
+        ctx.moveTo(dir * (66 + perp * 0.25), -194 + perp);
+        ctx.lineTo(dir * (140 - perp * 0.22), -162 + perp);
+        ctx.lineTo(dir * (244 - perp * 0.6), -84 + perp);
+        ctx.stroke();
+      }
+    }
+  } else if (detailStyle === 'ornamental-side-tape') {
+    const tapeBg = palette.secondary;
+    const tapeMotif = pickHighContrastColor(tapeBg, palette.accent, palette.trim);
+    for (const dir of [-1, 1] as const) {
+      const tx = dir === -1 ? -144 : 130;
+      ctx.fillStyle = tapeBg;
+      ctx.fillRect(tx, -16, 14, 232);
+      ctx.strokeStyle = tapeMotif;
+      ctx.lineWidth = 1.8;
+      for (let y = -4; y <= 204; y += 16) {
+        const cx = tx + 7;
+        ctx.beginPath();
+        ctx.moveTo(cx, y - 5);
+        ctx.lineTo(cx + 4.5, y);
+        ctx.lineTo(cx, y + 5);
+        ctx.lineTo(cx - 4.5, y);
+        ctx.closePath();
+        ctx.stroke();
+      }
+    }
+  } else if (detailStyle === 'cuff-jacquard-band') {
+    const cuffCol = palette.collar;
+    const gemCol = pickHighContrastColor(cuffCol, palette.accent, palette.trim);
+    ctx.fillStyle = gemCol;
+    for (const dir of [-1, 1] as const) {
+      for (let i = 0; i < 6; i++) {
+        const f = (i + 0.5) / 6;
+        const px = dir * lerp(245, 200, f);
+        const py = lerp(-87, 9, f);
+        ctx.beginPath();
+        ctx.moveTo(px, py - 4.2);
+        ctx.lineTo(px + 4.2, py);
+        ctx.lineTo(px, py + 4.2);
+        ctx.lineTo(px - 4.2, py);
+        ctx.closePath();
+        ctx.fill();
+      }
+    }
+  } else if (detailStyle === 'hem-gussets') {
+    ctx.fillStyle = detailColor;
+    for (const dir of [-1, 1] as const) {
+      ctx.beginPath();
+      ctx.moveTo(dir * 146, 166);
+      ctx.lineTo(dir * 102, 216);
+      ctx.lineTo(dir * 146, 216);
+      ctx.closePath();
+      ctx.fill();
+    }
+  }
+
+  ctx.restore();
+}
+
+/**
+ * Tactile 2D flat-lay athletic fabric folds, cylindrical volume & draping shadows
+ * (inspired by pro Adidas/Nike Inter Miami studio vector mockups so the jersey never looks flat!).
+ */
+function drawFabricFoldsAndShading(
+  ctx: CanvasRenderingContext2D,
+  concept: JerseyConcept,
+  view: 'front' | 'back',
+  progress: number
+) {
+  if (progress <= 0.05) return;
+  const p = easeOutCubic(progress);
+  const lum = hexLuminance(concept.palette.primary);
+  const shadowStrength = lum > 0.55 ? 0.95 : lum > 0.2 ? 0.8 : 0.6;
+  const highlightStrength = lum > 0.65 ? 0.45 : lum > 0.2 ? 0.8 : 1.05;
+
+  ctx.save();
+  traceJerseySilhouette(ctx);
+  ctx.clip();
+  ctx.globalAlpha = p;
+
+  // 1. Signature Inter Miami style soft diagonal armpit tension folds (Left & Right) — ZERO rectangles!
+  for (const dir of [-1, 1] as const) {
+    // Primary underarm diagonal drape shadow
+    const pitGrad1 = ctx.createLinearGradient(dir * 146, -18, dir * 84, 44);
+    pitGrad1.addColorStop(0, `rgba(10, 12, 18, ${0.20 * shadowStrength})`);
+    pitGrad1.addColorStop(0.55, `rgba(10, 12, 18, ${0.07 * shadowStrength})`);
+    pitGrad1.addColorStop(1, 'rgba(10, 12, 18, 0)');
+    ctx.fillStyle = pitGrad1;
+    ctx.beginPath();
+    ctx.moveTo(dir * 146, -20);
+    ctx.quadraticCurveTo(dir * 116, 4, dir * 84, 38);
+    ctx.quadraticCurveTo(dir * 114, 24, dir * 146, 8);
+    ctx.closePath();
+    ctx.fill();
+
+    // Secondary softer ribcage drape crease below the primary fold
+    const pitGrad2 = ctx.createLinearGradient(dir * 145, 16, dir * 94, 78);
+    pitGrad2.addColorStop(0, `rgba(10, 12, 18, ${0.13 * shadowStrength})`);
+    pitGrad2.addColorStop(0.6, `rgba(10, 12, 18, ${0.04 * shadowStrength})`);
+    pitGrad2.addColorStop(1, 'rgba(10, 12, 18, 0)');
+    ctx.fillStyle = pitGrad2;
+    ctx.beginPath();
+    ctx.moveTo(dir * 145, 12);
+    ctx.quadraticCurveTo(dir * 118, 38, dir * 92, 74);
+    ctx.quadraticCurveTo(dir * 122, 54, dir * 145, 36);
+    ctx.closePath();
+    ctx.fill();
+
+    // Crisp soft companion highlight ridge hugging the armpit crease
+    const ridgeGrad = ctx.createLinearGradient(dir * 136, -6, dir * 86, 48);
+    ridgeGrad.addColorStop(0, `rgba(255, 255, 255, ${0.11 * highlightStrength})`);
+    ridgeGrad.addColorStop(1, 'rgba(255, 255, 255, 0)');
+    ctx.fillStyle = ridgeGrad;
+    ctx.beginPath();
+    ctx.moveTo(dir * 140, -10);
+    ctx.quadraticCurveTo(dir * 112, 14, dir * 86, 46);
+    ctx.quadraticCurveTo(dir * 108, 10, dir * 134, -18);
+    ctx.closePath();
+    ctx.fill();
+
+    // 2. Lower-torso natural cloth drape waves near bottom hem (Inter Miami reference)
+    const hemFoldGrad = ctx.createLinearGradient(dir * 118, 214, dir * 74, 118);
+    hemFoldGrad.addColorStop(0, `rgba(10, 12, 18, ${0.16 * shadowStrength})`);
+    hemFoldGrad.addColorStop(0.5, `rgba(10, 12, 18, ${0.06 * shadowStrength})`);
+    hemFoldGrad.addColorStop(1, 'rgba(10, 12, 18, 0)');
+    ctx.fillStyle = hemFoldGrad;
+    ctx.beginPath();
+    ctx.moveTo(dir * 124, 216);
+    ctx.quadraticCurveTo(dir * 96, 168, dir * 76, 116);
+    ctx.quadraticCurveTo(dir * 108, 158, dir * 138, 216);
+    ctx.closePath();
+    ctx.fill();
+
+    const hemRidgeGrad = ctx.createLinearGradient(dir * 100, 214, dir * 72, 134);
+    hemRidgeGrad.addColorStop(0, `rgba(255, 255, 255, ${0.09 * highlightStrength})`);
+    hemRidgeGrad.addColorStop(1, 'rgba(255, 255, 255, 0)');
+    ctx.fillStyle = hemRidgeGrad;
+    ctx.beginPath();
+    ctx.moveTo(dir * 108, 216);
+    ctx.quadraticCurveTo(dir * 86, 174, dir * 70, 132);
+    ctx.quadraticCurveTo(dir * 94, 174, dir * 120, 216);
+    ctx.closePath();
+    ctx.fill();
+
+    // 3. Sleeve under-shadow & soft shoulder-sleeve fold crease
+    const sleeveUnder = ctx.createLinearGradient(dir * 176, 4, dir * 194, -76);
+    sleeveUnder.addColorStop(0, `rgba(10, 12, 18, ${0.18 * shadowStrength})`);
+    sleeveUnder.addColorStop(0.52, `rgba(10, 12, 18, ${0.05 * shadowStrength})`);
+    sleeveUnder.addColorStop(1, 'rgba(10, 12, 18, 0)');
+    ctx.fillStyle = sleeveUnder;
+    ctx.beginPath();
+    ctx.moveTo(dir * 144, -18);
+    ctx.lineTo(dir * 208, 14);
+    ctx.lineTo(dir * 234, -42);
+    ctx.quadraticCurveTo(dir * 184, -46, dir * 144, -56);
+    ctx.closePath();
+    ctx.fill();
+
+    const sleeveCrease = ctx.createLinearGradient(dir * 144, -22, dir * 192, -96);
+    sleeveCrease.addColorStop(0, `rgba(10, 12, 18, ${0.14 * shadowStrength})`);
+    sleeveCrease.addColorStop(1, 'rgba(10, 12, 18, 0)');
+    ctx.fillStyle = sleeveCrease;
+    ctx.beginPath();
+    ctx.moveTo(dir * 144, -22);
+    ctx.quadraticCurveTo(dir * 166, -64, dir * 196, -98);
+    ctx.quadraticCurveTo(dir * 174, -54, dir * 158, -14);
+    ctx.closePath();
+    ctx.fill();
+
+    // Soft upper shoulder highlight sheen
+    const shoulderLight = ctx.createLinearGradient(dir * 130, -178, dir * 170, -110);
+    shoulderLight.addColorStop(0, `rgba(255, 255, 255, ${0.12 * highlightStrength})`);
+    shoulderLight.addColorStop(1, 'rgba(255, 255, 255, 0)');
+    ctx.fillStyle = shoulderLight;
+    ctx.beginPath();
+    ctx.moveTo(dir * 66, -202);
+    ctx.lineTo(dir * 142, -172);
+    ctx.lineTo(dir * 246, -96);
+    ctx.lineTo(dir * 228, -68);
+    ctx.quadraticCurveTo(dir * 152, -124, dir * 66, -170);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  // 4. Subtle center-lower fabric drape wave for organic realism (front & back slightly offset)
+  const midWaveX = view === 'front' ? -18 : 14;
+  const midWaveGrad = ctx.createLinearGradient(midWaveX, 216, midWaveX + 18, 130);
+  midWaveGrad.addColorStop(0, `rgba(10, 12, 18, ${0.10 * shadowStrength})`);
+  midWaveGrad.addColorStop(1, 'rgba(10, 12, 18, 0)');
+  ctx.fillStyle = midWaveGrad;
+  ctx.beginPath();
+  ctx.moveTo(midWaveX - 18, 216);
+  ctx.quadraticCurveTo(midWaveX + 4, 168, midWaveX + 16, 130);
+  ctx.quadraticCurveTo(midWaveX + 20, 174, midWaveX + 10, 216);
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.restore();
+}
+
+/**
+ * Anatomically exact pro football collars — ALL 8 collar styles draw their OWN
+ * seamless inner neck opening with shared corner vertices (ZERO stray shapes or lines!).
+ */
+function drawProCollar(
+  ctx: CanvasRenderingContext2D,
+  concept: JerseyConcept,
+  view: 'front' | 'back',
+  progress: number
+) {
+  if (progress <= 0.01) return;
+  const p = easeOutCubic(progress);
+  const { collarStyle, palette } = concept;
+  const ink = '#151518';
+  const collarFill = palette.collar;
+  const collarTrim =
+    Math.abs(hexLuminance(palette.trim) - hexLuminance(collarFill)) > 0.16
+      ? palette.trim
+      : palette.accent;
+  const innerLining = '#D8D6CF';
+
+  ctx.save();
+  ctx.globalAlpha = p;
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+
+  if (view === 'back') {
+    // Seamless curved back collar band matching shoulder line (-62,-204)..(62,-204)
+    ctx.fillStyle = collarFill;
+    ctx.beginPath();
+    ctx.moveTo(-64, -203);
+    ctx.lineTo(-50, -221);
+    ctx.quadraticCurveTo(0, -206, 50, -221);
+    ctx.lineTo(64, -203);
+    ctx.quadraticCurveTo(0, -184, -64, -203);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = ink;
+    ctx.lineWidth = 2.4;
+    ctx.stroke();
+
+    if (collarStyle === 'crew-striped-piping') {
+      ctx.strokeStyle = collarTrim;
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.moveTo(-57, -210);
+      ctx.quadraticCurveTo(0, -195, 57, -210);
+      ctx.moveTo(-57, -203);
+      ctx.quadraticCurveTo(0, -188, 57, -203);
+      ctx.stroke();
+    } else if (collarStyle !== 'crew-rib-modern') {
+      ctx.strokeStyle = collarTrim;
+      ctx.lineWidth = 3.0;
+      ctx.beginPath();
+      ctx.moveTo(-56, -207);
+      ctx.quadraticCurveTo(0, -191, 56, -207);
+      ctx.stroke();
+    }
+    ctx.restore();
+    return;
+  }
+
+  if (collarStyle === 'v-rib-striped') {
+    // Anatomically tailored V-rib collar — flush shoulder corners, clean clipped twin stripes & crisp mitered V tip!
+    const innerGrad = ctx.createLinearGradient(0, -206, 0, -134);
+    innerGrad.addColorStop(0, '#C9C7BF');
+    innerGrad.addColorStop(0.45, innerLining);
+    innerGrad.addColorStop(1, '#E2E0D9');
+    ctx.fillStyle = innerGrad;
+    ctx.beginPath();
+    ctx.moveTo(-53, -205);
+    ctx.quadraticCurveTo(0, -192, 53, -205);
+    ctx.lineTo(0, -134);
+    ctx.closePath();
+    ctx.fill();
+
+    // Smooth curved back-neck inner rib band (flush with shoulder corners, zero upward spikes)
+    ctx.fillStyle = collarFill;
+    ctx.beginPath();
+    ctx.moveTo(-53, -205);
+    ctx.quadraticCurveTo(0, -193, 53, -205);
+    ctx.lineTo(46, -191);
+    ctx.quadraticCurveTo(0, -180, -46, -191);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = ink;
+    ctx.lineWidth = 2.0;
+    ctx.stroke();
+
+    // Subtle back-neck trim stripe inside the collar
+    ctx.strokeStyle = collarTrim;
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.moveTo(-48, -198);
+    ctx.quadraticCurveTo(0, -187, 48, -198);
+    ctx.stroke();
+
+    // Precision outer V-rib collar frame anchored cleanly at exact silhouette shoulder vertices (-62,-204) & (62,-204)
+    const traceVBand = () => {
+      ctx.beginPath();
+      ctx.moveTo(-62, -204);
+      ctx.lineTo(-51, -206);
+      ctx.lineTo(0, -136);
+      ctx.lineTo(51, -206);
+      ctx.lineTo(62, -204);
+      ctx.lineTo(0, -118);
+      ctx.closePath();
+    };
+
+    traceVBand();
+    ctx.fillStyle = collarFill;
+    ctx.fill();
+
+    // Clip twin contrast rib stripes strictly inside the V-band so nothing ever overhangs the shoulder or V-tip!
+    ctx.save();
+    traceVBand();
+    ctx.clip();
+    ctx.lineJoin = 'miter';
+    ctx.miterLimit = 8;
+    ctx.strokeStyle = collarTrim;
+
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.moveTo(-60, -208);
+    ctx.lineTo(0, -124);
+    ctx.lineTo(60, -208);
+    ctx.stroke();
+
+    ctx.lineWidth = 2.0;
+    ctx.beginPath();
+    ctx.moveTo(-55, -210);
+    ctx.lineTo(0, -131);
+    ctx.lineTo(55, -210);
+    ctx.stroke();
+    ctx.restore();
+
+    // Razor-sharp outer V-band outline
+    traceVBand();
+    ctx.strokeStyle = ink;
+    ctx.lineWidth = 2.4;
+    ctx.lineJoin = 'round';
+    ctx.stroke();
+  } else if (collarStyle === 'crew-rib-modern') {
+    ctx.fillStyle = innerLining;
+    ctx.beginPath();
+    ctx.moveTo(-52, -210);
+    ctx.quadraticCurveTo(0, -196, 52, -210);
+    ctx.bezierCurveTo(45, -158, -45, -158, -52, -210);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.fillStyle = collarFill;
+    ctx.beginPath();
+    ctx.moveTo(-52, -210);
+    ctx.quadraticCurveTo(0, -196, 52, -210);
+    ctx.lineTo(48, -196);
+    ctx.quadraticCurveTo(0, -184, -48, -196);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = ink;
+    ctx.lineWidth = 2.2;
+    ctx.stroke();
+
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillRect(-13, -187, 26, 11);
+    ctx.strokeStyle = 'rgba(20,20,24,0.32)';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(-13, -187, 26, 11);
+
+    ctx.fillStyle = collarFill;
+    ctx.beginPath();
+    ctx.moveTo(-62, -204);
+    ctx.bezierCurveTo(-54, -142, 54, -142, 62, -204);
+    ctx.lineTo(52, -210);
+    ctx.bezierCurveTo(45, -160, -45, -160, -52, -210);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = ink;
+    ctx.lineWidth = 2.4;
+    ctx.stroke();
+
+    ctx.strokeStyle = 'rgba(255,255,255,0.22)';
+    ctx.lineWidth = 1.2;
+    ctx.setLineDash([3, 3]);
+    ctx.beginPath();
+    ctx.moveTo(-58, -202);
+    ctx.bezierCurveTo(-50, -148, 50, -148, 58, -202);
+    ctx.stroke();
+    ctx.setLineDash([]);
+  } else if (collarStyle === 'crew-striped-piping') {
+    // NEW MODEL 6: Thick classic ribbed crew neck with twin concentric contrast rings (Lazio/Vasco/Boca)
+    ctx.fillStyle = innerLining;
+    ctx.beginPath();
+    ctx.moveTo(-52, -210);
+    ctx.quadraticCurveTo(0, -196, 52, -210);
+    ctx.bezierCurveTo(44, -156, -44, -156, -52, -210);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.fillStyle = collarFill;
+    ctx.beginPath();
+    ctx.moveTo(-52, -210);
+    ctx.quadraticCurveTo(0, -196, 52, -210);
+    ctx.lineTo(48, -195);
+    ctx.quadraticCurveTo(0, -183, -48, -195);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = ink;
+    ctx.lineWidth = 2.2;
+    ctx.stroke();
+
+    // Inner back trim stripe
+    ctx.strokeStyle = collarTrim;
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.moveTo(-48, -202);
+    ctx.quadraticCurveTo(0, -190, 48, -202);
+    ctx.stroke();
+
+    // Outer sculptural ribbed ring
+    ctx.fillStyle = collarFill;
+    ctx.beginPath();
+    ctx.moveTo(-64, -204);
+    ctx.bezierCurveTo(-56, -138, 56, -138, 64, -204);
+    ctx.lineTo(52, -210);
+    ctx.bezierCurveTo(44, -158, -44, -158, -52, -210);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = ink;
+    ctx.lineWidth = 2.4;
+    ctx.stroke();
+
+    // Twin concentric contrast rings along the crew band
+    ctx.strokeStyle = collarTrim;
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.moveTo(-60, -205);
+    ctx.bezierCurveTo(-52, -145, 52, -145, 60, -205);
+    ctx.stroke();
+
+    ctx.lineWidth = 2.0;
+    ctx.beginPath();
+    ctx.moveTo(-55, -208);
+    ctx.bezierCurveTo(-48, -152, 48, -152, 55, -208);
+    ctx.stroke();
+  } else if (collarStyle === 'mandarin-notch') {
+    // NEW MODEL 7: Venezia-inspired sleek upright Mandarin collar with sharp central V-notch
+    ctx.fillStyle = innerLining;
+    ctx.beginPath();
+    ctx.moveTo(-50, -212);
+    ctx.quadraticCurveTo(0, -198, 50, -212);
+    ctx.bezierCurveTo(44, -162, -44, -162, -50, -212);
+    ctx.closePath();
+    ctx.fill();
+
+    // Back inner mandarin stand
+    ctx.fillStyle = collarFill;
+    ctx.beginPath();
+    ctx.moveTo(-50, -212);
+    ctx.quadraticCurveTo(0, -199, 50, -212);
+    ctx.lineTo(46, -196);
+    ctx.quadraticCurveTo(0, -184, -46, -196);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = ink;
+    ctx.lineWidth = 2.2;
+    ctx.stroke();
+
+    // Sleek raised mandarin collar wrapping forward to a crisp center V-notch
+    ctx.fillStyle = collarFill;
+    ctx.beginPath();
+    ctx.moveTo(-61, -204);
+    ctx.bezierCurveTo(-54, -158, -22, -152, -9, -153);
+    ctx.lineTo(0, -140);
+    ctx.lineTo(9, -153);
+    ctx.bezierCurveTo(22, -152, 54, -158, 61, -204);
+    ctx.lineTo(50, -212);
+    ctx.bezierCurveTo(44, -172, 18, -166, 8, -166);
+    ctx.lineTo(0, -155);
+    ctx.lineTo(-8, -166);
+    ctx.bezierCurveTo(-18, -166, -44, -172, -50, -212);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = ink;
+    ctx.lineWidth = 2.4;
+    ctx.stroke();
+
+    // Metallic top-edge mandarin trim piping
+    ctx.strokeStyle = collarTrim;
+    ctx.lineWidth = 2.8;
+    ctx.beginPath();
+    ctx.moveTo(-55, -208);
+    ctx.bezierCurveTo(-48, -165, -18, -160, -8, -160);
+    ctx.lineTo(0, -148);
+    ctx.lineTo(8, -160);
+    ctx.bezierCurveTo(18, -160, 48, -165, 55, -208);
+    ctx.stroke();
+  } else if (collarStyle === 'v-kinetic-split') {
+    ctx.fillStyle = innerLining;
+    ctx.beginPath();
+    ctx.moveTo(-52, -212);
+    ctx.quadraticCurveTo(0, -198, 52, -212);
+    ctx.lineTo(16, -144);
+    ctx.lineTo(0, -134);
+    ctx.lineTo(-16, -144);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.fillStyle = collarFill;
+    ctx.beginPath();
+    ctx.moveTo(-52, -212);
+    ctx.quadraticCurveTo(0, -198, 52, -212);
+    ctx.lineTo(46, -196);
+    ctx.quadraticCurveTo(0, -184, -46, -196);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = ink;
+    ctx.lineWidth = 2.2;
+    ctx.stroke();
+
+    ctx.fillStyle = palette.primary;
+    ctx.beginPath();
+    ctx.moveTo(-18, -144);
+    ctx.lineTo(0, -134);
+    ctx.lineTo(18, -144);
+    ctx.lineTo(0, -118);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = ink;
+    ctx.lineWidth = 2.2;
+    ctx.stroke();
+
+    for (const dir of [-1, 1] as const) {
+      ctx.fillStyle = collarFill;
+      ctx.beginPath();
+      ctx.moveTo(dir * 62, -204);
+      ctx.lineTo(dir * 52, -212);
+      ctx.lineTo(dir * 14, -144);
+      ctx.lineTo(dir * 22, -132);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = ink;
+      ctx.lineWidth = 2.3;
+      ctx.stroke();
+
+      ctx.strokeStyle = palette.accent;
+      ctx.lineWidth = 3.0;
+      ctx.beginPath();
+      ctx.moveTo(dir * 56, -206);
+      ctx.lineTo(dir * 18, -140);
+      ctx.stroke();
+    }
+  } else if (collarStyle === 'polo-striped') {
+    ctx.fillStyle = innerLining;
+    ctx.beginPath();
+    ctx.moveTo(-50, -212);
+    ctx.quadraticCurveTo(0, -198, 50, -212);
+    ctx.lineTo(22, -158);
+    ctx.lineTo(0, -134);
+    ctx.lineTo(-22, -158);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.fillStyle = collarFill;
+    ctx.beginPath();
+    ctx.moveTo(-54, -220);
+    ctx.quadraticCurveTo(0, -205, 54, -220);
+    ctx.lineTo(48, -196);
+    ctx.quadraticCurveTo(0, -184, -48, -196);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = ink;
+    ctx.lineWidth = 2.2;
+    ctx.stroke();
+
+    ctx.fillStyle = palette.accent;
+    ctx.beginPath();
+    ctx.moveTo(-22, -158);
+    ctx.lineTo(22, -158);
+    ctx.lineTo(0, -130);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = ink;
+    ctx.lineWidth = 2.0;
+    ctx.stroke();
+
+    ctx.strokeStyle = collarTrim;
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    ctx.moveTo(-18, -154);
+    ctx.lineTo(0, -135);
+    ctx.lineTo(18, -154);
+    ctx.stroke();
+
+    for (const dir of [-1, 1] as const) {
+      ctx.fillStyle = collarFill;
+      ctx.beginPath();
+      ctx.moveTo(dir * 54, -220);
+      ctx.lineTo(dir * 66, -203);
+      ctx.lineTo(dir * 54, -152);
+      ctx.lineTo(dir * 20, -158);
+      ctx.lineTo(dir * 42, -196);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = ink;
+      ctx.lineWidth = 2.4;
+      ctx.stroke();
+
+      ctx.strokeStyle = collarTrim;
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      ctx.moveTo(dir * 60, -200);
+      ctx.lineTo(dir * 50, -158);
+      ctx.lineTo(dir * 24, -162);
+      ctx.stroke();
+    }
+  } else {
+    // 'polo-placket'
+    ctx.fillStyle = innerLining;
+    ctx.beginPath();
+    ctx.moveTo(-48, -210);
+    ctx.quadraticCurveTo(0, -198, 48, -210);
+    ctx.lineTo(0, -152);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.fillStyle = collarFill;
+    ctx.fillRect(-12, -158, 24, 46);
+    ctx.strokeStyle = ink;
+    ctx.lineWidth = 2.2;
+    ctx.strokeRect(-12, -158, 24, 46);
+
+    ctx.fillStyle = collarTrim;
+    ctx.beginPath();
+    ctx.arc(0, -142, 3.0, 0, Math.PI * 2);
+    ctx.arc(0, -126, 3.0, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = collarFill;
+    ctx.beginPath();
+    ctx.moveTo(-54, -218);
+    ctx.quadraticCurveTo(0, -203, 54, -218);
+    ctx.lineTo(48, -194);
+    ctx.quadraticCurveTo(0, -183, -48, -194);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = ink;
+    ctx.lineWidth = 2.2;
+    ctx.stroke();
+
+    for (const dir of [-1, 1] as const) {
+      ctx.fillStyle = collarFill;
+      ctx.beginPath();
+      ctx.moveTo(dir * 54, -218);
+      ctx.lineTo(dir * 66, -202);
+      ctx.lineTo(dir * 56, -154);
+      ctx.lineTo(dir * 12, -156);
+      ctx.lineTo(dir * 42, -194);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = ink;
+      ctx.lineWidth = 2.4;
+      ctx.stroke();
+    }
+  }
+
+  ctx.restore();
+}
+
+interface FontSpec {
+  family: string;
+  weight: string;
+  style: string;
+  numberFamily: string;
+  numberWeight: string;
+  numberStyle: string;
+  frontScale: number;
+  backNameScale: number;
+  numberSize: number;
+  numberScaleX: number;
+  numberScaleY: number;
+  chestArchRadius?: number;
+  backArchRadius?: number;
+  titleCase?: boolean;
+  tiltRad?: number;
+  chestScaleX?: number;
+  letterSpacing?: number;
+  dropShadow?: boolean;
+  underlineAccent?: boolean;
+}
+
+function toStreetTitleCase(raw: string): string {
+  return raw
+    .toLowerCase()
+    .split(/\s+/)
+    .filter(Boolean)
+    .map((word) => {
+      if (['de', 'do', 'da', 'dos', 'das', 'e'].includes(word)) return word;
+      return word.charAt(0).toUpperCase() + word.slice(1);
+    })
+    .join(' ');
+}
+
+function getFontSpec(fontStyle: FontStyle = 'retro-arch-serif'): FontSpec {
+  switch (fontStyle) {
+    case 'retro-arch-serif':
+      return {
+        family: '"Playfair Display", Georgia, serif',
+        weight: '800',
+        style: 'italic',
+        numberFamily: '"Playfair Display", Georgia, serif',
+        numberWeight: '800',
+        numberStyle: 'italic',
+        frontScale: 1.06,
+        backNameScale: 1.0,
+        numberSize: 132,
+        numberScaleX: 0.94,
+        numberScaleY: 1.05,
+        chestArchRadius: 420,
+        backArchRadius: 490,
+        letterSpacing: 1.2,
+        dropShadow: true,
+      };
+    case 'street-blackletter':
+      return {
+        family: '"Pirata One", Georgia, serif',
+        weight: '400',
+        style: 'normal',
+        numberFamily: '"Oswald", system-ui, sans-serif',
+        numberWeight: '700',
+        numberStyle: 'normal',
+        frontScale: 1.28,
+        backNameScale: 1.18,
+        numberSize: 134,
+        numberScaleX: 0.94,
+        numberScaleY: 1.06,
+        chestArchRadius: 460,
+        backArchRadius: 520,
+        titleCase: true,
+        letterSpacing: 0.8,
+        dropShadow: true,
+        underlineAccent: true,
+      };
+    case 'vintage-slab-arch':
+      return {
+        family: '"Graduate", Georgia, serif',
+        weight: '700',
+        style: 'normal',
+        numberFamily: '"Graduate", Georgia, serif',
+        numberWeight: '700',
+        numberStyle: 'normal',
+        frontScale: 1.02,
+        backNameScale: 0.96,
+        numberSize: 126,
+        numberScaleX: 0.96,
+        numberScaleY: 1.08,
+        chestArchRadius: 400,
+        backArchRadius: 480,
+        letterSpacing: 1.0,
+        dropShadow: true,
+      };
+    case 'street-script':
+      return {
+        family: '"Lobster", Georgia, cursive',
+        weight: '400',
+        style: 'normal',
+        numberFamily: '"Playfair Display", Georgia, serif',
+        numberWeight: '800',
+        numberStyle: 'italic',
+        frontScale: 1.24,
+        backNameScale: 1.12,
+        numberSize: 132,
+        numberScaleX: 0.94,
+        numberScaleY: 1.04,
+        titleCase: true,
+        tiltRad: -0.058,
+        dropShadow: true,
+      };
+    case 'y2k-street-wide':
+      return {
+        family: '"Syne", system-ui, sans-serif',
+        weight: '800',
+        style: 'normal',
+        numberFamily: '"Syne", system-ui, sans-serif',
+        numberWeight: '800',
+        numberStyle: 'normal',
+        frontScale: 0.92,
+        backNameScale: 0.9,
+        numberSize: 124,
+        numberScaleX: 1.04,
+        numberScaleY: 1.02,
+        chestScaleX: 1.12,
+        letterSpacing: 1.6,
+        dropShadow: true,
+      };
+    case 'classic-serif':
+      return {
+        family: '"Cinzel", Georgia, serif',
+        weight: '800',
+        style: 'normal',
+        numberFamily: '"Cinzel", Georgia, serif',
+        numberWeight: '800',
+        numberStyle: 'normal',
+        frontScale: 0.96,
+        backNameScale: 0.94,
+        numberSize: 128,
+        numberScaleX: 0.95,
+        numberScaleY: 1.04,
+      };
+    default:
+      return {
+        family: '"Bricolage Grotesque", system-ui, sans-serif',
+        weight: '700',
+        style: 'normal',
+        numberFamily: '"Bricolage Grotesque", system-ui, sans-serif',
+        numberWeight: '700',
+        numberStyle: 'normal',
+        frontScale: 1,
+        backNameScale: 1,
+        numberSize: 132,
+        numberScaleX: 0.92,
+        numberScaleY: 1.08,
+      };
+  }
+}
+
+function measureTrackedWidth(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  letterSpacing = 0
+): number {
+  if (!text) return 0;
+  let total = 0;
+  for (let i = 0; i < text.length; i++) {
+    total += ctx.measureText(text[i]).width;
+    if (i < text.length - 1) total += letterSpacing;
+  }
+  return total;
+}
+
+function fitFontSize(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  baseSize: number,
+  minSize: number,
+  maxWidth: number,
+  spec: FontSpec
+): number {
+  let size = baseSize;
+  const scaleX = spec.chestScaleX ?? 1;
+  const spacing = spec.letterSpacing ?? 0;
+  ctx.font = `${spec.style} ${spec.weight} ${size}px ${spec.family}`;
+  const measured = measureTrackedWidth(ctx, text, spacing) * scaleX;
+  if (measured > maxWidth && measured > 0) {
+    size = Math.max(minSize, Math.floor((baseSize * maxWidth) / measured));
+  }
+  return size;
+}
+
+/**
+ * Splits long multi-word names into 2 balanced centered lines so chest/back text
+ * stays bold and commanding instead of shrinking to microscopic width!
+ */
+function splitKitLines(text: string, threshold = 13): string[] {
+  const words = text.trim().split(/\s+/).filter(Boolean);
+  if (text.length <= threshold || words.length < 2) {
+    return [text];
+  }
+  let bestSplit = 1;
+  let bestDiff = Infinity;
+  for (let i = 1; i < words.length; i++) {
+    const l1 = words.slice(0, i).join(' ');
+    const l2 = words.slice(i).join(' ');
+    const diff = Math.abs(l1.length - l2.length);
+    if (diff < bestDiff) {
+      bestDiff = diff;
+      bestSplit = i;
+    }
+  }
+  return [words.slice(0, bestSplit).join(' '), words.slice(bestSplit).join(' ')];
+}
+
+function renderStyledKitText(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  x: number,
+  y: number,
+  fontStyle: FontStyle,
+  fill: string,
+  outline: string,
+  _inlineAccent: string,
+  baseOutlineWidth: number
+) {
+  const spec = getFontSpec(fontStyle);
+  ctx.lineJoin = 'round';
+  ctx.miterLimit = 2;
+
+  if (spec.dropShadow) {
+    ctx.save();
+    ctx.fillStyle = 'rgba(15, 15, 18, 0.34)';
+    ctx.fillText(text, x + 2.2, y + 2.6);
+    ctx.restore();
+  }
+
+  ctx.lineWidth = baseOutlineWidth;
+  ctx.strokeStyle = outline;
+  ctx.strokeText(text, x, y);
+
+  ctx.fillStyle = fill;
+  ctx.fillText(text, x, y);
+}
+
+/**
+ * Renders arched retro / street-football chest & back lettering character-by-character
+ * along a clean upward circular arc (matching the iconic V1 Athletico & Carloborg/Sponsor references).
+ */
+function renderArchedKitLine(
+  ctx: CanvasRenderingContext2D,
+  fullLine: string,
+  shownCount: number,
+  cx: number,
+  cy: number,
+  radius: number,
+  fontStyle: FontStyle,
+  colors: { fill: string; outline: string; inlineAccent: string },
+  outlineWidth: number
+): { caretX: number; caretY: number } {
+  const spec = getFontSpec(fontStyle);
+  const spacing = spec.letterSpacing ?? 0.8;
+  const charWidths: number[] = [];
+  let totalW = 0;
+  for (let i = 0; i < fullLine.length; i++) {
+    const w = ctx.measureText(fullLine[i]).width;
+    charWidths.push(w);
+    totalW += w + (i < fullLine.length - 1 ? spacing : 0);
+  }
+
+  const totalAngle = totalW / radius;
+  let currentAngle = -totalAngle / 2;
+  let lastAngle = currentAngle;
+
+  for (let i = 0; i < fullLine.length; i++) {
+    const cw = charWidths[i];
+    const halfStep = cw / (2 * radius);
+    const charAngle = currentAngle + halfStep;
+
+    if (i < shownCount) {
+      ctx.save();
+      ctx.translate(cx, cy + radius);
+      ctx.rotate(charAngle);
+      renderStyledKitText(
+        ctx,
+        fullLine[i],
+        0,
+        -radius,
+        fontStyle,
+        colors.fill,
+        colors.outline,
+        colors.inlineAccent,
+        outlineWidth
+      );
+      ctx.restore();
+      lastAngle = charAngle + halfStep + spacing / radius;
+    }
+
+    currentAngle += (cw + spacing) / radius;
+  }
+
+  const caretX = cx + Math.sin(lastAngle) * radius;
+  const caretY = cy + radius - Math.cos(lastAngle) * radius;
+  return { caretX, caretY };
+}
+
+function drawChestSponsorText(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  colors: { fill: string; outline: string; inlineAccent: string },
+  fontStyle: FontStyle,
+  yPos: number,
+  progress: number,
+  showCaret: boolean
+) {
+  if (progress <= 0.01 && !showCaret) return;
+  const spec = getFontSpec(fontStyle);
+  const rawClean = (text || 'CLUBE').trim().slice(0, 24);
+  const formatted = spec.titleCase ? toStreetTitleCase(rawClean) : rawClean.toUpperCase();
+  const fullLines = splitKitLines(formatted, 13);
+  const totalChars = formatted.length;
+  const visibleLen =
+    progress >= 0.985 ? totalChars : Math.min(totalChars, Math.floor(progress * totalChars));
+
+  ctx.save();
+  const maxWidth = 216;
+  const longestLine = fullLines.reduce((a, b) => (a.length >= b.length ? a : b), '');
+  const baseSize = Math.round((fullLines.length > 1 ? 28 : 36) * spec.frontScale);
+  const fontSize = fitFontSize(ctx, longestLine, baseSize, 19, maxWidth, spec);
+  ctx.font = `${spec.style} ${spec.weight} ${fontSize}px ${spec.family}`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+
+  const lineHeight = fontSize * 1.1;
+  const startY = fullLines.length > 1 ? yPos - lineHeight * 0.45 : yPos;
+  const outlineW = fontSize < 24 ? 4.0 : 5.0;
+  let remaining = visibleLen;
+  let caretX = 0;
+  let caretY = startY;
+
+  if (spec.tiltRad) {
+    ctx.translate(0, yPos);
+    ctx.rotate(spec.tiltRad);
+    ctx.translate(0, -yPos);
+  }
+
+  fullLines.forEach((line, idx) => {
+    const ly = startY + idx * lineHeight;
+    const shownCount = Math.min(line.length, Math.max(0, remaining));
+    const shown = shownCount > 0 ? line.slice(0, shownCount) : '';
+    remaining = Math.max(0, remaining - line.length - 1);
+
+    if (shownCount > 0) {
+      if (spec.chestArchRadius) {
+        const radius = spec.chestArchRadius + idx * 50;
+        const pos = renderArchedKitLine(
+          ctx,
+          line,
+          shownCount,
+          0,
+          ly,
+          radius,
+          fontStyle,
+          colors,
+          outlineW
+        );
+        caretX = pos.caretX + 3;
+        caretY = pos.caretY;
+      } else if (spec.chestScaleX && spec.chestScaleX !== 1) {
+        ctx.save();
+        ctx.translate(0, ly);
+        ctx.transform(spec.chestScaleX, 0, -0.1, 1, 0, 0);
+        renderStyledKitText(
+          ctx,
+          shown,
+          0,
+          0,
+          fontStyle,
+          colors.fill,
+          colors.outline,
+          colors.inlineAccent,
+          outlineW
+        );
+        ctx.restore();
+        caretX = (ctx.measureText(shown).width * spec.chestScaleX) / 2 + 4;
+        caretY = ly;
+      } else {
+        renderStyledKitText(
+          ctx,
+          shown,
+          0,
+          ly,
+          fontStyle,
+          colors.fill,
+          colors.outline,
+          colors.inlineAccent,
+          outlineW
+        );
+        caretX = ctx.measureText(shown).width / 2 + 4;
+        caretY = ly;
+      }
+    }
+  });
+
+  // Subtle blokecore underline bar under gothic streetwear wordmarks (like Carloborg reference)
+  if (spec.underlineAccent && progress > 0.72) {
+    const underlineP = clamp01((progress - 0.72) / 0.28);
+    const ruleY = startY + (fullLines.length - 1) * lineHeight + fontSize * 0.56;
+    const ruleHalfW = 46 * easeOutCubic(underlineP);
+    ctx.save();
+    ctx.strokeStyle = colors.outline;
+    ctx.lineWidth = 4.2;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(-ruleHalfW, ruleY);
+    ctx.lineTo(ruleHalfW, ruleY);
+    ctx.stroke();
+
+    ctx.strokeStyle = colors.fill;
+    ctx.lineWidth = 2.0;
+    ctx.beginPath();
+    ctx.moveTo(-ruleHalfW, ruleY);
+    ctx.lineTo(ruleHalfW, ruleY);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  if (showCaret) {
+    ctx.fillStyle = '#2563EB';
+    ctx.fillRect(caretX, caretY - fontSize * 0.46, 3.0, fontSize * 0.92);
+  }
+  ctx.restore();
+}
+
+function drawBackNameAndNumber(
+  ctx: CanvasRenderingContext2D,
+  backName: string,
+  backNumber: string,
+  colors: { fill: string; outline: string; inlineAccent: string },
+  fontStyle: FontStyle,
+  nameProgress: number,
+  numProgress: number,
+  showCaret: boolean
+) {
+  const spec = getFontSpec(fontStyle);
+  const rawName = (backName || 'CLUBE').trim().slice(0, 24);
+  const cleanName = spec.titleCase ? toStreetTitleCase(rawName) : rawName.toUpperCase();
+  const cleanNum = (backNumber || '10').slice(0, 2);
+
+  if (nameProgress > 0.01 || showCaret) {
+    const fullLines = splitKitLines(cleanName, 14);
+    const totalChars = cleanName.length;
+    const visibleLen =
+      nameProgress >= 0.985
+        ? totalChars
+        : Math.min(totalChars, Math.floor(nameProgress * totalChars));
+
+    ctx.save();
+    const maxWidth = 212;
+    const longestLine = fullLines.reduce((a, b) => (a.length >= b.length ? a : b), '');
+    const baseSize = Math.round((fullLines.length > 1 ? 22 : 27) * spec.backNameScale);
+    const nameSize = fitFontSize(ctx, longestLine, baseSize, 16, maxWidth, spec);
+    ctx.font = `${spec.style} ${spec.weight} ${nameSize}px ${spec.family}`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+
+    const lineHeight = nameSize * 1.1;
+    const startY = fullLines.length > 1 ? -102 : -94;
+    const outlineW = nameSize < 20 ? 3.6 : 4.6;
+    let remaining = visibleLen;
+    let caretX = 0;
+    let caretY = startY;
+
+    fullLines.forEach((line, idx) => {
+      const ly = startY + idx * lineHeight;
+      const shownCount = Math.min(line.length, Math.max(0, remaining));
+      const shown = shownCount > 0 ? line.slice(0, shownCount) : '';
+      remaining = Math.max(0, remaining - line.length - 1);
+
+      if (shownCount > 0) {
+        if (spec.backArchRadius) {
+          const pos = renderArchedKitLine(
+            ctx,
+            line,
+            shownCount,
+            0,
+            ly,
+            spec.backArchRadius + idx * 50,
+            fontStyle,
+            colors,
+            outlineW
+          );
+          caretX = pos.caretX + 3;
+          caretY = pos.caretY;
+        } else {
+          renderStyledKitText(
+            ctx,
+            shown,
+            0,
+            ly,
+            fontStyle,
+            colors.fill,
+            colors.outline,
+            colors.inlineAccent,
+            outlineW
+          );
+          caretX = ctx.measureText(shown).width / 2 + 4;
+          caretY = ly;
+        }
+      }
+    });
+
+    if (showCaret) {
+      ctx.fillStyle = '#2563EB';
+      ctx.fillRect(caretX, caretY - nameSize * 0.46, 2.8, nameSize * 0.92);
+    }
+    ctx.restore();
+  }
+
+  if (numProgress > 0.01) {
+    const scaleBounce = 0.8 + 0.2 * easeOutBack(numProgress);
+    ctx.save();
+    ctx.translate(0, 34);
+    ctx.scale(scaleBounce * spec.numberScaleX, scaleBounce * spec.numberScaleY);
+    ctx.globalAlpha = clamp01(numProgress * 1.5);
+    ctx.font = `${spec.numberStyle} ${spec.numberWeight} ${spec.numberSize}px ${spec.numberFamily}`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+
+    renderStyledKitText(
+      ctx,
+      cleanNum,
+      0,
+      0,
+      fontStyle,
+      colors.fill,
+      colors.outline,
+      colors.inlineAccent,
+      6.8
+    );
+    ctx.restore();
+  }
+}
+
+function drawVectorNodes(ctx: CanvasRenderingContext2D, progress: number) {
+  const count = Math.ceil((SILHOUETTE_WAYPOINTS.length - 1) * clamp01(progress));
+  ctx.save();
+  for (let i = 0; i < count; i++) {
+    const [x, y] = SILHOUETTE_WAYPOINTS[i];
+    ctx.fillStyle = '#FFFFFF';
+    ctx.strokeStyle = '#2563EB';
+    ctx.lineWidth = 2;
+    ctx.fillRect(x - 4.5, y - 4.5, 9, 9);
+    ctx.strokeRect(x - 4.5, y - 4.5, 9, 9);
+  }
+  ctx.restore();
+}
+
+export function drawJerseyFlatSketch(
+  ctx: CanvasRenderingContext2D,
+  concept: JerseyConcept,
+  opts: DrawJerseyOptions
+) {
+  const {
+    view,
+    cx,
+    cy,
+    scale,
+    outlineProgress,
+    collarProgress,
+    baseFillProgress,
+    panelFillProgress,
+    lateralDrawProgress,
+    patternProgress,
+    detailProgress,
+    crestProgress,
+    frontTypeProgress,
+    backNameProgress,
+    backNumberProgress,
+    showFrontCaret,
+    showBackCaret,
+    showNodes,
+    showGuides,
+  } = opts;
+
+  const club = getClubById(concept.clubId);
+
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.scale(scale, scale);
+
+  if (showGuides) {
+    ctx.save();
+    ctx.strokeStyle = 'rgba(37, 99, 235, 0.28)';
+    ctx.lineWidth = 1.3;
+    ctx.setLineDash([7, 5]);
+    ctx.beginPath();
+    ctx.moveTo(0, -242);
+    ctx.lineTo(0, 242);
+    ctx.moveTo(-266, -18);
+    ctx.lineTo(266, -18);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // Subtle clean drop shadow when filled
+  if (baseFillProgress > 0.35) {
+    ctx.save();
+    ctx.shadowColor = 'rgba(15, 15, 18, 0.13)';
+    ctx.shadowBlur = 20;
+    ctx.shadowOffsetY = 9;
+    traceJerseySilhouette(ctx);
+    ctx.fillStyle = concept.palette.primary;
+    ctx.globalAlpha = easeOutCubic(baseFillProgress);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  // Base torso/garment fill (radial bloom from drop point!)
+  if (baseFillProgress > 0.01) {
+    ctx.save();
+    traceJerseySilhouette(ctx);
+    ctx.clip();
+    const r = 420 * easeOutCubic(baseFillProgress);
+    ctx.fillStyle = concept.palette.primary;
+    ctx.beginPath();
+    ctx.arc(0, 10, r, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  // Pattern layer (under non-arch panels)
+  if (concept.panelStyle !== 'raglan-arch') {
+    drawPatternLayer(ctx, concept, patternProgress);
+  }
+
+  // Panel cut layer & lateral contour seams
+  drawPanelCutLayer(ctx, concept, view, panelFillProgress, lateralDrawProgress);
+
+  // Structural athletic details
+  drawDetailLayer(ctx, concept, view, detailProgress);
+
+  // Coordinated sleeve cuffs
+  drawSleeveCuffStripes(ctx, concept, Math.max(panelFillProgress, collarProgress * 0.6));
+
+  // Realistic 2D flat-lay cloth folds, underarm creases & soft studio shading (never flat/chapada!)
+  drawFabricFoldsAndShading(ctx, concept, view, baseFillProgress);
+
+  // Double-needle dashed bottom hem stitch
+  if (outlineProgress > 0.85) {
+    ctx.save();
+    ctx.strokeStyle = 'rgba(20, 20, 24, 0.55)';
+    ctx.lineWidth = 1.5;
+    ctx.setLineDash([4, 3]);
+    ctx.beginPath();
+    ctx.moveTo(-142, 204);
+    ctx.lineTo(142, 204);
+    ctx.moveTo(-142, 208.5);
+    ctx.lineTo(142, 208.5);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // Crisp 2D Technical Vector Silhouette Outline drawn BEFORE collar so the neck curve never slices through the collar!
+  if (outlineProgress > 0.005) {
+    ctx.save();
+    traceJerseySilhouette(ctx);
+    const perimeter = 2120;
+    const drawn = perimeter * clamp01(outlineProgress);
+    ctx.strokeStyle = '#151518';
+    ctx.lineWidth = 2.8;
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+    if (outlineProgress < 0.995) {
+      ctx.setLineDash([drawn, perimeter]);
+    }
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // High-craft pro collar sits cleanly ON TOP of the neck opening with exact bespoke cutout
+  drawProCollar(ctx, concept, view, collarProgress);
+
+  const isCenterPlacket =
+    concept.crestPosition === 'center' && concept.collarStyle === 'polo-placket';
+  const crestY = concept.crestPosition === 'center' ? (isCenterPlacket ? -66 : -86) : -96;
+  const frontTextY = isCenterPlacket ? 12 : -8;
+
+  // Official Club Crest on Front (Left or Center)
+  if (view === 'front' && crestProgress > 0.01) {
+    const crestX = concept.crestPosition === 'center' ? 0 : 62;
+    const pop = 0.72 + 0.28 * easeOutBack(crestProgress);
+    ctx.save();
+    ctx.globalAlpha = clamp01(crestProgress * 1.6);
+    drawClubCrest(
+      ctx,
+      club,
+      crestX,
+      crestY,
+      54 * pop,
+      concept.crestColorMode,
+      concept.palette.accent
+    );
+    ctx.restore();
+  }
+
+  // Multi-background contrast resolver: NEVER lets text share the color of stripes/sashes!
+  const textColors = resolveTextColors(concept);
+  const fontStyle = concept.fontStyle ?? 'retro-arch-serif';
+
+  if (view === 'front') {
+    drawChestSponsorText(
+      ctx,
+      concept.chestWordmark,
+      textColors,
+      fontStyle,
+      frontTextY,
+      frontTypeProgress,
+      showFrontCaret
+    );
+  } else {
+    drawBackNameAndNumber(
+      ctx,
+      concept.backName,
+      concept.backNumber,
+      textColors,
+      fontStyle,
+      backNameProgress,
+      backNumberProgress,
+      showBackCaret
+    );
+  }
+
+  if (showNodes) {
+    drawVectorNodes(ctx, outlineProgress);
+  }
+
+  ctx.restore();
+}
+
+// CorelDRAW UI layout constants (shared between chrome drawing and causal cursor math!)
+const SWATCH_DOCK_X = CANVAS_WIDTH - 48;
+const SWATCH_DOCK_Y0 = 266;
+const SWATCH_STEP_Y = 62;
+const ASSET_DOCK_X = 76;
+const PATTERN_TILE_Y = 588;
+const CREST_TILE_Y = 668;
+
+function drawCorelChrome(
+  ctx: CanvasRenderingContext2D,
+  concept: JerseyConcept,
+  cursor: CursorState,
+  chromeAlpha: number,
+  timeSec: number
+) {
+  if (chromeAlpha <= 0.01) return;
+  const club = getClubById(concept.clubId);
+
+  ctx.save();
+  ctx.globalAlpha = chromeAlpha;
+
+  // Top software title bar
+  ctx.fillStyle = '#18181B';
+  ctx.fillRect(0, 0, CANVAS_WIDTH, 114);
+  ctx.fillStyle = '#27272A';
+  ctx.fillRect(0, 114, CANVAS_WIDTH, 2);
+
+  ctx.fillStyle = '#F4F4F5';
+  ctx.font = '600 22px "Plus Jakarta Sans", system-ui, sans-serif';
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(`MOLDE_2D_${concept.clubName.toUpperCase().replace(/\s+/g, '_')}.CDR`, 38, 44);
+
+  ctx.fillStyle = '#A1A1AA';
+  ctx.font = '500 18px "JetBrains Mono", monospace';
+  ctx.fillText(
+    `1080 × 1920 px   ·   X: ${Math.round(cursor.x)}   Y: ${Math.round(cursor.y)}   ·   ${timeSec.toFixed(1)}s`,
+    38,
+    82
+  );
+
+  // Top Ruler
+  ctx.fillStyle = '#ECEAE4';
+  ctx.fillRect(0, 116, CANVAS_WIDTH, 32);
+  ctx.strokeStyle = '#9E9B92';
+  ctx.lineWidth = 1.4;
+  ctx.beginPath();
+  ctx.moveTo(0, 148);
+  ctx.lineTo(CANVAS_WIDTH, 148);
+  ctx.stroke();
+
+  ctx.fillStyle = '#57554E';
+  ctx.font = '500 13px "JetBrains Mono", monospace';
+  for (let x = 60; x < CANVAS_WIDTH; x += 30) {
+    const major = x % 120 === 0;
+    ctx.beginPath();
+    ctx.moveTo(x, 148);
+    ctx.lineTo(x, major ? 126 : 138);
+    ctx.stroke();
+    if (major) ctx.fillText(String(x), x + 4, 130);
+  }
+
+  // Left Ruler
+  ctx.fillStyle = '#ECEAE4';
+  ctx.fillRect(0, 148, 32, CANVAS_HEIGHT - 148);
+  ctx.beginPath();
+  ctx.moveTo(32, 148);
+  ctx.lineTo(32, CANVAS_HEIGHT);
+  ctx.stroke();
+  for (let y = 180; y < CANVAS_HEIGHT; y += 30) {
+    const major = y % 120 === 0;
+    ctx.beginPath();
+    ctx.moveTo(32, y);
+    ctx.lineTo(major ? 10 : 22, y);
+    ctx.stroke();
+  }
+
+  // Left CorelDRAW Tool Rail
+  const railX = 44;
+  const railY = 232;
+  ctx.fillStyle = 'rgba(24, 24, 27, 0.94)';
+  ctx.beginPath();
+  ctx.roundRect(railX, railY, 64, 296, 14);
+  ctx.fill();
+
+  const tools: Array<{ id: CursorState['tool'] }> = [
+    { id: 'select' },
+    { id: 'pen' },
+    { id: 'fill' },
+    { id: 'type' },
+  ];
+
+  tools.forEach((tool, idx) => {
+    const ty = railY + 18 + idx * 68;
+    const isActive = tool.id === cursor.tool;
+    if (isActive) {
+      ctx.fillStyle = '#2563EB';
+      ctx.beginPath();
+      ctx.roundRect(railX + 9, ty, 46, 48, 10);
+      ctx.fill();
+    }
+    ctx.strokeStyle = isActive ? '#FFFFFF' : '#A1A1AA';
+    ctx.fillStyle = isActive ? '#FFFFFF' : '#A1A1AA';
+    ctx.lineWidth = 2.4;
+
+    const icx = railX + 32;
+    const icy = ty + 24;
+    if (tool.id === 'select') {
+      ctx.beginPath();
+      ctx.moveTo(icx - 7, icy - 12);
+      ctx.lineTo(icx - 7, icy + 10);
+      ctx.lineTo(icx, icy + 4);
+      ctx.lineTo(icx + 8, icy + 12);
+      ctx.lineTo(icx + 11, icy + 9);
+      ctx.lineTo(icx + 3, icy + 1);
+      ctx.lineTo(icx + 10, icy + 1);
+      ctx.closePath();
+      ctx.stroke();
+    } else if (tool.id === 'pen') {
+      ctx.beginPath();
+      ctx.moveTo(icx, icy - 13);
+      ctx.lineTo(icx + 10, icy + 4);
+      ctx.lineTo(icx, icy + 13);
+      ctx.lineTo(icx - 10, icy + 4);
+      ctx.closePath();
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(icx, icy + 1, 2.5, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (tool.id === 'fill') {
+      ctx.beginPath();
+      ctx.moveTo(icx, icy - 13);
+      ctx.quadraticCurveTo(icx + 12, icy + 3, icx, icy + 13);
+      ctx.quadraticCurveTo(icx - 12, icy + 3, icx, icy - 13);
+      ctx.closePath();
+      ctx.stroke();
+    } else {
+      ctx.font = '700 24px Georgia, serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('A', icx, icy + 1);
+    }
+  });
+
+  // Left Asset Dock (Pattern Swatch Tile + Official Club Crest Tile that the cursor actually drags from!)
+  ctx.fillStyle = 'rgba(24, 24, 27, 0.94)';
+  ctx.beginPath();
+  ctx.roundRect(railX, 550, 64, 162, 14);
+  ctx.fill();
+
+  // Pattern Library Tile
+  ctx.fillStyle = '#27272A';
+  ctx.beginPath();
+  ctx.roundRect(railX + 9, PATTERN_TILE_Y - 24, 46, 48, 9);
+  ctx.fill();
+  ctx.strokeStyle = '#E4E4E7';
+  ctx.lineWidth = 2.4;
+  for (let i = -1; i <= 1; i++) {
+    ctx.beginPath();
+    ctx.moveTo(ASSET_DOCK_X + i * 9, PATTERN_TILE_Y - 14);
+    ctx.lineTo(ASSET_DOCK_X + i * 9, PATTERN_TILE_Y + 14);
+    ctx.stroke();
+  }
+
+  // Official Crest Tile
+  ctx.fillStyle = '#27272A';
+  ctx.beginPath();
+  ctx.roundRect(railX + 9, CREST_TILE_Y - 24, 46, 48, 9);
+  ctx.fill();
+  drawClubCrest(
+    ctx,
+    club,
+    ASSET_DOCK_X,
+    CREST_TILE_Y,
+    34,
+    concept.crestColorMode,
+    concept.palette.accent
+  );
+
+  // Right CorelDRAW Color Swatch Dock
+  const swatches = [
+    concept.palette.primary,
+    concept.palette.secondary,
+    concept.palette.accent,
+    concept.palette.trim,
+    concept.palette.collar,
+    '#151518',
+  ];
+  ctx.fillStyle = 'rgba(24, 24, 27, 0.94)';
+  ctx.beginPath();
+  ctx.roundRect(SWATCH_DOCK_X - 32, SWATCH_DOCK_Y0 - 34, 64, swatches.length * SWATCH_STEP_Y + 24, 14);
+  ctx.fill();
+
+  swatches.forEach((hex, idx) => {
+    const sy = SWATCH_DOCK_Y0 + idx * SWATCH_STEP_Y;
+    ctx.fillStyle = hex;
+    ctx.beginPath();
+    ctx.roundRect(SWATCH_DOCK_X - 21, sy - 21, 42, 42, 8);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255,255,255,0.4)';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+  });
+
+  // Dragged visual element attached to cursor (Swatch Chip, Pattern Card, or Official Club Crest!)
+  if (cursor.draggedSwatchColor) {
+    ctx.save();
+    ctx.shadowColor = 'rgba(0,0,0,0.35)';
+    ctx.shadowBlur = 14;
+    ctx.fillStyle = cursor.draggedSwatchColor;
+    ctx.beginPath();
+    ctx.roundRect(cursor.x + 18, cursor.y + 16, 48, 48, 10);
+    ctx.fill();
+    ctx.strokeStyle = '#FFFFFF';
+    ctx.lineWidth = 3;
+    ctx.stroke();
+    ctx.restore();
+  } else if (cursor.draggedPatternLabel) {
+    ctx.save();
+    ctx.shadowColor = 'rgba(0,0,0,0.3)';
+    ctx.shadowBlur = 14;
+    ctx.fillStyle = 'rgba(24,24,27,0.92)';
+    ctx.beginPath();
+    ctx.roundRect(cursor.x + 18, cursor.y + 14, 152, 44, 10);
+    ctx.fill();
+    ctx.strokeStyle = '#2563EB';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    ctx.fillStyle = '#FFFFFF';
+    ctx.font = '600 18px "Plus Jakarta Sans", sans-serif';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(cursor.draggedPatternLabel, cursor.x + 32, cursor.y + 36);
+    ctx.restore();
+  } else if (cursor.draggedCrest) {
+    ctx.save();
+    ctx.globalAlpha = 0.92;
+    drawClubCrest(
+      ctx,
+      club,
+      cursor.x + 28,
+      cursor.y + 28,
+      54,
+      concept.crestColorMode,
+      concept.palette.accent
+    );
+    ctx.restore();
+  }
+
+  // Click / Drop Ripple ONLY when a real click happens
+  if (cursor.ripple > 0.01) {
+    ctx.save();
+    ctx.strokeStyle = `rgba(37, 99, 235, ${1 - cursor.ripple})`;
+    ctx.lineWidth = 3.5;
+    ctx.beginPath();
+    ctx.arc(cursor.x, cursor.y, 10 + cursor.ripple * 36, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // Crisp Tool-Aware Mouse Cursor
+  ctx.save();
+  ctx.translate(cursor.x, cursor.y);
+  const pressScale = cursor.pressing ? 0.9 : 1;
+  ctx.scale(pressScale, pressScale);
+
+  if (cursor.tool === 'pen') {
+    // Precision Pen Nib Cursor
+    ctx.fillStyle = '#FFFFFF';
+    ctx.strokeStyle = '#111113';
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.lineTo(14, 22);
+    ctx.lineTo(6, 36);
+    ctx.lineTo(-6, 36);
+    ctx.lineTo(-14, 22);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#2563EB';
+    ctx.beginPath();
+    ctx.arc(0, 18, 3, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (cursor.tool === 'type') {
+    // I-Beam Text Cursor
+    ctx.strokeStyle = '#111113';
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.moveTo(-10, -16);
+    ctx.lineTo(10, -16);
+    ctx.moveTo(0, -16);
+    ctx.lineTo(0, 16);
+    ctx.moveTo(-10, 16);
+    ctx.lineTo(10, 16);
+    ctx.stroke();
+    ctx.strokeStyle = '#FFFFFF';
+    ctx.lineWidth = 2.2;
+    ctx.stroke();
+  } else {
+    // Crisp Arrow Pointer
+    ctx.fillStyle = '#FFFFFF';
+    ctx.strokeStyle = '#111113';
+    ctx.lineWidth = 2.8;
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.lineTo(0, 34);
+    ctx.lineTo(9, 25);
+    ctx.lineTo(18, 38);
+    ctx.lineTo(24, 34);
+    ctx.lineTo(15, 22);
+    ctx.lineTo(26, 22);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+  }
+  ctx.restore();
+
+  ctx.restore();
+}
+
+function drawWrappedText(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  x: number,
+  y: number,
+  maxWidth: number,
+  lineHeight: number
+) {
+  const words = text.split(' ');
+  const lines: string[] = [];
+  let current = '';
+
+  for (const w of words) {
+    const test = current ? `${current} ${w}` : w;
+    if (ctx.measureText(test).width > maxWidth && current) {
+      lines.push(current);
+      current = w;
+    } else {
+      current = test;
+    }
+  }
+  if (current) lines.push(current);
+
+  lines.forEach((line, idx) => {
+    ctx.fillText(line, x, y + idx * lineHeight);
+  });
+}
+
+function drawStageSubtitleOverlay(
+  ctx: CanvasRenderingContext2D,
+  stepIndex: string,
+  title: string,
+  detail: string,
+  alpha: number,
+  slideY: number
+) {
+  if (alpha <= 0.01) return;
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  ctx.translate(0, slideY);
+
+  const cardX = 64;
+  const cardY = 1490;
+  const cardW = CANVAS_WIDTH - 128;
+  const cardH = 210;
+
+  ctx.fillStyle = 'rgba(17, 17, 19, 0.92)';
+  ctx.beginPath();
+  ctx.roundRect(cardX, cardY, cardW, cardH, 22);
+  ctx.fill();
+
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.14)';
+  ctx.lineWidth = 2;
+  ctx.stroke();
+
+  ctx.fillStyle = '#93C5FD';
+  ctx.font = '500 22px "JetBrains Mono", monospace';
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'top';
+  ctx.fillText(stepIndex, cardX + 34, cardY + 26);
+
+  ctx.fillStyle = '#FFFFFF';
+  ctx.font = '700 36px "Bricolage Grotesque", system-ui, sans-serif';
+  ctx.fillText(title, cardX + 34, cardY + 64, cardW - 68);
+
+  ctx.fillStyle = '#D4D4D8';
+  ctx.font = '400 25px "Plus Jakarta Sans", system-ui, sans-serif';
+  drawWrappedText(ctx, detail, cardX + 34, cardY + 118, cardW - 68, 33);
+
+  ctx.restore();
+}
+
+function computeClickRipple(t: number, clickTimes: number[]): number {
+  for (const ct of clickTimes) {
+    const dt = t - ct;
+    if (dt >= 0 && dt < 0.28) {
+      return dt / 0.28;
+    }
+  }
+  return 0;
+}
+
+/**
+ * Renders any frame t ∈ [0, 19.0] of the 1080×1920 9:16 vertical creation video
+ * with 100% causal mouse choreography (color swatch drag-and-drop, lateral path drawing,
+ * crest drag-and-drop, and live character-by-character typing front & back).
+ */
+export function renderVideoFrame(
+  ctx: CanvasRenderingContext2D,
+  concept: JerseyConcept,
+  timeSec: number
+) {
+  const t = Math.max(0, Math.min(VIDEO_DURATION_SEC, timeSec));
+  const club = getClubById(concept.clubId);
+
+  const boardBg = concept.palette.boardTint || '#ECEBE6';
+  ctx.fillStyle = boardBg;
+  ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
+
+  // Subtle architectural drafting grid (fades away cleanly on Final Reveal)
+  const gridAlpha = t < 14.4 ? 0.22 : Math.max(0, 0.22 * (1 - (t - 14.4) / 0.7));
+  if (gridAlpha > 0.005) {
+    ctx.save();
+    ctx.strokeStyle = `rgba(20, 20, 24, ${gridAlpha * 0.35})`;
+    ctx.lineWidth = 1;
+    for (let x = 60; x < CANVAS_WIDTH; x += 60) {
+      ctx.beginPath();
+      ctx.moveTo(x, 148);
+      ctx.lineTo(x, CANVAS_HEIGHT);
+      ctx.stroke();
+    }
+    for (let y = 180; y < CANVAS_HEIGHT; y += 60) {
+      ctx.beginPath();
+      ctx.moveTo(32, y);
+      ctx.lineTo(CANVAS_WIDTH, y);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  // ===================== STAGE 1 (0.0s - 2.5s): NARRATIVE HOOK & CLUB REVEAL =====================
+  if (t < 2.5) {
+    const exitProgress = t > 2.05 ? easeInOutCubic((t - 2.05) / 0.45) : 0;
+
+    ctx.save();
+    ctx.translate(0, -exitProgress * CANVAS_HEIGHT);
+
+    ctx.fillStyle = '#111113';
+    ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
+
+    // Subtle club color architectural edge bands
+    const bandColors = [concept.palette.primary, concept.palette.secondary, concept.palette.accent];
+    bandColors.forEach((col, i) => {
+      const barP = easeOutCubic(clamp01((t - i * 0.08) / 0.45));
+      ctx.fillStyle = col;
+      ctx.fillRect(CANVAS_WIDTH - 46 + i * 16, 0, 16, CANVAS_HEIGHT * barP);
+    });
+
+    // Kicker
+    ctx.save();
+    ctx.globalAlpha = easeOutCubic(clamp01(t / 0.3));
+    ctx.fillStyle = '#A1A1AA';
+    ctx.font = '500 25px "JetBrains Mono", monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText(
+      `SORTEIO DO DIA  ·  ${concept.division.toUpperCase()}  ·  MOLDE 2D`,
+      CANVAS_WIDTH / 2,
+      430
+    );
+    ctx.restore();
+
+    // Exact narrative hook
+    const hookP = easeOutCubic(clamp01((t - 0.1) / 0.5));
+    ctx.save();
+    ctx.globalAlpha = hookP;
+    ctx.translate(0, (1 - hookP) * 40);
+    ctx.fillStyle = '#FFFFFF';
+    ctx.font = '700 70px "Bricolage Grotesque", system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'top';
+    drawWrappedText(
+      ctx,
+      'Como seriam as camisas dos times se fossem feitas por mim?',
+      CANVAS_WIDTH / 2,
+      510,
+      900,
+      86
+    );
+    ctx.restore();
+
+    // Club Reveal + Official Crest
+    if (t >= 0.95) {
+      const clubP = easeOutBack(clamp01((t - 0.95) / 0.42));
+      ctx.save();
+      ctx.translate(CANVAS_WIDTH / 2, 1140);
+      ctx.scale(0.86 + 0.14 * clubP, 0.86 + 0.14 * clubP);
+      ctx.globalAlpha = clamp01((t - 0.95) / 0.25);
+
+      drawClubCrest(ctx, club, 0, -175, 130, concept.crestColorMode, concept.palette.accent);
+
+      ctx.fillStyle = concept.palette.primary;
+      ctx.fillRect(-320, -82, 640, 10);
+
+      ctx.fillStyle = '#FFFFFF';
+      ctx.font = '700 88px "Bricolage Grotesque", system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(concept.clubName.toUpperCase(), 0, -4, 860);
+
+      ctx.fillStyle = '#D4D4D8';
+      ctx.font = '500 32px "Plus Jakarta Sans", system-ui, sans-serif';
+      ctx.fillText(concept.conceptTitle, 0, 74, 840);
+      ctx.restore();
+    }
+
+    ctx.restore();
+    return;
+  }
+
+  // ===================== STAGES 2, 3, 4 & 5: CAUSAL CORELDRAW WORKFLOW + FINAL REVEAL =====================
+  const isStage2 = t >= 2.5 && t < 6.0; // Silhouette, Collar & Lateral Seam Blueprint
+  const isStage3 = t >= 6.0 && t < 10.2; // Swatch Drag -> Fill, Secondary Drag -> Panels, Pattern Drag
+  const isStage4 = t >= 10.2 && t < 14.4; // Crest Drag & Drop, Front Typing, Back Name & Number Typing
+  const isStage5 = t >= 14.4; // Clean Final Reveal Showcase
+
+  // Exact workspace coordinates of Front & Back jerseys during CorelDRAW stages
+  const revealBlend = isStage5 ? easeInOutCubic(clamp01((t - 14.4) / 0.85)) : 0;
+
+  const frontX = lerp(540, 392, revealBlend);
+  const frontY = lerp(540, 680, revealBlend);
+  const frontScale = lerp(1.18, 1.24, revealBlend);
+
+  const backX = lerp(540, 688, revealBlend);
+  const backY = lerp(1110, 1215, revealBlend);
+  const backScale = lerp(1.18, 1.24, revealBlend);
+
+  // Causal progression curves strictly tied to when the mouse performs each action!
+  const frontOutlineProgress = clamp01((t - 2.55) / 1.7); // 2.55 -> 4.25
+  const backOutlineProgress = clamp01((t - 4.32) / 0.95); // 4.32 -> 5.27
+  const collarProgress = clamp01((t - 4.55) / 0.75); // 4.55 -> 5.30
+  const lateralDrawProgress = clamp01((t - 5.35) / 0.6); // 5.35 -> 5.95
+
+  // Base fill ONLY triggers AFTER cursor drops Primary Swatch at t = 7.05s!
+  const baseFillProgress = clamp01((t - 7.04) / 0.34);
+
+  // Secondary panel & sleeve fill ONLY triggers AFTER cursor drops Secondary Swatch at t = 8.42s!
+  const panelFillProgress = clamp01((t - 8.41) / 0.36);
+
+  // Pattern & structural detail ONLY trigger as cursor sweeps/drops at t = 9.05s..9.95s!
+  const patternProgress = clamp01((t - 9.05) / 0.85);
+  const detailProgress = clamp01((t - 9.35) / 0.65);
+
+  // Official Club Crest ONLY appears when cursor drops it onto the chest at t = 11.18s!
+  const crestProgress = clamp01((t - 11.16) / 0.28);
+
+  // Front Sponsor Wordmark types letter-by-letter from t = 11.72s -> 12.78s!
+  const frontTypeProgress = clamp01((t - 11.72) / 1.06);
+  const showFrontCaret = t >= 11.58 && t <= 12.88;
+
+  // Back Player/Club Name types letter-by-letter from t = 13.20s -> 13.92s!
+  const backNameProgress = clamp01((t - 13.2) / 0.72);
+  const showBackCaret = t >= 13.08 && t <= 14.0;
+
+  // Back Number stamps at t = 14.04s -> 14.32s!
+  const backNumberProgress = clamp01((t - 14.04) / 0.28);
+
+  // Compute exact causal mouse cursor position, active tool, and dragged object!
+  const clickTimes = [2.56, 3.05, 3.55, 4.05, 4.42, 4.95, 5.42, 5.82, 6.22, 7.05, 7.58, 8.42, 8.95, 9.85, 10.4, 11.18, 11.58, 13.08];
+  const cursor: CursorState = {
+    x: 540,
+    y: 540,
+    tool: 'pen',
+    pressing: false,
+    ripple: computeClickRipple(t, clickTimes),
+  };
+
+  if (t < 4.28) {
+    // Pen Tool physically traces the Front silhouette path!
+    cursor.tool = 'pen';
+    const pt = samplePolylinePoint(SILHOUETTE_WAYPOINTS, frontOutlineProgress);
+    cursor.x = frontX + pt.x * frontScale;
+    cursor.y = frontY + pt.y * frontScale;
+  } else if (t < 5.32) {
+    // Pen Tool traces the Back silhouette path!
+    cursor.tool = 'pen';
+    const pt = samplePolylinePoint(SILHOUETTE_WAYPOINTS, backOutlineProgress);
+    cursor.x = backX + pt.x * backScale;
+    cursor.y = backY + pt.y * backScale;
+  } else if (t < 6.0) {
+    // Pen Tool draws the lateral curved side-seam details on Front!
+    cursor.tool = 'pen';
+    const lp = clamp01((t - 5.35) / 0.6);
+    if (lp < 0.5) {
+      const f = lp * 2;
+      cursor.x = frontX - lerp(142, 116, Math.sin(f * Math.PI)) * frontScale;
+      cursor.y = frontY + lerp(-18, 210, f) * frontScale;
+    } else {
+      const f = (lp - 0.5) * 2;
+      cursor.x = frontX + lerp(142, 116, Math.sin(f * Math.PI)) * frontScale;
+      cursor.y = frontY + lerp(-18, 210, f) * frontScale;
+    }
+  } else if (t < 7.35) {
+    // Color Picker Drag #1: Move to Primary Swatch -> Press -> Drag Swatch Chip -> Drop onto Torso!
+    cursor.tool = 'fill';
+    const sx = SWATCH_DOCK_X;
+    const sy = SWATCH_DOCK_Y0;
+    const tx = frontX;
+    const ty = frontY + 20;
+    if (t < 6.22) {
+      const p = easeInOutCubic((t - 6.0) / 0.22);
+      cursor.x = lerp(frontX + 135, sx, p);
+      cursor.y = lerp(frontY + 210, sy, p);
+    } else if (t < 7.05) {
+      const p = easeInOutCubic((t - 6.22) / 0.83);
+      cursor.x = lerp(sx, tx, p);
+      cursor.y = lerp(sy, ty, p);
+      cursor.pressing = true;
+      cursor.draggedSwatchColor = concept.palette.primary;
+    } else {
+      cursor.x = tx;
+      cursor.y = ty;
+    }
+  } else if (t < 8.75) {
+    // Color Picker Drag #2: Move to Secondary Swatch -> Press -> Drag Swatch Chip -> Drop onto Sleeves/Sides!
+    cursor.tool = 'fill';
+    const sx = SWATCH_DOCK_X;
+    const sy = SWATCH_DOCK_Y0 + SWATCH_STEP_Y;
+    const tx = frontX + 152;
+    const ty = frontY - 45;
+    if (t < 7.58) {
+      const p = easeInOutCubic((t - 7.35) / 0.23);
+      cursor.x = lerp(frontX, sx, p);
+      cursor.y = lerp(frontY + 20, sy, p);
+    } else if (t < 8.42) {
+      const p = easeInOutCubic((t - 7.58) / 0.84);
+      cursor.x = lerp(sx, tx, p);
+      cursor.y = lerp(sy, ty, p);
+      cursor.pressing = true;
+      cursor.draggedSwatchColor = concept.palette.secondary;
+    } else {
+      cursor.x = tx;
+      cursor.y = ty;
+    }
+  } else if (t < 10.2) {
+    // Drag Stripes / Jacquard Pattern from Left Library Dock and sweep across torso!
+    cursor.tool = 'select';
+    const sx = ASSET_DOCK_X;
+    const sy = PATTERN_TILE_Y;
+    if (t < 8.95) {
+      const p = easeInOutCubic((t - 8.75) / 0.2);
+      cursor.x = lerp(frontX + 152, sx, p);
+      cursor.y = lerp(frontY - 45, sy, p);
+    } else if (t < 9.85) {
+      const p = easeInOutCubic((t - 8.95) / 0.9);
+      cursor.x = lerp(sx, frontX + 140, p);
+      cursor.y = lerp(sy, frontY + 40, p);
+      cursor.pressing = true;
+      const patternDragLabels: Record<JerseyConcept['patternStyle'], string> = {
+        'solid-clean': 'Recorte Lateral',
+        'chest-horizontal-band': 'Faixa Horizontal',
+        'vertical-pinstripes': 'Risca de Giz',
+        'bold-vertical-stripes': 'Listras 2D',
+        'double-pinstripe-pro': 'Listras Duplas',
+        'horizontal-hoops': 'Faixas 2D',
+        'diagonal-sash': 'Faixa Diagonal',
+        'diagonal-sash-reverse': 'Faixa Invertida',
+        'gradient-fade': 'Degradê Pro',
+        'halftone-band': 'Halftone Pro',
+        'half-and-half': 'Bipartida 50/50',
+        'jacquard-weave': 'Trama Jacquard',
+        'honeycomb-hoops': 'Colmeia Hex',
+        'azulejo-mosaic': 'Mosaico Tonal',
+      };
+      cursor.draggedPatternLabel = patternDragLabels[concept.patternStyle] ?? 'Padronagem 2D';
+    } else {
+      cursor.x = frontX + 140;
+      cursor.y = frontY + 40;
+    }
+  } else if (t < 11.45) {
+    // Drag Official Club Crest from Left Asset Dock directly onto Left or Center Chest!
+    cursor.tool = 'select';
+    const sx = ASSET_DOCK_X;
+    const sy = CREST_TILE_Y;
+    const isCenterPlacket =
+      concept.crestPosition === 'center' && concept.collarStyle === 'polo-placket';
+    const crestOffsetY = concept.crestPosition === 'center' ? (isCenterPlacket ? -66 : -86) : -96;
+    const targetChestX = frontX + (concept.crestPosition === 'center' ? 0 : 62) * frontScale;
+    const targetChestY = frontY + crestOffsetY * frontScale;
+    if (t < 10.4) {
+      const p = easeInOutCubic((t - 10.2) / 0.2);
+      cursor.x = lerp(frontX + 140, sx, p);
+      cursor.y = lerp(frontY + 40, sy, p);
+    } else if (t < 11.18) {
+      const p = easeInOutCubic((t - 10.4) / 0.78);
+      cursor.x = lerp(sx, targetChestX, p);
+      cursor.y = lerp(sy, targetChestY, p);
+      cursor.pressing = true;
+      cursor.draggedCrest = true;
+    } else {
+      cursor.x = targetChestX;
+      cursor.y = targetChestY;
+    }
+  } else if (t < 12.95) {
+    // Type Tool on Front Belly Sponsor Wordmark!
+    cursor.tool = 'type';
+    const isCenterPlacket =
+      concept.crestPosition === 'center' && concept.collarStyle === 'polo-placket';
+    const frontTextOffsetY = isCenterPlacket ? 12 : -8;
+    const crestOffsetY = concept.crestPosition === 'center' ? (isCenterPlacket ? -66 : -86) : -96;
+    const targetX = frontX + 120;
+    const targetY = frontY + frontTextOffsetY * frontScale;
+    if (t < 11.58) {
+      const p = easeInOutCubic((t - 11.45) / 0.13);
+      const startX = frontX + (concept.crestPosition === 'center' ? 0 : 62) * frontScale;
+      const startY = frontY + crestOffsetY * frontScale;
+      cursor.x = lerp(startX, frontX, p);
+      cursor.y = lerp(startY, targetY, p);
+    } else {
+      cursor.x = lerp(frontX - 70, targetX, frontTypeProgress);
+      cursor.y = targetY;
+    }
+  } else {
+    // Type Tool on Back Name & Athletic Number!
+    cursor.tool = 'type';
+    const isCenterPlacket =
+      concept.crestPosition === 'center' && concept.collarStyle === 'polo-placket';
+    const frontTextOffsetY = isCenterPlacket ? 12 : -8;
+    const backNameY = backY - 94 * backScale;
+    if (t < 13.08) {
+      const p = easeInOutCubic((t - 12.95) / 0.13);
+      cursor.x = lerp(frontX + 120, backX, p);
+      cursor.y = lerp(frontY + frontTextOffsetY * frontScale, backNameY, p);
+    } else if (t < 14.0) {
+      cursor.x = lerp(backX - 75, backX + 95, backNameProgress);
+      cursor.y = backNameY;
+    } else {
+      cursor.x = backX + 64;
+      cursor.y = backY + 32 * backScale;
+    }
+  }
+
+  // Draw Front & Back Jerseys cleanly in artboard coordinates (no camera offset skewing cursor alignment!)
+  if (revealBlend > 0.35) {
+    ctx.save();
+    ctx.globalAlpha = (revealBlend - 0.35) / 0.65;
+    ctx.fillStyle = 'rgba(20, 20, 24, 0.56)';
+    ctx.font = '500 22px "JetBrains Mono", monospace';
+    ctx.textAlign = 'left';
+    ctx.fillText('FRENTE · 2D', 100, 404);
+    ctx.textAlign = 'right';
+    ctx.fillText('COSTAS · 2D', CANVAS_WIDTH - 100, 1510);
+    ctx.restore();
+  }
+
+  drawJerseyFlatSketch(ctx, concept, {
+    view: 'front',
+    cx: frontX,
+    cy: frontY,
+    scale: frontScale,
+    outlineProgress: frontOutlineProgress,
+    collarProgress,
+    baseFillProgress,
+    panelFillProgress,
+    lateralDrawProgress,
+    patternProgress,
+    detailProgress,
+    crestProgress,
+    frontTypeProgress,
+    backNameProgress: 0,
+    backNumberProgress: 0,
+    showFrontCaret,
+    showBackCaret: false,
+    showNodes: isStage2,
+    showGuides: isStage2,
+  });
+
+  drawJerseyFlatSketch(ctx, concept, {
+    view: 'back',
+    cx: backX,
+    cy: backY,
+    scale: backScale,
+    outlineProgress: backOutlineProgress,
+    collarProgress,
+    baseFillProgress,
+    panelFillProgress,
+    lateralDrawProgress,
+    patternProgress,
+    detailProgress,
+    crestProgress: 0,
+    frontTypeProgress: 0,
+    backNameProgress,
+    backNumberProgress,
+    showFrontCaret: false,
+    showBackCaret,
+    showNodes: isStage2 && t > 4.32,
+    showGuides: isStage2 && t > 4.32,
+  });
+
+  // CorelDRAW Software Chrome + Causal Cursor
+  const chromeAlpha = isStage5
+    ? Math.max(0, 1 - easeOutCubic((t - 14.4) / 0.55))
+    : easeOutCubic(clamp01((t - 2.5) / 0.3));
+
+  drawCorelChrome(ctx, concept, cursor, chromeAlpha, t);
+
+  // Contextual Editorial Stage Subtitles
+  if (isStage2) {
+    const subA = easeOutCubic(clamp01((t - 2.65) / 0.35));
+    const cap = concept.stageCaptions[1];
+    drawStageSubtitleOverlay(
+      ctx,
+      '01 · TRAÇADO VETORIAL 2D',
+      cap?.headline ?? 'Molde técnico, gola e recortes laterais',
+      cap?.detail ?? 'Contorno de precisão frente e costas com gola estruturada.',
+      subA,
+      (1 - subA) * 24
+    );
+  } else if (isStage3) {
+    const subA = easeOutCubic(clamp01((t - 6.15) / 0.35));
+    const cap = concept.stageCaptions[2];
+    drawStageSubtitleOverlay(
+      ctx,
+      '02 · PALETA, RECORTES & PADRONAGEM',
+      cap?.headline ?? concept.conceptTitle,
+      `${concept.fusion.classico}. ${concept.fusion.atual}.`,
+      subA,
+      (1 - subA) * 24
+    );
+  } else if (isStage4) {
+    const subA = easeOutCubic(clamp01((t - 10.35) / 0.35));
+    const cap = concept.stageCaptions[3];
+    drawStageSubtitleOverlay(
+      ctx,
+      '03 · ESCUDO OFICIAL & TIPOGRAFIA',
+      cap?.headline ?? 'Escudo do clube, frente e costas',
+      concept.fusion.futurista,
+      subA,
+      (1 - subA) * 24
+    );
+  }
+
+  // ===================== STAGE 5 (14.4s - 19.0s): CLEAN FINAL SHOWCASE =====================
+  if (isStage5) {
+    const p = easeOutCubic(clamp01((t - 14.55) / 0.7));
+
+    ctx.save();
+    ctx.globalAlpha = p;
+    ctx.translate(0, (1 - p) * -24);
+
+    ctx.fillStyle = '#141416';
+    ctx.font = '500 24px "JetBrains Mono", monospace';
+    ctx.textAlign = 'left';
+    ctx.fillText(
+      `${concept.division.toUpperCase()}  ·  ${concept.kitEdition.toUpperCase()}  ·  MOLDE 2D`,
+      76,
+      146
+    );
+
+    ctx.font = '700 66px "Bricolage Grotesque", system-ui, sans-serif';
+    ctx.fillText(concept.clubName.toUpperCase(), 76, 218, 920);
+
+    ctx.fillStyle = '#3F3F46';
+    ctx.font = '500 30px "Plus Jakarta Sans", system-ui, sans-serif';
+    ctx.fillText(concept.conceptTitle, 76, 270, 920);
+
+    const swatchList = [
+      concept.palette.primary,
+      concept.palette.secondary,
+      concept.palette.accent,
+      concept.palette.trim,
+    ];
+    swatchList.forEach((col, i) => {
+      ctx.fillStyle = col;
+      ctx.fillRect(76 + i * 64, 298, 52, 14);
+      ctx.strokeStyle = 'rgba(20,20,24,0.28)';
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(76 + i * 64, 298, 52, 14);
+    });
+    ctx.restore();
+
+    // Subtle sheen light sweep
+    if (t > 15.2 && t < 16.7) {
+      const sp = (t - 15.2) / 1.5;
+      const sx = lerp(-300, CANVAS_WIDTH + 300, sp);
+      const grad = ctx.createLinearGradient(sx - 160, 0, sx + 160, 0);
+      grad.addColorStop(0, 'rgba(255,255,255,0)');
+      grad.addColorStop(0.5, 'rgba(255,255,255,0.22)');
+      grad.addColorStop(1, 'rgba(255,255,255,0)');
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 350, CANVAS_WIDTH, 1180);
+    }
+
+    // End CTA Card
+    const ctaP = easeOutCubic(clamp01((t - 14.9) / 0.65));
+    ctx.save();
+    ctx.globalAlpha = ctaP;
+    ctx.translate(0, (1 - ctaP) * 26);
+
+    ctx.fillStyle = '#141416';
+    ctx.beginPath();
+    ctx.roundRect(68, 1560, CANVAS_WIDTH - 136, 218, 24);
+    ctx.fill();
+
+    ctx.fillStyle = '#93C5FD';
+    ctx.font = '500 22px "JetBrains Mono", monospace';
+    ctx.textAlign = 'left';
+    ctx.fillText('CLÁSSICO  ·  ATUAL  ·  FUTURISTA', 104, 1608);
+
+    ctx.fillStyle = '#FFFFFF';
+    ctx.font = '700 40px "Bricolage Grotesque", system-ui, sans-serif';
+    ctx.fillText('Segue a página pro próximo manto!', 104, 1664, 870);
+
+    ctx.fillStyle = '#D4D4D8';
+    ctx.font = '400 26px "Plus Jakarta Sans", system-ui, sans-serif';
+    ctx.fillText('Comente seu clube da Série A, B ou C e avalie de 0 a 10.', 104, 1720, 870);
+    ctx.restore();
+  }
+}
+
+export function renderStaticFlatSketchPlate(
+  canvas: HTMLCanvasElement,
+  concept: JerseyConcept
+) {
+  canvas.width = 1600;
+  canvas.height = 1200;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+
+  ctx.fillStyle = concept.palette.boardTint || '#ECEBE6';
+  ctx.fillRect(0, 0, 1600, 1200);
+
+  ctx.fillStyle = 'rgba(20,20,24,0.58)';
+  ctx.font = '500 20px "JetBrains Mono", monospace';
+  ctx.textAlign = 'left';
+  ctx.fillText(
+    `MANTO LAB  ·  ${concept.clubName.toUpperCase()} (${concept.division.toUpperCase()})  ·  ${concept.conceptTitle.toUpperCase()}`,
+    64,
+    68
+  );
+
+  drawJerseyFlatSketch(ctx, concept, {
+    view: 'front',
+    cx: 455,
+    cy: 615,
+    scale: 1.54,
+    outlineProgress: 1,
+    collarProgress: 1,
+    baseFillProgress: 1,
+    panelFillProgress: 1,
+    lateralDrawProgress: 1,
+    patternProgress: 1,
+    detailProgress: 1,
+    crestProgress: 1,
+    frontTypeProgress: 1,
+    backNameProgress: 0,
+    backNumberProgress: 0,
+    showFrontCaret: false,
+    showBackCaret: false,
+    showNodes: false,
+    showGuides: false,
+  });
+
+  drawJerseyFlatSketch(ctx, concept, {
+    view: 'back',
+    cx: 1145,
+    cy: 615,
+    scale: 1.54,
+    outlineProgress: 1,
+    collarProgress: 1,
+    baseFillProgress: 1,
+    panelFillProgress: 1,
+    lateralDrawProgress: 1,
+    patternProgress: 1,
+    detailProgress: 1,
+    crestProgress: 0,
+    frontTypeProgress: 0,
+    backNameProgress: 1,
+    backNumberProgress: 1,
+    showFrontCaret: false,
+    showBackCaret: false,
+    showNodes: false,
+    showGuides: false,
+  });
+}
