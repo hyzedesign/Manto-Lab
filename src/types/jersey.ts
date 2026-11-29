@@ -43,6 +43,10 @@ export type DetailStyle =
   | 'hem-gussets';
 
 export type FontStyle =
+  | 'greek-freak'
+  | 'lt-glockenspiel'
+  | 'mexican-fiesta'
+  | 'kelvinized'
   | 'retro-arch-serif'
   | 'street-blackletter'
   | 'vintage-slab-arch'
@@ -50,6 +54,10 @@ export type FontStyle =
   | 'y2k-street-wide'
   | 'classic-serif'
   | 'pro-grotesque';
+
+export type NumberFontStyle = 'auto' | 'athletic-condensed' | FontStyle;
+
+export type NarrationVoice = 'Charon' | 'Fenrir' | 'Puck' | 'Kore' | 'Zephyr';
 
 export type CrestPosition = 'left' | 'center';
 
@@ -144,6 +152,7 @@ export interface JerseyConcept {
   patternStyle: PatternStyle;
   detailStyle: DetailStyle;
   fontStyle?: FontStyle;
+  numberFontStyle?: NumberFontStyle;
   crestPosition: CrestPosition;
   crestColorMode: CrestColorMode;
   backNumber: string;

@@ -13,6 +13,8 @@ import {
   Division,
   JerseyConcept,
   KitEdition,
+  NarrationVoice,
+  NumberFontStyle,
   ReferenceTemplate,
   SavedConceptEntry,
 } from './types/jersey';
@@ -127,6 +129,10 @@ function migrateLegacyConcept(raw: JerseyConcept): JerseyConcept {
     'hem-gussets',
   ]);
   const validFonts = new Set([
+    'greek-freak',
+    'lt-glockenspiel',
+    'mexican-fiesta',
+    'kelvinized',
     'retro-arch-serif',
     'street-blackletter',
     'vintage-slab-arch',
@@ -135,6 +141,7 @@ function migrateLegacyConcept(raw: JerseyConcept): JerseyConcept {
     'classic-serif',
     'pro-grotesque',
   ]);
+  const validNumberFonts = new Set(['auto', 'athletic-condensed', ...validFonts]);
 
   return {
     ...raw,
@@ -153,6 +160,9 @@ function migrateLegacyConcept(raw: JerseyConcept): JerseyConcept {
     fontStyle: validFonts.has(c.fontStyle ?? '')
       ? raw.fontStyle
       : 'retro-arch-serif',
+    numberFontStyle: validNumberFonts.has(c.numberFontStyle ?? '')
+      ? (raw.numberFontStyle as NumberFontStyle)
+      : 'auto',
   };
 }
 
@@ -204,6 +214,7 @@ export default function App() {
   const [isGeneratingConcept, setIsGeneratingConcept] = useState(false);
   const [conceptError, setConceptError] = useState<string | null>(null);
 
+  const [narrationVoice, setNarrationVoice] = useState<NarrationVoice>('Charon');
   const [narrationBase64, setNarrationBase64] = useState<string | null>(null);
   const [narrationEnabled, setNarrationEnabled] = useState<boolean>(true);
   const [isGeneratingNarration, setIsGeneratingNarration] = useState(false);
@@ -373,7 +384,7 @@ export default function App() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           script: concept.narrationScript,
-          voiceName: 'Puck',
+          voiceName: narrationVoice,
         }),
       });
       const data = (await res.json()) as { audioBase64?: string; error?: string };
@@ -389,7 +400,7 @@ export default function App() {
     } finally {
       setIsGeneratingNarration(false);
     }
-  }, [concept.narrationScript]);
+  }, [concept.narrationScript, narrationVoice]);
 
   const handleUpdateConcept = useCallback((patch: Partial<JerseyConcept>) => {
     setConcept((prev) => ({ ...prev, ...patch }));
@@ -578,6 +589,8 @@ export default function App() {
               onUploadCustomCrest={(url) => void handleUploadCustomCrest(url)}
               onResetCustomCrest={handleResetCustomCrest}
               hasCustomCrest={hasCustomClubCrest(selectedClub.id)}
+              narrationVoice={narrationVoice}
+              onNarrationVoiceChange={setNarrationVoice}
               onGenerateNarration={() => void handleGenerateNarration()}
               isGeneratingNarration={isGeneratingNarration}
               narrationReady={Boolean(narrationBase64)}

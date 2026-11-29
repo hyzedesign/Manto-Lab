@@ -8,6 +8,8 @@ import {
   FontStyle,
   JerseyConcept,
   KitEdition,
+  NarrationVoice,
+  NumberFontStyle,
   PanelStyle,
   PatternStyle,
 } from '../types/jersey';
@@ -20,6 +22,8 @@ interface ConceptControlsProps {
   onUploadCustomCrest: (dataUrl: string) => void;
   onResetCustomCrest: () => void;
   hasCustomCrest: boolean;
+  narrationVoice: NarrationVoice;
+  onNarrationVoiceChange: (voice: NarrationVoice) => void;
   onGenerateNarration: () => void;
   isGeneratingNarration: boolean;
   narrationReady: boolean;
@@ -84,6 +88,10 @@ const DETAIL_OPTIONS: Array<{ value: DetailStyle; label: string }> = [
 ];
 
 const FONT_OPTIONS: Array<{ value: FontStyle; label: string }> = [
+  { value: 'greek-freak', label: 'Greek-Freak (Esportiva Street)' },
+  { value: 'lt-glockenspiel', label: 'LT Glockenspiel Black (Gótica Bold)' },
+  { value: 'mexican-fiesta', label: 'Mexican Fiesta Bold (Retrô Display)' },
+  { value: 'kelvinized', label: 'Kelvinized (Futurista Wide)' },
   { value: 'retro-arch-serif', label: 'Arco Retrô Itálico (V1 Street)' },
   { value: 'street-blackletter', label: 'Gótica Streetwear (Blokecore)' },
   { value: 'vintage-slab-arch', label: 'Arco Vintage Clube (Serifada)' },
@@ -91,6 +99,20 @@ const FONT_OPTIONS: Array<{ value: FontStyle; label: string }> = [
   { value: 'y2k-street-wide', label: 'Streetwear Y2K Wide' },
   { value: 'classic-serif', label: 'Editorial Serifada (Clássica)' },
   { value: 'pro-grotesque', label: 'Pro Moderna (Esportiva)' },
+];
+
+const NUMBER_FONT_OPTIONS: Array<{ value: NumberFontStyle; label: string }> = [
+  { value: 'auto', label: 'Mesma dos Nomes (Automático)' },
+  { value: 'athletic-condensed', label: 'Atlética Condensada Pro' },
+  ...FONT_OPTIONS,
+];
+
+const VOICE_OPTIONS: Array<{ value: NarrationVoice; label: string }> = [
+  { value: 'Charon', label: 'Charon — Grave & Profissional' },
+  { value: 'Fenrir', label: 'Fenrir — Intensa & Esportiva' },
+  { value: 'Puck', label: 'Puck — Jovem & Dinâmica' },
+  { value: 'Kore', label: 'Kore — Feminina Firme & Clara' },
+  { value: 'Zephyr', label: 'Zephyr — Feminina Leve & Fluida' },
 ];
 
 const CREST_COLOR_OPTIONS: Array<{ value: CrestColorMode; label: string }> = [
@@ -109,6 +131,8 @@ export const ConceptControls: React.FC<ConceptControlsProps> = ({
   onUploadCustomCrest,
   onResetCustomCrest,
   hasCustomCrest,
+  narrationVoice,
+  onNarrationVoiceChange,
   onGenerateNarration,
   isGeneratingNarration,
   narrationReady,
@@ -378,8 +402,8 @@ export const ConceptControls: React.FC<ConceptControlsProps> = ({
             </div>
           </div>
 
-          {/* Front Sponsor Text, Back Name (Player/Club), Back Number & Font Style */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+          {/* Front Sponsor Text, Back Name (Player/Club) & Back Number */}
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <label className="flex flex-col gap-1">
               <span className="text-xs text-[#52525B]">Nome na Frente (Patrocinador)</span>
               <input
@@ -414,9 +438,12 @@ export const ConceptControls: React.FC<ConceptControlsProps> = ({
                 className="text-xs font-mono font-medium text-[#111113] bg-[#F8F8F6] border border-[#E4E4E0] rounded-lg px-3 py-2 tabular-nums"
               />
             </label>
+          </div>
 
+          {/* Shared Front/Back Name Font + Separate Back Number Font */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <label className="flex flex-col gap-1">
-              <span className="text-xs text-[#52525B]">Estilo da Fonte</span>
+              <span className="text-xs text-[#52525B]">Fonte dos Nomes (Frente & Costas)</span>
               <select
                 value={concept.fontStyle ?? 'retro-arch-serif'}
                 onChange={(e) =>
@@ -425,6 +452,23 @@ export const ConceptControls: React.FC<ConceptControlsProps> = ({
                 className="text-xs font-medium text-[#111113] bg-[#F8F8F6] border border-[#E4E4E0] rounded-lg px-2.5 py-2"
               >
                 {FONT_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <label className="flex flex-col gap-1">
+              <span className="text-xs text-[#52525B]">Fonte do Número (Costas)</span>
+              <select
+                value={concept.numberFontStyle ?? 'auto'}
+                onChange={(e) =>
+                  onUpdateConcept({ numberFontStyle: e.target.value as NumberFontStyle })
+                }
+                className="text-xs font-medium text-[#111113] bg-[#F8F8F6] border border-[#E4E4E0] rounded-lg px-2.5 py-2"
+              >
+                {NUMBER_FONT_OPTIONS.map((opt) => (
                   <option key={opt.value} value={opt.value}>
                     {opt.label}
                   </option>
@@ -476,23 +520,38 @@ export const ConceptControls: React.FC<ConceptControlsProps> = ({
               Narração & Roteiro de 19 Segundos
             </h2>
             <p className="text-xs text-[#6B6B72] mt-0.5">
-              Voz sintetizada em português acompanhada apenas pelos cliques do mouse e digitação na tela
+              Voz de estúdio em português com EQ vocal, acompanhada pelos cliques do mouse e digitação
             </p>
           </div>
 
-          <button
-            type="button"
-            onClick={onGenerateNarration}
-            disabled={isGeneratingNarration}
-            className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-white bg-[#111113] hover:bg-[#27272A] rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
-          >
-            <Mic className={`w-3.5 h-3.5 ${isGeneratingNarration ? 'animate-pulse' : ''}`} />
-            {isGeneratingNarration
-              ? 'Sintetizando voz...'
-              : narrationReady
-                ? 'Regerar Narração IA'
-                : 'Gerar Narração em Voz'}
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <select
+              value={narrationVoice}
+              onChange={(e) => onNarrationVoiceChange(e.target.value as NarrationVoice)}
+              aria-label="Selecionar voz da narração"
+              className="text-xs font-medium text-[#111113] bg-[#F8F8F6] border border-[#E4E4E0] rounded-lg px-2.5 py-2"
+            >
+              {VOICE_OPTIONS.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+
+            <button
+              type="button"
+              onClick={onGenerateNarration}
+              disabled={isGeneratingNarration}
+              className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-white bg-[#111113] hover:bg-[#27272A] rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
+            >
+              <Mic className={`w-3.5 h-3.5 ${isGeneratingNarration ? 'animate-pulse' : ''}`} />
+              {isGeneratingNarration
+                ? 'Sintetizando voz...'
+                : narrationReady
+                  ? 'Regerar Narração IA'
+                  : 'Gerar Narração em Voz'}
+            </button>
+          </div>
         </div>
 
         <textarea

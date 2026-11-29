@@ -243,7 +243,7 @@ export async function startStudioAudioEngine(options: {
     }
   }
 
-  // Mix optional Gemini TTS WAV voiceover narration
+  // Mix optional Gemini TTS WAV voiceover narration with studio broadcast polish
   let narrationSource: AudioBufferSourceNode | null = null;
   if (narrationEnabled && narrationBase64) {
     try {
@@ -256,13 +256,36 @@ export async function startStudioAudioEngine(options: {
       narrationSource = ctx.createBufferSource();
       narrationSource.buffer = decoded;
 
-      if (decoded.duration > 18.2) {
-        narrationSource.playbackRate.value = Math.min(1.22, decoded.duration / 18.0);
+      // Keep speed adjustment ultra-subtle (max 1.07x) so natural human timbre is never distorted
+      if (decoded.duration > 18.6) {
+        narrationSource.playbackRate.value = Math.min(1.07, decoded.duration / 18.4);
       }
 
+      // Studio microphone polish chain: clean low-end rumble, boost vocal clarity, smooth dynamics
+      const highPass = ctx.createBiquadFilter();
+      highPass.type = 'highpass';
+      highPass.frequency.value = 78;
+
+      const presenceEq = ctx.createBiquadFilter();
+      presenceEq.type = 'peaking';
+      presenceEq.frequency.value = 3300;
+      presenceEq.Q.value = 1.1;
+      presenceEq.gain.value = 2.2;
+
+      const compressor = ctx.createDynamicsCompressor();
+      compressor.threshold.value = -16;
+      compressor.knee.value = 12;
+      compressor.ratio.value = 3;
+      compressor.attack.value = 0.008;
+      compressor.release.value = 0.14;
+
       const voiceGain = ctx.createGain();
-      voiceGain.gain.value = 1.0;
-      narrationSource.connect(voiceGain);
+      voiceGain.gain.value = 1.08;
+
+      narrationSource.connect(highPass);
+      highPass.connect(presenceEq);
+      presenceEq.connect(compressor);
+      compressor.connect(voiceGain);
       voiceGain.connect(masterGain);
 
       const voiceStartOffset = Math.max(0, startOffsetSec - 0.12);

@@ -1,4 +1,4 @@
-import { BrazilianClub, FontStyle, JerseyConcept } from '../types/jersey';
+import { BrazilianClub, FontStyle, JerseyConcept, NumberFontStyle } from '../types/jersey';
 import { BRAZILIAN_CLUBS } from '../data/clubs';
 import { drawClubCrest } from './crestRenderer';
 import { VIDEO_DURATION_SEC } from './studioAudio';
@@ -1633,6 +1633,76 @@ function toStreetTitleCase(raw: string): string {
 
 function getFontSpec(fontStyle: FontStyle = 'retro-arch-serif'): FontSpec {
   switch (fontStyle) {
+    case 'greek-freak':
+      return {
+        family: '"Greek-Freak", "Oswald", system-ui, sans-serif',
+        weight: '400',
+        style: 'normal',
+        numberFamily: '"Greek-Freak", "Oswald", system-ui, sans-serif',
+        numberWeight: '400',
+        numberStyle: 'normal',
+        frontScale: 1.06,
+        backNameScale: 1.0,
+        numberSize: 132,
+        numberScaleX: 0.96,
+        numberScaleY: 1.06,
+        chestArchRadius: 430,
+        backArchRadius: 500,
+        letterSpacing: 1.2,
+        dropShadow: true,
+      };
+    case 'lt-glockenspiel':
+      return {
+        family: '"LT Glockenspiel Black", Georgia, serif',
+        weight: '400',
+        style: 'normal',
+        numberFamily: '"LT Glockenspiel Black", Georgia, serif',
+        numberWeight: '400',
+        numberStyle: 'normal',
+        frontScale: 1.08,
+        backNameScale: 1.02,
+        numberSize: 130,
+        numberScaleX: 0.96,
+        numberScaleY: 1.04,
+        chestArchRadius: 440,
+        backArchRadius: 510,
+        letterSpacing: 0.9,
+        dropShadow: true,
+      };
+    case 'mexican-fiesta':
+      return {
+        family: '"Mexican Fiesta Bold", Georgia, serif',
+        weight: '400',
+        style: 'normal',
+        numberFamily: '"Mexican Fiesta Bold", Georgia, serif',
+        numberWeight: '400',
+        numberStyle: 'normal',
+        frontScale: 1.08,
+        backNameScale: 1.02,
+        numberSize: 132,
+        numberScaleX: 0.95,
+        numberScaleY: 1.06,
+        chestArchRadius: 410,
+        backArchRadius: 490,
+        letterSpacing: 1.1,
+        dropShadow: true,
+      };
+    case 'kelvinized':
+      return {
+        family: '"Kelvinized", "Syne", system-ui, sans-serif',
+        weight: '400',
+        style: 'normal',
+        numberFamily: '"Kelvinized", "Syne", system-ui, sans-serif',
+        numberWeight: '400',
+        numberStyle: 'normal',
+        frontScale: 0.9,
+        backNameScale: 0.88,
+        numberSize: 122,
+        numberScaleX: 1.0,
+        numberScaleY: 1.04,
+        letterSpacing: 1.4,
+        dropShadow: true,
+      };
     case 'retro-arch-serif':
       return {
         family: '"Playfair Display", Georgia, serif',
@@ -1752,6 +1822,55 @@ function getFontSpec(fontStyle: FontStyle = 'retro-arch-serif'): FontSpec {
         numberScaleY: 1.08,
       };
   }
+}
+
+interface NumberFontSpec {
+  family: string;
+  weight: string;
+  style: string;
+  size: number;
+  scaleX: number;
+  scaleY: number;
+  dropShadow: boolean;
+}
+
+function getNumberFontSpec(
+  numberFontStyle: NumberFontStyle | undefined,
+  fallbackFontStyle: FontStyle
+): NumberFontSpec {
+  if (!numberFontStyle || numberFontStyle === 'auto') {
+    const base = getFontSpec(fallbackFontStyle);
+    return {
+      family: base.numberFamily,
+      weight: base.numberWeight,
+      style: base.numberStyle,
+      size: base.numberSize,
+      scaleX: base.numberScaleX,
+      scaleY: base.numberScaleY,
+      dropShadow: Boolean(base.dropShadow),
+    };
+  }
+  if (numberFontStyle === 'athletic-condensed') {
+    return {
+      family: '"Oswald", system-ui, sans-serif',
+      weight: '700',
+      style: 'normal',
+      size: 138,
+      scaleX: 0.92,
+      scaleY: 1.08,
+      dropShadow: true,
+    };
+  }
+  const custom = getFontSpec(numberFontStyle);
+  return {
+    family: custom.family,
+    weight: custom.weight,
+    style: custom.style,
+    size: custom.numberSize,
+    scaleX: custom.numberScaleX,
+    scaleY: custom.numberScaleY,
+    dropShadow: Boolean(custom.dropShadow),
+  };
 }
 
 function measureTrackedWidth(
@@ -2035,11 +2154,13 @@ function drawBackNameAndNumber(
   backNumber: string,
   colors: { fill: string; outline: string; inlineAccent: string },
   fontStyle: FontStyle,
+  numberFontStyle: NumberFontStyle,
   nameProgress: number,
   numProgress: number,
   showCaret: boolean
 ) {
   const spec = getFontSpec(fontStyle);
+  const numSpec = getNumberFontSpec(numberFontStyle, fontStyle);
   const rawName = (backName || 'CLUBE').trim().slice(0, 24);
   const cleanName = spec.titleCase ? toStreetTitleCase(rawName) : rawName.toUpperCase();
   const cleanNum = (backNumber || '10').slice(0, 2);
@@ -2118,23 +2239,27 @@ function drawBackNameAndNumber(
     const scaleBounce = 0.8 + 0.2 * easeOutBack(numProgress);
     ctx.save();
     ctx.translate(0, 34);
-    ctx.scale(scaleBounce * spec.numberScaleX, scaleBounce * spec.numberScaleY);
+    ctx.scale(scaleBounce * numSpec.scaleX, scaleBounce * numSpec.scaleY);
     ctx.globalAlpha = clamp01(numProgress * 1.5);
-    ctx.font = `${spec.numberStyle} ${spec.numberWeight} ${spec.numberSize}px ${spec.numberFamily}`;
+    ctx.font = `${numSpec.style} ${numSpec.weight} ${numSpec.size}px ${numSpec.family}`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
+    ctx.lineJoin = 'round';
+    ctx.miterLimit = 2;
 
-    renderStyledKitText(
-      ctx,
-      cleanNum,
-      0,
-      0,
-      fontStyle,
-      colors.fill,
-      colors.outline,
-      colors.inlineAccent,
-      6.8
-    );
+    if (numSpec.dropShadow) {
+      ctx.save();
+      ctx.fillStyle = 'rgba(15, 15, 18, 0.32)';
+      ctx.fillText(cleanNum, 2.4, 2.8);
+      ctx.restore();
+    }
+
+    ctx.lineWidth = 6.8;
+    ctx.strokeStyle = colors.outline;
+    ctx.strokeText(cleanNum, 0, 0);
+
+    ctx.fillStyle = colors.fill;
+    ctx.fillText(cleanNum, 0, 0);
     ctx.restore();
   }
 }
@@ -2183,6 +2308,8 @@ export function drawJerseyFlatSketch(
   const club = getClubById(concept.clubId);
 
   ctx.save();
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
   ctx.translate(cx, cy);
   ctx.scale(scale, scale);
 
@@ -2200,15 +2327,26 @@ export function drawJerseyFlatSketch(
     ctx.restore();
   }
 
-  // Subtle clean drop shadow when filled
+  // Two-layer studio flat-lay shadow (soft ambient + crisp contact depth)
   if (baseFillProgress > 0.35) {
+    const shadowAlpha = easeOutCubic(baseFillProgress);
     ctx.save();
-    ctx.shadowColor = 'rgba(15, 15, 18, 0.13)';
-    ctx.shadowBlur = 20;
-    ctx.shadowOffsetY = 9;
+    ctx.shadowColor = 'rgba(15, 15, 18, 0.12)';
+    ctx.shadowBlur = 24;
+    ctx.shadowOffsetY = 12;
     traceJerseySilhouette(ctx);
     ctx.fillStyle = concept.palette.primary;
-    ctx.globalAlpha = easeOutCubic(baseFillProgress);
+    ctx.globalAlpha = shadowAlpha;
+    ctx.fill();
+    ctx.restore();
+
+    ctx.save();
+    ctx.shadowColor = 'rgba(15, 15, 18, 0.08)';
+    ctx.shadowBlur = 6;
+    ctx.shadowOffsetY = 3;
+    traceJerseySilhouette(ctx);
+    ctx.fillStyle = concept.palette.primary;
+    ctx.globalAlpha = shadowAlpha;
     ctx.fill();
     ctx.restore();
   }
@@ -2243,18 +2381,77 @@ export function drawJerseyFlatSketch(
   // Realistic 2D flat-lay cloth folds, underarm creases & soft studio shading (never flat/chapada!)
   drawFabricFoldsAndShading(ctx, concept, view, baseFillProgress);
 
-  // Double-needle dashed bottom hem stitch
+  // Tailored double-needle stitching on bottom hem AND sleeve cuffs + authentic woven hem jock-tag
   if (outlineProgress > 0.85) {
     ctx.save();
-    ctx.strokeStyle = 'rgba(20, 20, 24, 0.55)';
-    ctx.lineWidth = 1.5;
+    traceJerseySilhouette(ctx);
+    ctx.clip();
+
+    const stitchColor =
+      hexLuminance(concept.palette.primary) < 0.12
+        ? 'rgba(255, 255, 255, 0.24)'
+        : 'rgba(20, 20, 24, 0.52)';
+    ctx.strokeStyle = stitchColor;
+    ctx.lineWidth = 1.35;
     ctx.setLineDash([4, 3]);
     ctx.beginPath();
-    ctx.moveTo(-142, 204);
-    ctx.lineTo(142, 204);
-    ctx.moveTo(-142, 208.5);
-    ctx.lineTo(142, 208.5);
+    // Bottom hem twin-needle stitch
+    ctx.moveTo(-142, 203.5);
+    ctx.lineTo(142, 203.5);
+    ctx.moveTo(-142, 208);
+    ctx.lineTo(142, 208);
     ctx.stroke();
+
+    // Sleeve cuff twin-needle topstitch (parallel to each sleeve opening)
+    ctx.strokeStyle =
+      hexLuminance(concept.palette.collar) < 0.14
+        ? 'rgba(255, 255, 255, 0.22)'
+        : 'rgba(20, 20, 24, 0.38)';
+    ctx.lineWidth = 1.15;
+    ctx.setLineDash([3.5, 2.8]);
+    for (const dir of [-1, 1] as const) {
+      ctx.beginPath();
+      ctx.moveTo(dir * 238, -96);
+      ctx.lineTo(dir * 194, 4);
+      ctx.moveTo(dir * 234, -98);
+      ctx.lineTo(dir * 190, 2);
+      ctx.stroke();
+    }
+    ctx.setLineDash([]);
+
+    // Authentic woven hem jock-tag on front lower-right hem (subtle studio craftsmanship)
+    if (view === 'front' && baseFillProgress > 0.7) {
+      const tagX = 100;
+      const tagY = 183;
+      const tagW = 28;
+      const tagH = 12;
+      const tagBg =
+        concept.kitEdition === 'all-black'
+          ? '#1F1F24'
+          : concept.kitEdition === 'all-white'
+            ? '#ECEBE5'
+            : '#161619';
+      const tagBorder =
+        concept.kitEdition === 'all-black'
+          ? '#4A4A54'
+          : concept.kitEdition === 'all-white'
+            ? '#B5B2A8'
+            : '#D6A83A';
+      ctx.globalAlpha = clamp01((baseFillProgress - 0.7) / 0.3) * 0.92;
+      ctx.fillStyle = tagBg;
+      ctx.beginPath();
+      ctx.roundRect(tagX, tagY, tagW, tagH, 2.2);
+      ctx.fill();
+      ctx.strokeStyle = tagBorder;
+      ctx.lineWidth = 1.1;
+      ctx.stroke();
+
+      ctx.fillStyle = tagBorder;
+      ctx.fillRect(tagX + 4, tagY + 4, 5, 4);
+      ctx.fillRect(tagX + 11.5, tagY + 4.4, 12, 1.3);
+      ctx.fillRect(tagX + 11.5, tagY + 7.1, 8.5, 1.2);
+    }
+
     ctx.restore();
   }
 
@@ -2265,7 +2462,7 @@ export function drawJerseyFlatSketch(
     const perimeter = 2120;
     const drawn = perimeter * clamp01(outlineProgress);
     ctx.strokeStyle = '#151518';
-    ctx.lineWidth = 2.8;
+    ctx.lineWidth = 2.6;
     ctx.lineJoin = 'round';
     ctx.lineCap = 'round';
     if (outlineProgress < 0.995) {
@@ -2304,6 +2501,7 @@ export function drawJerseyFlatSketch(
   // Multi-background contrast resolver: NEVER lets text share the color of stripes/sashes!
   const textColors = resolveTextColors(concept);
   const fontStyle = concept.fontStyle ?? 'retro-arch-serif';
+  const numberFontStyle: NumberFontStyle = concept.numberFontStyle ?? 'auto';
 
   if (view === 'front') {
     drawChestSponsorText(
@@ -2322,6 +2520,7 @@ export function drawJerseyFlatSketch(
       concept.backNumber,
       textColors,
       fontStyle,
+      numberFontStyle,
       backNameProgress,
       backNumberProgress,
       showBackCaret
@@ -2748,6 +2947,8 @@ export function renderVideoFrame(
   concept: JerseyConcept,
   timeSec: number
 ) {
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
   const t = Math.max(0, Math.min(VIDEO_DURATION_SEC, timeSec));
   const club = getClubById(concept.clubId);
 
@@ -3259,10 +3460,15 @@ export function renderStaticFlatSketchPlate(
   canvas: HTMLCanvasElement,
   concept: JerseyConcept
 ) {
-  canvas.width = 1600;
-  canvas.height = 1200;
+  // 2x Ultra-HD print-quality flat sketch plate (3200 x 2400 px)
+  canvas.width = 3200;
+  canvas.height = 2400;
   const ctx = canvas.getContext('2d');
   if (!ctx) return;
+
+  ctx.setTransform(2, 0, 0, 2, 0, 0);
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
 
   ctx.fillStyle = concept.palette.boardTint || '#ECEBE6';
   ctx.fillRect(0, 0, 1600, 1200);

@@ -86,8 +86,25 @@ export const VideoStage: React.FC<VideoStageProps> = ({
   const [exportError, setExportError] = useState<string | null>(null);
   const [loadedTick, setLoadedTick] = useState(0);
   const lastExportNonceRef = useRef(exportRequestNonce);
+  const isExportingRef = useRef(false);
+
+  const configureCanvasResolution = useCallback(
+    (canvas: HTMLCanvasElement, ctx: CanvasRenderingContext2D, scale: 1 | 2) => {
+      const targetW = CANVAS_WIDTH * scale;
+      const targetH = CANVAS_HEIGHT * scale;
+      if (canvas.width !== targetW || canvas.height !== targetH) {
+        canvas.width = targetW;
+        canvas.height = targetH;
+      }
+      ctx.setTransform(scale, 0, 0, scale, 0, 0);
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = 'high';
+    },
+    []
+  );
 
   useEffect(() => {
+    isExportingRef.current = isExporting;
     onExportStateChange?.(isExporting);
   }, [isExporting, onExportStateChange]);
 
@@ -129,14 +146,37 @@ export const VideoStage: React.FC<VideoStageProps> = ({
     };
   }, []);
 
-  // Paint frame whenever concept, currentTime, or crest updates
+  // Proactively load custom WOFF/Google fonts whenever selected typography changes
   useEffect(() => {
+    if (typeof document === 'undefined' || !('fonts' in document)) return;
+    let cancelled = false;
+    const families = [
+      '400 36px "Greek-Freak"',
+      '400 36px "LT Glockenspiel Black"',
+      '400 36px "Mexican Fiesta Bold"',
+      '400 36px "Kelvinized"',
+      '700 36px "Oswald"',
+    ];
+    Promise.allSettled(families.map((f) => document.fonts.load(f)))
+      .then(() => {
+        if (!cancelled) setLoadedTick((n) => n + 1);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [concept.fontStyle, concept.numberFontStyle]);
+
+  // Paint frame at 2x Retina sharpness during preview (1x 1080x1920 during MediaRecorder export)
+  useEffect(() => {
+    if (isExportingRef.current) return;
     const canvas = canvasRef.current;
     if (!canvas) return;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
+    configureCanvasResolution(canvas, ctx, 2);
     renderVideoFrame(ctx, concept, currentTime);
-  }, [concept, currentTime, loadedTick, crestVersion]);
+  }, [concept, currentTime, loadedTick, crestVersion, configureCanvasResolution]);
 
   useEffect(() => {
     return () => {
@@ -220,15 +260,29 @@ export const VideoStage: React.FC<VideoStageProps> = ({
     a.click();
   };
 
+  const restorePreviewCanvas = useCallback(
+    (timeToPaint: number) => {
+      const canvas = canvasRef.current;
+      if (!canvas) return;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return;
+      configureCanvasResolution(canvas, ctx, 2);
+      renderVideoFrame(ctx, concept, timeToPaint);
+    },
+    [concept, configureCanvasResolution]
+  );
+
   const handleCancelExport = () => {
     exportCancelledRef.current = true;
     if (recorderRef.current && recorderRef.current.state !== 'inactive') {
       recorderRef.current.stop();
     }
     stopPlayback();
+    isExportingRef.current = false;
     setIsExporting(false);
     setExportProgress(0);
     setExportMessage(null);
+    restorePreviewCanvas(currentTime);
   };
 
   const handleExportVideo = async () => {
@@ -248,10 +302,13 @@ export const VideoStage: React.FC<VideoStageProps> = ({
     if (!ctx) return;
 
     exportCancelledRef.current = false;
+    isExportingRef.current = true;
     setIsExporting(true);
     setExportProgress(0);
 
     try {
+      // Switch canvas to exact 1080x1920 Full HD for Reels/TikTok/Shorts compliance
+      configureCanvasResolution(canvas, ctx, 1);
       renderVideoFrame(ctx, concept, 0);
       onTimeChange(0);
 
@@ -277,7 +334,7 @@ export const VideoStage: React.FC<VideoStageProps> = ({
       const chunks: BlobPart[] = [];
       const recorder = new MediaRecorder(combinedStream, {
         mimeType,
-        videoBitsPerSecond: 6_500_000,
+        videoBitsPerSecond: 14_000_000,
       });
       recorderRef.current = recorder;
 
@@ -306,11 +363,13 @@ export const VideoStage: React.FC<VideoStageProps> = ({
           a.click();
           setTimeout(() => URL.revokeObjectURL(url), 10_000);
           setExportMessage(
-            `Vídeo 1080×1920 (${VIDEO_DURATION_SEC.toFixed(0)}s, .${ext}) exportado e anexado ao painel de publicação.`
+            `Vídeo 1080×1920 HD (${VIDEO_DURATION_SEC.toFixed(0)}s, .${ext}) exportado e anexado ao painel de publicação.`
           );
         }
+        isExportingRef.current = false;
         setIsExporting(false);
         setExportProgress(0);
+        restorePreviewCanvas(VIDEO_DURATION_SEC);
       };
 
       recorder.start(250);
@@ -336,7 +395,9 @@ export const VideoStage: React.FC<VideoStageProps> = ({
       rafRef.current = requestAnimationFrame(recordTick);
     } catch (err) {
       stopPlayback();
+      isExportingRef.current = false;
       setIsExporting(false);
+      restorePreviewCanvas(currentTime);
       setExportError(
         err instanceof Error ? err.message : 'Falha ao gravar o vídeo 1080×1920.'
       );
@@ -365,19 +426,19 @@ export const VideoStage: React.FC<VideoStageProps> = ({
           type="button"
           onClick={handleDownloadStaticPng}
           className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-[#111113] bg-[#F4F4F0] hover:bg-[#EAEAE4] rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-          title="Baixar prancha estática 2D em alta resolução"
+          title="Baixar prancha estática 2D Ultra-HD (3200×2400)"
         >
           <ImageIcon className="w-3.5 h-3.5" />
-          Molde PNG
+          Molde PNG 4K
         </button>
       </div>
 
-      {/* True 1080x1920 Canvas framed in crisp 9:16 studio viewport */}
+      {/* 2x Retina preview (2160x3840) -> exact 1080x1920 14Mbps export */}
       <div className="relative mx-auto w-full max-w-[332px] aspect-[9/16] bg-[#111113] rounded-xl overflow-hidden border border-[#27272A]">
         <canvas
           ref={canvasRef}
-          width={CANVAS_WIDTH}
-          height={CANVAS_HEIGHT}
+          width={CANVAS_WIDTH * 2}
+          height={CANVAS_HEIGHT * 2}
           className="w-full h-full object-contain block"
         />
 

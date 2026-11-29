@@ -2411,6 +2411,10 @@ export function buildLocalConcept(
   const patternStyle = reference ? reference.patternStyle : club.defaultPattern;
   const detailStyle = reference ? reference.detailStyle : club.defaultDetail;
   const streetFontRotation: FontStyle[] = [
+    'greek-freak',
+    'lt-glockenspiel',
+    'mexican-fiesta',
+    'kelvinized',
     'retro-arch-serif',
     'street-blackletter',
     'vintage-slab-arch',
@@ -2423,14 +2427,14 @@ export function buildLocalConcept(
   const autoFont: FontStyle =
     edition === 'retro'
       ? clubHash % 2 === 0
-        ? 'retro-arch-serif'
-        : 'vintage-slab-arch'
+        ? 'mexican-fiesta'
+        : 'retro-arch-serif'
       : edition === 'futurista'
-        ? 'y2k-street-wide'
+        ? 'kelvinized'
         : edition === 'all-black'
           ? clubHash % 2 === 0
-            ? 'street-blackletter'
-            : 'y2k-street-wide'
+            ? 'lt-glockenspiel'
+            : 'greek-freak'
           : streetFontRotation[clubHash % streetFontRotation.length];
   const fontStyle = reference?.fontStyle ?? autoFont;
   const crestPosition = reference ? reference.crestPosition : club.defaultCrestPosition;

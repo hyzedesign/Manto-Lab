@@ -245,7 +245,7 @@ REGRAS OBRIGATÓRIAS DE DESIGN FUTEBOLÍSTICO:
 1. O conceito DEVE fazer total sentido com a história e cultura real do ${club.name}. PROIBIDO sugerir elementos infantis, carinhas, solzinhos, chamas aleatórias ou desenhos sem nexo.
 2. Funda 3 pilares reais de camisas profissionais: CLÁSSICO (gola polo listrada, gola V canelada, gola padre ou punhos trabalhados), ATUAL (recortes laterais anatômicos, faixa lateral limpa, moldura com vivo, uma faixa horizontal passando atrás do escudo, trama jacquard/colmeia/mosaico, degradê limpo, escudo oficial no peito esquerdo ou centralizado) e FUTURISTA (geometria limpa, painéis ergonômicos tipo ampulheta, halftone reticulado ou conceito All-Black / All-White monocromático quando adequado).
 3. Se a edição for "all-black", use paleta toda em tons de preto/grafite sofisticados e crestColorMode="all-black". Se for "all-white", use branco/off-white/prata e crestColorMode="all-white". Caso contrário, respeite fielmente as cores do clube e garanta alto contraste entre primary, secondary e accent/trim.
-4. ATENÇÃO AOS NOMES E TIPOGRAFIA NA CAMISA: Defina "chestWordmark" como o nome POPULAR e CONCISO do clube (ex: "${club.chestWordmark || club.name.toUpperCase()}", MÁXIMO 14 caracteres — NUNCA escreva nomes burocráticos longos como "ASSOCIAÇÃO CHAPECOENSE DE FUTEBOL" ou "CLUBE DE REGATAS DO FLAMENGO" para não ficar pequeno ou cortado!). Defina "backName" também curto (máx 12 caracteres, ex: "${club.defaultBackName || club.shortName}"). Para "fontStyle", priorize fontes com pegada street/retrô de futebol ("retro-arch-serif" para arco retrô itálico estilo anos 90/2000, "street-blackletter" para gótica streetwear blokecore, "vintage-slab-arch" para arco vintage serifado de clube, "street-script" para script retrô street, "y2k-street-wide" para streetwear Y2K largo, além de "classic-serif" ou "pro-grotesque") variando o estilo de acordo com a identidade do clube!
+4. ATENÇÃO AOS NOMES E TIPOGRAFIA NA CAMISA: Defina "chestWordmark" como o nome POPULAR e CONCISO do clube (ex: "${club.chestWordmark || club.name.toUpperCase()}", MÁXIMO 14 caracteres — NUNCA escreva nomes burocráticos longos como "ASSOCIAÇÃO CHAPECOENSE DE FUTEBOL" ou "CLUBE DE REGATAS DO FLAMENGO" para não ficar pequeno ou cortado!). Defina "backName" também curto (máx 12 caracteres, ex: "${club.defaultBackName || club.shortName}"). Para "fontStyle", priorize fontes com pegada street/retrô de futebol ("greek-freak", "lt-glockenspiel", "mexican-fiesta", "kelvinized", "retro-arch-serif", "street-blackletter", "vintage-slab-arch", "street-script", "y2k-street-wide", além de "classic-serif" ou "pro-grotesque") variando o estilo de acordo com a identidade do clube!
 5. O campo narrationScript deve ser em português brasileiro natural (~19 segundos, 42 a 55 palavras), começando EXATAMENTE com: "Como seriam as camisas dos times se fossem feitas por mim?", explicando os detalhes reais da camisa criada e TERMINANDO OBRIGATORIAMENTE com uma chamada para seguir a página (ex: "Já segue a página para não perder o próximo time e comenta qual clube você quer ver amanhã!").`;
 
       const responseSchema = {
@@ -336,6 +336,10 @@ REGRAS OBRIGATÓRIAS DE DESIGN FUTEBOLÍSTICO:
           fontStyle: {
             type: Type.STRING,
             enum: [
+              'greek-freak',
+              'lt-glockenspiel',
+              'mexican-fiesta',
+              'kelvinized',
               'retro-arch-serif',
               'street-blackletter',
               'vintage-slab-arch',
@@ -472,10 +476,26 @@ REGRAS OBRIGATÓRIAS DE DESIGN FUTEBOLÍSTICO:
         return;
       }
 
-      const allowedVoices = ['Puck', 'Charon', 'Kore', 'Fenrir', 'Zephyr'];
-      const selectedVoice = allowedVoices.includes(voiceName ?? '') ? voiceName! : 'Puck';
+      const allowedVoices = ['Charon', 'Fenrir', 'Puck', 'Kore', 'Zephyr'] as const;
+      type AllowedVoice = (typeof allowedVoices)[number];
+      const selectedVoice: AllowedVoice = allowedVoices.includes(voiceName as AllowedVoice)
+        ? (voiceName as AllowedVoice)
+        : 'Charon';
 
-      const aiBeta = new GoogleGenAI({
+      const voiceStyleDirections: Record<AllowedVoice, string> = {
+        Charon:
+          'Warm, charismatic Brazilian Portuguese male football design creator with a deep studio baritone voice, natural conversational rhythm for Instagram Reels and TikTok, expressive pauses, authentic Brazilian accent, zero robotic monotone',
+        Fenrir:
+          'Energetic, confident Brazilian Portuguese male sports creator with crisp studio condenser mic presence, dynamic engaging pace for short-form Reels and Shorts, authentic Brazilian pronunciation',
+        Puck:
+          'Friendly, upbeat young Brazilian Portuguese male streetwear designer talking naturally to followers on TikTok and Reels, relaxed conversational tone, expressive and clear',
+        Kore:
+          'Polished, warm Brazilian Portuguese female editorial narrator with smooth studio broadcast delivery, engaging storytelling cadence and crisp Brazilian diction',
+        Zephyr:
+          'Modern, smooth Brazilian Portuguese female content creator speaking naturally with clarity, charm, and steady pacing for Instagram Reels',
+      };
+
+      const ai = new GoogleGenAI({
         apiKey,
         apiVersion: 'v1beta',
         httpOptions: {
@@ -485,9 +505,9 @@ REGRAS OBRIGATÓRIAS DE DESIGN FUTEBOLÍSTICO:
         },
       });
 
-      const runTts = async (withSpeechMetadata: boolean) =>
-        aiBeta.models.generateContent({
-          model: 'gemini-3.8-flash-lite-tts',
+      const runTts = async (model: string, withSpeechMetadata: boolean) =>
+        ai.models.generateContent({
+          model,
           contents: [
             {
               role: 'user',
@@ -496,12 +516,11 @@ REGRAS OBRIGATÓRIAS DE DESIGN FUTEBOLÍSTICO:
                   ? {
                       text: script.trim(),
                       speechMetadata: {
-                        style:
-                          'Criador brasileiro de design esportivo, dicção natural, envolvente e objetiva em português do Brasil',
+                        style: voiceStyleDirections[selectedVoice],
                       },
                     }
                   : {
-                      text: `Narre em português do Brasil com energia natural de vídeo curto: ${script.trim()}`,
+                      text: script.trim(),
                     },
               ],
             },
@@ -516,13 +535,20 @@ REGRAS OBRIGATÓRIAS DE DESIGN FUTEBOLÍSTICO:
           },
         });
 
+      const ttsModels = ['gemini-3.8-flash-tts', 'gemini-3.8-flash-lite-tts'];
       let response;
       try {
-        response = await generateWithRetryAndFailover(() => runTts(true), ['gemini-3.8-flash-lite-tts']);
+        response = await generateWithRetryAndFailover(
+          (model) => runTts(model, true),
+          ttsModels
+        );
       } catch (firstErr) {
         const msg = firstErr instanceof Error ? firstErr.message : String(firstErr);
         if (msg.includes('INVALID_ARGUMENT') || msg.includes('400')) {
-          response = await generateWithRetryAndFailover(() => runTts(false), ['gemini-3.8-flash-lite-tts']);
+          response = await generateWithRetryAndFailover(
+            (model) => runTts(model, false),
+            ttsModels
+          );
         } else {
           throw firstErr;
         }

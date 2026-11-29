@@ -100,15 +100,18 @@ function getProcessedCrestCanvas(
   const existing = processedCrestCache.get(cacheKey);
   if (existing) return existing;
 
-  const px = 160;
+  const px = 384;
   const off = document.createElement('canvas');
   off.width = px;
   off.height = px;
   const tctx = off.getContext('2d');
   if (!tctx) return off;
 
+  tctx.imageSmoothingEnabled = true;
+  tctx.imageSmoothingQuality = 'high';
+
   const aspect = img.naturalWidth / Math.max(1, img.naturalHeight);
-  const pad = 10;
+  const pad = 18;
   const box = px - pad * 2;
   const tw = aspect >= 1 ? box : box * aspect;
   const th = aspect >= 1 ? box / aspect : box;
