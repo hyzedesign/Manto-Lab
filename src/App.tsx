@@ -1,5 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Layers,
+  Mic,
+  PlaySquare,
+  Send,
+  SlidersHorizontal,
+} from 'lucide-react';
+import {
   applyKitEditionPalette,
   BRAZILIAN_CLUBS,
   buildDefaultStageCaptions,
@@ -225,8 +232,19 @@ export default function App() {
   const [recordedVideo, setRecordedVideo] = useState<RecordedVideoAsset | null>(null);
   const [exportRequestNonce, setExportRequestNonce] = useState(0);
   const [isRecordingVideo, setIsRecordingVideo] = useState(false);
+  const [mobilePage, setMobilePage] = useState<
+    'preview' | 'editor' | 'roteiro' | 'publicar' | 'acervo'
+  >('preview');
 
   const drawTimerRef = useRef<number | null>(null);
+
+  const handleSelectMobilePage = useCallback(
+    (page: 'preview' | 'editor' | 'roteiro' | 'publicar' | 'acervo') => {
+      setMobilePage(page);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    },
+    []
+  );
 
   useEffect(() => {
     ensureOfficialCrestLoaded(selectedClub.id);
@@ -470,6 +488,8 @@ export default function App() {
       referenceId: ref.id,
     }));
     setCurrentTime(VIDEO_DURATION_SEC);
+    setMobilePage('preview');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   }, []);
 
   const handleSaveToArchive = useCallback(() => {
@@ -495,6 +515,7 @@ export default function App() {
     setConcept(migratedConcept);
     setNarrationBase64(null);
     setCurrentTime(VIDEO_DURATION_SEC);
+    setMobilePage('preview');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }, []);
 
@@ -506,18 +527,24 @@ export default function App() {
   );
 
   return (
-    <div className="min-h-screen bg-[#F8F8F6] text-[#111113]">
-      {/* Strictly 3-zone Top Bar Contract */}
+    <div className="min-h-screen bg-[#F8F8F6] text-[#111113] overflow-x-hidden">
+      {/* Strictly 3-zone Top Bar Contract (56px mobile, 64px desktop) */}
       <header className="sticky top-0 z-30 bg-[#F8F8F6]/92 backdrop-blur-md border-b border-[#E4E4E0]">
-        <div className="max-w-[1360px] mx-auto px-5 sm:px-8 h-16 flex items-center justify-between gap-8">
+        <div className="max-w-[1360px] mx-auto px-4 sm:px-8 h-14 lg:h-16 flex items-center justify-between gap-4 lg:gap-8">
           <a
             href="#estudio"
+            onClick={(e) => {
+              if (window.innerWidth < 1024) {
+                e.preventDefault();
+                handleSelectMobilePage('preview');
+              }
+            }}
             className="font-display text-lg font-bold tracking-tight text-[#111113] whitespace-nowrap shrink-0"
           >
             Manto Lab
           </a>
 
-          <nav className="hidden md:flex items-center gap-7 text-sm font-medium text-[#52525B]">
+          <nav className="hidden lg:flex items-center gap-7 text-sm font-medium text-[#52525B]">
             <a
               href="#estudio"
               className="hover:text-[#111113] hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0"
@@ -554,62 +581,143 @@ export default function App() {
             type="button"
             onClick={handleDrawRandom}
             disabled={isDrawing || isGeneratingConcept}
-            className="px-4 py-2 text-xs font-semibold text-white bg-[#111113] hover:bg-[#27272A] rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
+            className="min-h-[40px] lg:min-h-0 px-4 py-2 text-xs font-semibold text-white bg-[#111113] hover:bg-[#27272A] active:scale-[0.98] rounded-xl lg:rounded-lg transition-all whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
           >
-            Sortear Time
+            {isDrawing ? 'Sorteando...' : 'Sortear Time'}
           </button>
         </div>
       </header>
 
-      {/* Main Studio Workspace */}
-      <main id="estudio" className="max-w-[1360px] mx-auto px-5 sm:px-8 py-8 pb-16">
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-          <div className="lg:col-span-7 xl:col-span-8 flex flex-col gap-6">
-            <ClubDrawPanel
-              selectedClub={selectedClub}
-              dailyClub={dailyClub}
-              dateLabel={dateLabel}
-              divisionFilter={divisionFilter}
-              onDivisionFilterChange={setDivisionFilter}
-              clubs={BRAZILIAN_CLUBS}
-              onSelectClub={handleSelectClub}
-              onDrawRandom={handleDrawRandom}
-              isDrawing={isDrawing}
-              onGenerateAiConcept={() =>
-                void generateConceptWithGemini(selectedClub, undefined, concept.kitEdition)
-              }
-              isGeneratingConcept={isGeneratingConcept}
-            />
+      {/* Main Studio Workspace (5 focused mobile pages < lg, full 12-col studio >= lg) */}
+      <main
+        id="estudio"
+        className="max-w-[1360px] mx-auto px-4 sm:px-6 lg:px-8 pt-4 pb-24 lg:py-8 lg:pb-16"
+      >
+        {/* Mobile Quick Club Bar on Preview Page so user sees club info & jumps to Editor in 1 tap */}
+        {mobilePage === 'preview' && (
+          <div className="lg:hidden mb-3.5 bg-white border border-[#E4E4E0] rounded-2xl px-3.5 py-3 flex items-center justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0">
+              <div
+                className="w-8 h-8 rounded-lg border border-black/15 shrink-0 overflow-hidden grid grid-cols-2"
+                aria-hidden="true"
+              >
+                <div style={{ backgroundColor: selectedClub.colors.primary }} />
+                <div style={{ backgroundColor: selectedClub.colors.secondary }} />
+              </div>
+              <div className="min-w-0">
+                <p className="font-display text-sm font-bold text-[#111113] truncate">
+                  {selectedClub.name}
+                </p>
+                <p className="text-[11px] text-[#6B6B72] truncate">
+                  {selectedClub.division} · {concept.conceptTitle}
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => handleSelectMobilePage('editor')}
+              className="min-h-[38px] px-3 py-1.5 text-xs font-semibold text-[#111113] bg-[#F4F4F0] active:bg-[#E4E4E0] rounded-lg whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              Editar
+            </button>
+          </div>
+        )}
 
-            <ConceptControls
-              concept={concept}
-              onUpdateConcept={handleUpdateConcept}
-              onUpdatePalette={handleUpdatePalette}
-              onApplyKitEdition={handleApplyKitEdition}
-              onUploadCustomCrest={(url) => void handleUploadCustomCrest(url)}
-              onResetCustomCrest={handleResetCustomCrest}
-              hasCustomCrest={hasCustomClubCrest(selectedClub.id)}
-              narrationVoice={narrationVoice}
-              onNarrationVoiceChange={setNarrationVoice}
-              onGenerateNarration={() => void handleGenerateNarration()}
-              isGeneratingNarration={isGeneratingNarration}
-              narrationReady={Boolean(narrationBase64)}
-              narrationError={narrationError}
-              conceptError={conceptError}
-              onSaveToArchive={handleSaveToArchive}
-              savedJustNow={savedJustNow}
-            />
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 lg:gap-8 items-start">
+          {/* Desktop Left Column / Mobile Dedicated Pages (Estúdio, Voz, Publicar) */}
+          <div
+            className={`${
+              mobilePage === 'editor' || mobilePage === 'roteiro' || mobilePage === 'publicar'
+                ? 'flex'
+                : 'hidden'
+            } lg:flex lg:col-span-7 xl:col-span-8 flex-col gap-5 lg:gap-6`}
+          >
+            {/* Club Draw Panel: visible on mobile 'editor' & always on desktop */}
+            <div className={mobilePage === 'editor' ? 'block' : 'hidden lg:block'}>
+              <ClubDrawPanel
+                selectedClub={selectedClub}
+                dailyClub={dailyClub}
+                dateLabel={dateLabel}
+                divisionFilter={divisionFilter}
+                onDivisionFilterChange={setDivisionFilter}
+                clubs={BRAZILIAN_CLUBS}
+                onSelectClub={handleSelectClub}
+                onDrawRandom={handleDrawRandom}
+                isDrawing={isDrawing}
+                onGenerateAiConcept={() =>
+                  void generateConceptWithGemini(selectedClub, undefined, concept.kitEdition)
+                }
+                isGeneratingConcept={isGeneratingConcept}
+              />
+            </div>
 
-            <SocialPublishPanel
-              concept={concept}
-              recordedVideo={recordedVideo}
-              onSelectLocalVideo={setRecordedVideo}
-              onRequestRecordVideo={() => setExportRequestNonce((n) => n + 1)}
-              isRecordingVideo={isRecordingVideo}
-            />
+            {/* Design Controls: visible on mobile 'editor' & always on desktop */}
+            <div className={mobilePage === 'editor' ? 'block' : 'hidden lg:block'}>
+              <ConceptControls
+                concept={concept}
+                onUpdateConcept={handleUpdateConcept}
+                onUpdatePalette={handleUpdatePalette}
+                onApplyKitEdition={handleApplyKitEdition}
+                onUploadCustomCrest={(url) => void handleUploadCustomCrest(url)}
+                onResetCustomCrest={handleResetCustomCrest}
+                hasCustomCrest={hasCustomClubCrest(selectedClub.id)}
+                narrationVoice={narrationVoice}
+                onNarrationVoiceChange={setNarrationVoice}
+                onGenerateNarration={() => void handleGenerateNarration()}
+                isGeneratingNarration={isGeneratingNarration}
+                narrationReady={Boolean(narrationBase64)}
+                narrationError={narrationError}
+                conceptError={conceptError}
+                onSaveToArchive={handleSaveToArchive}
+                savedJustNow={savedJustNow}
+                viewSection="design"
+              />
+            </div>
+
+            {/* Narration & Script Page: visible on mobile 'roteiro' & always on desktop */}
+            <div className={mobilePage === 'roteiro' ? 'block' : 'hidden lg:block'}>
+              <ConceptControls
+                concept={concept}
+                onUpdateConcept={handleUpdateConcept}
+                onUpdatePalette={handleUpdatePalette}
+                onApplyKitEdition={handleApplyKitEdition}
+                onUploadCustomCrest={(url) => void handleUploadCustomCrest(url)}
+                onResetCustomCrest={handleResetCustomCrest}
+                hasCustomCrest={hasCustomClubCrest(selectedClub.id)}
+                narrationVoice={narrationVoice}
+                onNarrationVoiceChange={setNarrationVoice}
+                onGenerateNarration={() => void handleGenerateNarration()}
+                isGeneratingNarration={isGeneratingNarration}
+                narrationReady={Boolean(narrationBase64)}
+                narrationError={narrationError}
+                conceptError={conceptError}
+                onSaveToArchive={handleSaveToArchive}
+                savedJustNow={savedJustNow}
+                viewSection="script"
+              />
+            </div>
+
+            {/* Direct Social Publish Page: visible on mobile 'publicar' & always on desktop */}
+            <div className={mobilePage === 'publicar' ? 'block' : 'hidden lg:block'}>
+              <SocialPublishPanel
+                concept={concept}
+                recordedVideo={recordedVideo}
+                onSelectLocalVideo={setRecordedVideo}
+                onRequestRecordVideo={() => {
+                  setMobilePage('preview');
+                  setExportRequestNonce((n) => n + 1);
+                }}
+                isRecordingVideo={isRecordingVideo}
+              />
+            </div>
           </div>
 
-          <aside className="lg:col-span-5 xl:col-span-4 lg:sticky lg:top-24">
+          {/* 9:16 VideoStage — Always mounted so canvas & recording never unmount on mobile tab switch */}
+          <aside
+            className={`${
+              mobilePage === 'preview' ? 'block' : 'hidden'
+            } lg:block lg:col-span-5 xl:col-span-4 lg:sticky lg:top-24`}
+          >
             <VideoStage
               concept={concept}
               currentTime={currentTime}
@@ -625,17 +733,20 @@ export default function App() {
           </aside>
         </div>
 
-        <ReferencesAndArchive
-          references={REFERENCE_TEMPLATES}
-          activeReferenceId={concept.referenceId}
-          onApplyReference={handleApplyReference}
-          archive={archive}
-          onLoadArchiveEntry={handleLoadArchiveEntry}
-          onDeleteArchiveEntry={handleDeleteArchiveEntry}
-        />
+        {/* References & Archive Page: visible on mobile 'acervo' & always on desktop */}
+        <div className={mobilePage === 'acervo' ? 'block' : 'hidden lg:block'}>
+          <ReferencesAndArchive
+            references={REFERENCE_TEMPLATES}
+            activeReferenceId={concept.referenceId}
+            onApplyReference={handleApplyReference}
+            archive={archive}
+            onLoadArchiveEntry={handleLoadArchiveEntry}
+            onDeleteArchiveEntry={handleDeleteArchiveEntry}
+          />
+        </div>
       </main>
 
-      <footer className="border-t border-[#E4E4E0] py-8 mt-8">
+      <footer className="hidden lg:block border-t border-[#E4E4E0] py-8 mt-8">
         <div className="max-w-[1360px] mx-auto px-5 sm:px-8 flex flex-wrap items-center justify-between gap-4 text-xs text-[#6B6B72]">
           <span>
             Manto Lab · Estúdio de Conceitos 2D para Clubes Brasileiros (Série A, Série B e Série C)
@@ -643,6 +754,45 @@ export default function App() {
           <span className="tabular-nums">Exportação vertical 1080 × 1920 (9:16) · 19s</span>
         </div>
       </footer>
+
+      {/* Fixed Mobile Bottom Navigation Bar (5 Pages, Thumb-Zone Ergonomics, <= 15% total sticky height) */}
+      <nav
+        aria-label="Navegação principal mobile"
+        className="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-[#E4E4E0] pb-safe"
+      >
+        <div className="grid grid-cols-5 items-center h-[60px] px-1">
+          {(
+            [
+              { id: 'preview', label: 'Prévia', icon: PlaySquare },
+              { id: 'editor', label: 'Estúdio', icon: SlidersHorizontal },
+              { id: 'roteiro', label: 'Voz', icon: Mic },
+              { id: 'publicar', label: 'Publicar', icon: Send },
+              { id: 'acervo', label: 'Acervo', icon: Layers },
+            ] as const
+          ).map(({ id, label, icon: Icon }) => {
+            const active = mobilePage === id;
+            return (
+              <button
+                key={id}
+                type="button"
+                onClick={() => handleSelectMobilePage(id)}
+                className={`min-h-[48px] flex flex-col items-center justify-center gap-1 rounded-xl transition-colors cursor-pointer ${
+                  active ? 'text-[#2563EB]' : 'text-[#6B6B72] hover:text-[#111113]'
+                }`}
+              >
+                <Icon className="w-5 h-5" strokeWidth={active ? 2.4 : 1.9} />
+                <span
+                  className={`text-[10px] leading-none tracking-tight whitespace-nowrap ${
+                    active ? 'font-semibold' : 'font-medium'
+                  }`}
+                >
+                  {label}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </nav>
     </div>
   );
 }

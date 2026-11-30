@@ -412,20 +412,20 @@ export const VideoStage: React.FC<VideoStageProps> = ({
   });
 
   return (
-    <div className="bg-white border border-[#E4E4E0] rounded-2xl p-5 flex flex-col gap-4">
-      <div className="flex items-center justify-between gap-4">
-        <div>
-          <h2 className="font-display text-lg font-semibold tracking-tight text-[#111113]">
+    <div className="bg-white border border-[#E4E4E0] rounded-2xl p-4 sm:p-5 flex flex-col gap-3.5 sm:gap-4">
+      <div className="flex items-center justify-between gap-3">
+        <div className="min-w-0">
+          <h2 className="font-display text-base sm:text-lg font-semibold tracking-tight text-[#111113] truncate">
             Prévia Vertical 9:16
           </h2>
-          <p className="text-xs text-[#6B6B72] mt-0.5 tabular-nums">
-            1080 × 1920 px · 19.0s · Reels, TikTok, Shorts e Facebook
+          <p className="text-[11px] sm:text-xs text-[#6B6B72] mt-0.5 tabular-nums truncate">
+            1080 × 1920 px · 19.0s · Reels, TikTok e Shorts
           </p>
         </div>
         <button
           type="button"
           onClick={handleDownloadStaticPng}
-          className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-[#111113] bg-[#F4F4F0] hover:bg-[#EAEAE4] rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          className="inline-flex items-center gap-1.5 px-3 min-h-[40px] sm:min-h-0 py-2 text-xs font-medium text-[#111113] bg-[#F4F4F0] hover:bg-[#EAEAE4] active:scale-[0.98] rounded-xl sm:rounded-lg transition-all whitespace-nowrap shrink-0 cursor-pointer"
           title="Baixar prancha estática 2D Ultra-HD (3200×2400)"
         >
           <ImageIcon className="w-3.5 h-3.5" />
@@ -434,7 +434,7 @@ export const VideoStage: React.FC<VideoStageProps> = ({
       </div>
 
       {/* 2x Retina preview (2160x3840) -> exact 1080x1920 14Mbps export */}
-      <div className="relative mx-auto w-full max-w-[332px] aspect-[9/16] bg-[#111113] rounded-xl overflow-hidden border border-[#27272A]">
+      <div className="relative mx-auto w-full max-w-[282px] sm:max-w-[332px] aspect-[9/16] bg-[#111113] rounded-2xl sm:rounded-xl overflow-hidden border border-[#27272A]">
         <canvas
           ref={canvasRef}
           width={CANVAS_WIDTH * 2}
@@ -476,7 +476,7 @@ export const VideoStage: React.FC<VideoStageProps> = ({
             onTimeChange(Number(e.target.value));
           }}
           aria-label="Linha do tempo da animação do vídeo"
-          className="w-full accent-[#2563EB] cursor-pointer h-1.5 bg-[#E4E4E0] rounded-lg"
+          className="w-full accent-[#2563EB] cursor-pointer h-2 sm:h-1.5 bg-[#E4E4E0] rounded-lg"
         />
 
         {/* Quick 5-Stage Scrub Tabs */}
@@ -496,7 +496,7 @@ export const VideoStage: React.FC<VideoStageProps> = ({
                   if (isPlaying) stopPlayback();
                   onTimeChange(stage.startSec + 0.35);
                 }}
-                className={`px-1.5 py-1.5 text-[11px] font-medium rounded-md transition-colors truncate cursor-pointer ${
+                className={`px-1 sm:px-1.5 min-h-[38px] sm:min-h-0 py-1.5 text-[10px] sm:text-[11px] font-medium rounded-lg sm:rounded-md transition-colors truncate cursor-pointer ${
                   active
                     ? 'bg-[#111113] text-white'
                     : 'bg-[#F4F4F0] text-[#52525B] hover:text-[#111113]'
@@ -510,13 +510,13 @@ export const VideoStage: React.FC<VideoStageProps> = ({
       </div>
 
       {/* Transport & Contextual Audio Controls */}
-      <div className="flex items-center justify-between gap-2 pt-1 border-t border-[#ECECE7]">
+      <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#ECECE7]">
         <div className="flex items-center gap-1.5">
           <button
             type="button"
             disabled={isExporting}
             onClick={handlePlayPause}
-            className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-white bg-[#111113] hover:bg-[#27272A] rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
+            className="inline-flex items-center justify-center gap-2 px-4 min-h-[44px] sm:min-h-0 py-2 text-xs font-semibold text-white bg-[#111113] hover:bg-[#27272A] active:scale-[0.98] rounded-xl sm:rounded-lg transition-all whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
           >
             {isPlaying ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
             {isPlaying ? 'Pausar' : 'Reproduzir'}
@@ -526,7 +526,7 @@ export const VideoStage: React.FC<VideoStageProps> = ({
             type="button"
             disabled={isExporting}
             onClick={handleRestart}
-            className="p-2 text-[#52525B] hover:text-[#111113] hover:bg-[#F4F4F0] rounded-lg transition-colors cursor-pointer disabled:opacity-50"
+            className="min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 p-2 inline-flex items-center justify-center text-[#52525B] hover:text-[#111113] hover:bg-[#F4F4F0] rounded-xl sm:rounded-lg transition-colors cursor-pointer disabled:opacity-50"
             aria-label="Reiniciar vídeo"
             title="Reiniciar do início"
           >
@@ -536,7 +536,7 @@ export const VideoStage: React.FC<VideoStageProps> = ({
           <button
             type="button"
             onClick={handleToggleSfx}
-            className={`inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+            className={`inline-flex items-center justify-center gap-1 px-2.5 min-h-[44px] sm:min-h-0 py-1.5 text-xs font-medium rounded-xl sm:rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
               sfxEnabled
                 ? 'bg-[#F4F4F0] text-[#111113]'
                 : 'bg-[#F4F4F0] text-[#A1A1AA]'
@@ -551,7 +551,7 @@ export const VideoStage: React.FC<VideoStageProps> = ({
         <button
           type="button"
           onClick={onToggleNarration}
-          className={`px-3 py-1.5 text-xs font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+          className={`px-3 min-h-[44px] sm:min-h-0 py-1.5 text-xs font-medium rounded-xl sm:rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
             narrationEnabled && narrationBase64
               ? 'bg-[#2563EB]/10 text-[#2563EB]'
               : 'bg-[#F4F4F0] text-[#52525B] hover:text-[#111113]'
@@ -571,7 +571,7 @@ export const VideoStage: React.FC<VideoStageProps> = ({
           <button
             type="button"
             onClick={handleCancelExport}
-            className="w-full inline-flex items-center justify-center gap-2 px-4 py-3 text-sm font-semibold text-[#B91C1C] bg-[#FEF2F2] hover:bg-[#FEE2E2] rounded-xl transition-colors cursor-pointer"
+            className="w-full min-h-[48px] inline-flex items-center justify-center gap-2 px-4 py-3 text-sm font-semibold text-[#B91C1C] bg-[#FEF2F2] hover:bg-[#FEE2E2] rounded-xl transition-colors cursor-pointer"
           >
             <Square className="w-4 h-4" />
             Cancelar gravação ({exportProgress}%)
@@ -580,7 +580,7 @@ export const VideoStage: React.FC<VideoStageProps> = ({
           <button
             type="button"
             onClick={handleExportVideo}
-            className="w-full inline-flex items-center justify-center gap-2 px-4 py-3 text-sm font-semibold text-white bg-[#2563EB] hover:bg-[#1D4ED8] rounded-xl transition-colors cursor-pointer"
+            className="w-full min-h-[48px] inline-flex items-center justify-center gap-2 px-4 py-3 text-sm font-semibold text-white bg-[#2563EB] hover:bg-[#1D4ED8] active:scale-[0.99] rounded-xl transition-all cursor-pointer"
           >
             <Film className="w-4 h-4" />
             Exportar Vídeo 1080×1920 (19s)
