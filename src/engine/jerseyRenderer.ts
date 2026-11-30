@@ -2942,6 +2942,13 @@ function computeClickRipple(t: number, clickTimes: number[]): number {
  * with 100% causal mouse choreography (color swatch drag-and-drop, lateral path drawing,
  * crest drag-and-drop, and live character-by-character typing front & back).
  */
+const STUDIO_OFFWHITE_BG = '#ECEBE6';
+const STUDIO_OFFWHITE_ALLWHITE_BG = '#E5E3DC';
+
+function getStudioBoardBackground(concept: JerseyConcept): string {
+  return concept.kitEdition === 'all-white' ? STUDIO_OFFWHITE_ALLWHITE_BG : STUDIO_OFFWHITE_BG;
+}
+
 export function renderVideoFrame(
   ctx: CanvasRenderingContext2D,
   concept: JerseyConcept,
@@ -2952,7 +2959,7 @@ export function renderVideoFrame(
   const t = Math.max(0, Math.min(VIDEO_DURATION_SEC, timeSec));
   const club = getClubById(concept.clubId);
 
-  const boardBg = concept.palette.boardTint || '#ECEBE6';
+  const boardBg = getStudioBoardBackground(concept);
   ctx.fillStyle = boardBg;
   ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
 
@@ -3470,7 +3477,7 @@ export function renderStaticFlatSketchPlate(
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = 'high';
 
-  ctx.fillStyle = concept.palette.boardTint || '#ECEBE6';
+  ctx.fillStyle = getStudioBoardBackground(concept);
   ctx.fillRect(0, 0, 1600, 1200);
 
   ctx.fillStyle = 'rgba(20,20,24,0.58)';

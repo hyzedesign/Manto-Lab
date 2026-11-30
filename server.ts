@@ -275,7 +275,10 @@ REGRAS OBRIGATÓRIAS DE DESIGN FUTEBOLÍSTICO:
               accent: { type: Type.STRING },
               trim: { type: Type.STRING },
               collar: { type: Type.STRING },
-              boardTint: { type: Type.STRING },
+              boardTint: {
+                type: Type.STRING,
+                description: 'Sempre fundo off-white neutro de estúdio (#ECEBE6). Nunca usar cores escuras ou da camisa.',
+              },
             },
             required: ['primary', 'secondary', 'accent', 'trim', 'collar', 'boardTint'],
           },
@@ -446,6 +449,10 @@ REGRAS OBRIGATÓRIAS DE DESIGN FUTEBOLÍSTICO:
       }
 
       const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === 'object' && parsed.palette && typeof parsed.palette === 'object') {
+        const effectiveEdition = kitEdition || parsed.kitEdition || 'tradicional';
+        parsed.palette.boardTint = effectiveEdition === 'all-white' ? '#E5E3DC' : '#ECEBE6';
+      }
       res.json({ concept: parsed });
     } catch (error: unknown) {
       console.error('[/api/concept] Error:', error);

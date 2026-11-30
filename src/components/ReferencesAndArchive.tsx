@@ -161,7 +161,10 @@ export const ReferencesAndArchive: React.FC<ReferencesAndArchiveProps> = ({
                   ) : (
                     <div
                       className="w-full h-full flex items-center justify-center text-sm font-display font-semibold text-[#111113]"
-                      style={{ backgroundColor: entry.concept.palette.boardTint }}
+                      style={{
+                        backgroundColor:
+                          entry.concept.kitEdition === 'all-white' ? '#E5E3DC' : '#ECEBE6',
+                      }}
                     >
                       {entry.concept.clubName}
                     </div>

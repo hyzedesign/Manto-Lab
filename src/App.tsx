@@ -152,6 +152,10 @@ function migrateLegacyConcept(raw: JerseyConcept): JerseyConcept {
 
   return {
     ...raw,
+    palette: {
+      ...raw.palette,
+      boardTint: raw.kitEdition === 'all-white' ? '#E5E3DC' : '#ECEBE6',
+    },
     collarStyle: validCollars.has(c.collarStyle ?? '')
       ? raw.collarStyle
       : 'v-rib-striped',
@@ -310,7 +314,10 @@ export default function App() {
           conceptTitle: ai.conceptTitle,
           editionSubtitle: ai.editionSubtitle,
           creativePitch: ai.creativePitch,
-          palette: ai.palette,
+          palette: {
+            ...ai.palette,
+            boardTint: (edition ?? ai.kitEdition) === 'all-white' ? '#E5E3DC' : '#ECEBE6',
+          },
           collarStyle: reference ? reference.collarStyle : ai.collarStyle,
           panelStyle: reference ? reference.panelStyle : ai.panelStyle,
           patternStyle: ai.patternStyle,
