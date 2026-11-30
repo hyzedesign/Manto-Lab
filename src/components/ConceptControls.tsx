@@ -44,8 +44,6 @@ const EDITION_OPTIONS: Array<{ value: KitEdition; label: string }> = [
 
 const COLLAR_OPTIONS: Array<{ value: CollarStyle; label: string }> = [
   { value: 'polo-striped', label: 'Polo Listrada Clássica' },
-  { value: 'v-rib-striped', label: 'Gola V Canelada Dupla' },
-  { value: 'v-kinetic-split', label: 'Gola V Recorte Cinético' },
   { value: 'crew-rib-modern', label: 'Gola Redonda Canelada' },
   { value: 'polo-placket', label: 'Polo com Vista Retrô' },
   { value: 'mandarin-notch', label: 'Gola Padre Recorte V' },

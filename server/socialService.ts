@@ -1281,4 +1281,553 @@ export function registerSocialRoutes(app: Express): void {
       res.status(anyOk ? 200 : 502).json({ ok: anyOk, results });
     });
   });
+
+  // --- Live Social Metrics (YouTube, Instagram, Facebook) for 3x3 Instagram-style Profile Cards ---
+  interface SocialVideoItem {
+    id: string;
+    title: string;
+    thumbnail: string | null;
+    views: number | null;
+    likes: number | null;
+    url: string;
+    publishedAt?: string;
+  }
+
+  interface SocialProfileMetrics {
+    platform: 'youtube' | 'instagram' | 'facebook';
+    connected: boolean;
+    name: string;
+    handle?: string;
+    bio?: string;
+    avatar?: string;
+    profileUrl?: string;
+    videosCount: number | null;
+    followersCount: number | null;
+    viewsCount: number | null;
+    videos: SocialVideoItem[];
+    error?: string;
+  }
+
+  async function fetchYouTubeMetrics(session: SessionRecord): Promise<SocialProfileMetrics> {
+    if (!session.youtube) {
+      return {
+        platform: 'youtube',
+        connected: false,
+        name: 'YouTube',
+        videosCount: null,
+        followersCount: null,
+        viewsCount: null,
+        videos: [],
+      };
+    }
+
+    try {
+      const accessToken = await getValidYouTubeAccessToken(session);
+      const chRes = await fetch(
+        'https://www.googleapis.com/youtube/v3/channels?part=snippet,statistics,contentDetails&mine=true',
+        { headers: { Authorization: `Bearer ${accessToken}` } }
+      );
+      const chData = (await chRes.json()) as {
+        items?: Array<{
+          id?: string;
+          snippet?: {
+            title?: string;
+            customUrl?: string;
+            description?: string;
+            thumbnails?: { high?: { url?: string }; medium?: { url?: string }; default?: { url?: string } };
+          };
+          statistics?: {
+            viewCount?: string;
+            subscriberCount?: string;
+            videoCount?: string;
+          };
+          contentDetails?: {
+            relatedPlaylists?: { uploads?: string };
+          };
+        }>;
+        error?: { message?: string };
+      };
+
+      if (!chRes.ok) {
+        throw new Error(chData.error?.message || 'Erro ao carregar dados do canal YouTube.');
+      }
+
+      const ch = chData.items?.[0];
+      const channelId = ch?.id || session.youtube.channelId;
+      const customUrl = ch?.snippet?.customUrl;
+      const uploadsPlaylistId = ch?.contentDetails?.relatedPlaylists?.uploads;
+
+      let videos: SocialVideoItem[] = [];
+      if (uploadsPlaylistId) {
+        const plRes = await fetch(
+          `https://www.googleapis.com/youtube/v3/playlistItems?part=snippet,contentDetails&playlistId=${encodeURIComponent(uploadsPlaylistId)}&maxResults=9`,
+          { headers: { Authorization: `Bearer ${accessToken}` } }
+        );
+        const plData = (await plRes.json()) as {
+          items?: Array<{
+            contentDetails?: { videoId?: string };
+            snippet?: {
+              title?: string;
+              publishedAt?: string;
+              resourceId?: { videoId?: string };
+              thumbnails?: {
+                maxres?: { url?: string };
+                standard?: { url?: string };
+                high?: { url?: string };
+                medium?: { url?: string };
+                default?: { url?: string };
+              };
+            };
+          }>;
+        };
+
+        const videoIds = (plData.items ?? [])
+          .map((item) => item.contentDetails?.videoId || item.snippet?.resourceId?.videoId)
+          .filter((id): id is string => Boolean(id))
+          .slice(0, 9);
+
+        if (videoIds.length > 0) {
+          const statsRes = await fetch(
+            `https://www.googleapis.com/youtube/v3/videos?part=snippet,statistics&id=${encodeURIComponent(videoIds.join(','))}`,
+            { headers: { Authorization: `Bearer ${accessToken}` } }
+          );
+          const statsData = (await statsRes.json()) as {
+            items?: Array<{
+              id?: string;
+              snippet?: {
+                title?: string;
+                publishedAt?: string;
+                thumbnails?: {
+                  maxres?: { url?: string };
+                  standard?: { url?: string };
+                  high?: { url?: string };
+                  medium?: { url?: string };
+                  default?: { url?: string };
+                };
+              };
+              statistics?: {
+                viewCount?: string;
+                likeCount?: string;
+              };
+            }>;
+          };
+
+          const byId = new Map((statsData.items ?? []).map((v) => [v.id, v]));
+          videos = videoIds.map((vid) => {
+            const detail = byId.get(vid);
+            const thumbs = detail?.snippet?.thumbnails;
+            return {
+              id: vid,
+              title: detail?.snippet?.title || 'Vídeo YouTube',
+              thumbnail:
+                thumbs?.high?.url ||
+                thumbs?.standard?.url ||
+                thumbs?.medium?.url ||
+                thumbs?.default?.url ||
+                `https://i.ytimg.com/vi/${vid}/hqdefault.jpg`,
+              views:
+                detail?.statistics?.viewCount !== undefined
+                  ? Number(detail.statistics.viewCount)
+                  : null,
+              likes:
+                detail?.statistics?.likeCount !== undefined
+                  ? Number(detail.statistics.likeCount)
+                  : null,
+              url: `https://www.youtube.com/watch?v=${vid}`,
+              publishedAt: detail?.snippet?.publishedAt,
+            };
+          });
+        }
+      }
+
+      return {
+        platform: 'youtube',
+        connected: true,
+        name: ch?.snippet?.title || session.youtube.channelTitle,
+        handle: customUrl || undefined,
+        bio: ch?.snippet?.description?.trim().slice(0, 110) || undefined,
+        avatar:
+          ch?.snippet?.thumbnails?.medium?.url ||
+          ch?.snippet?.thumbnails?.default?.url ||
+          session.youtube.channelAvatar,
+        profileUrl: customUrl
+          ? `https://www.youtube.com/${customUrl}`
+          : channelId && channelId !== 'mine'
+            ? `https://www.youtube.com/channel/${channelId}`
+            : 'https://studio.youtube.com',
+        videosCount:
+          ch?.statistics?.videoCount !== undefined ? Number(ch.statistics.videoCount) : videos.length,
+        followersCount:
+          ch?.statistics?.subscriberCount !== undefined
+            ? Number(ch.statistics.subscriberCount)
+            : null,
+        viewsCount:
+          ch?.statistics?.viewCount !== undefined ? Number(ch.statistics.viewCount) : null,
+        videos,
+      };
+    } catch (err) {
+      return {
+        platform: 'youtube',
+        connected: true,
+        name: session.youtube.channelTitle,
+        avatar: session.youtube.channelAvatar,
+        videosCount: null,
+        followersCount: null,
+        viewsCount: null,
+        videos: [],
+        error: err instanceof Error ? err.message : 'Erro ao atualizar métricas do YouTube.',
+      };
+    }
+  }
+
+  async function fetchInstagramMetrics(session: SessionRecord): Promise<SocialProfileMetrics> {
+    let page: MetaPageInfo;
+    try {
+      page = getSelectedMetaPage(session);
+    } catch {
+      return {
+        platform: 'instagram',
+        connected: false,
+        name: 'Instagram',
+        videosCount: null,
+        followersCount: null,
+        viewsCount: null,
+        videos: [],
+      };
+    }
+
+    if (!page.instagramId) {
+      return {
+        platform: 'instagram',
+        connected: false,
+        name: 'Instagram',
+        videosCount: null,
+        followersCount: null,
+        viewsCount: null,
+        videos: [],
+        error: 'Nenhuma conta Instagram Profissional vinculada à página Facebook selecionada.',
+      };
+    }
+
+    try {
+      const profileRes = await fetch(
+        `https://graph.facebook.com/${META_GRAPH_VERSION}/${page.instagramId}?` +
+          new URLSearchParams({
+            fields: 'id,username,name,biography,profile_picture_url,followers_count,media_count',
+            access_token: page.pageAccessToken,
+          })
+      );
+      const profileData = (await profileRes.json()) as {
+        username?: string;
+        name?: string;
+        biography?: string;
+        profile_picture_url?: string;
+        followers_count?: number;
+        media_count?: number;
+        error?: { message?: string };
+      };
+      if (!profileRes.ok) {
+        throw new Error(profileData.error?.message || 'Erro ao carregar perfil do Instagram.');
+      }
+
+      const mediaRes = await fetch(
+        `https://graph.facebook.com/${META_GRAPH_VERSION}/${page.instagramId}/media?` +
+          new URLSearchParams({
+            fields:
+              'id,caption,media_type,media_product_type,media_url,thumbnail_url,permalink,timestamp,like_count,comments_count',
+            limit: '15',
+            access_token: page.pageAccessToken,
+          })
+      );
+      const mediaData = (await mediaRes.json()) as {
+        data?: Array<{
+          id: string;
+          caption?: string;
+          media_type?: string;
+          media_product_type?: string;
+          media_url?: string;
+          thumbnail_url?: string;
+          permalink?: string;
+          timestamp?: string;
+          like_count?: number;
+        }>;
+      };
+
+      const allItems = mediaData.data ?? [];
+      const videoItems = allItems.filter(
+        (m) => m.media_type === 'VIDEO' || m.media_product_type === 'REELS'
+      );
+      const chosen = (videoItems.length > 0 ? videoItems : allItems).slice(0, 9);
+
+      // Attempt to read per-reel views via insights (gracefully degrades if insights scope not granted)
+      const enrichedVideos: SocialVideoItem[] = await Promise.all(
+        chosen.map(async (item) => {
+          let views: number | null = null;
+          if (item.media_type === 'VIDEO' || item.media_product_type === 'REELS') {
+            try {
+              const insRes = await fetch(
+                `https://graph.facebook.com/${META_GRAPH_VERSION}/${item.id}/insights?` +
+                  new URLSearchParams({
+                    metric: 'views',
+                    access_token: page.pageAccessToken,
+                  })
+              );
+              const insData = (await insRes.json()) as {
+                data?: Array<{ values?: Array<{ value?: number }> }>;
+              };
+              const val = insData.data?.[0]?.values?.[0]?.value;
+              if (typeof val === 'number') {
+                views = val;
+              }
+            } catch {
+              // Ignore insights permission fallback
+            }
+          }
+          return {
+            id: item.id,
+            title: item.caption?.trim().slice(0, 80) || 'Reel Instagram',
+            thumbnail: item.thumbnail_url || item.media_url || null,
+            views,
+            likes: typeof item.like_count === 'number' ? item.like_count : null,
+            url: item.permalink || `https://www.instagram.com/${profileData.username || page.instagramUsername || ''}/`,
+            publishedAt: item.timestamp,
+          };
+        })
+      );
+
+      const knownViews = enrichedVideos
+        .map((v) => v.views)
+        .filter((n): n is number => typeof n === 'number');
+      const totalViews =
+        knownViews.length > 0 ? knownViews.reduce((acc, n) => acc + n, 0) : null;
+
+      const username = profileData.username || page.instagramUsername;
+
+      return {
+        platform: 'instagram',
+        connected: true,
+        name: profileData.name || (username ? `@${username}` : 'Instagram'),
+        handle: username ? `@${username}` : undefined,
+        bio: profileData.biography?.trim().slice(0, 110) || undefined,
+        avatar: profileData.profile_picture_url || page.instagramAvatar,
+        profileUrl: username ? `https://www.instagram.com/${username}/` : 'https://www.instagram.com',
+        videosCount:
+          typeof profileData.media_count === 'number'
+            ? profileData.media_count
+            : enrichedVideos.length,
+        followersCount:
+          typeof profileData.followers_count === 'number' ? profileData.followers_count : null,
+        viewsCount: totalViews,
+        videos: enrichedVideos,
+      };
+    } catch (err) {
+      return {
+        platform: 'instagram',
+        connected: true,
+        name: page.instagramUsername ? `@${page.instagramUsername}` : 'Instagram',
+        handle: page.instagramUsername ? `@${page.instagramUsername}` : undefined,
+        avatar: page.instagramAvatar,
+        videosCount: null,
+        followersCount: null,
+        viewsCount: null,
+        videos: [],
+        error: err instanceof Error ? err.message : 'Erro ao atualizar métricas do Instagram.',
+      };
+    }
+  }
+
+  async function fetchFacebookMetrics(session: SessionRecord): Promise<SocialProfileMetrics> {
+    let page: MetaPageInfo;
+    try {
+      page = getSelectedMetaPage(session);
+    } catch {
+      return {
+        platform: 'facebook',
+        connected: false,
+        name: 'Facebook',
+        videosCount: null,
+        followersCount: null,
+        viewsCount: null,
+        videos: [],
+      };
+    }
+
+    try {
+      const pageRes = await fetch(
+        `https://graph.facebook.com/${META_GRAPH_VERSION}/${page.pageId}?` +
+          new URLSearchParams({
+            fields: 'id,name,username,about,fan_count,followers_count,link,picture.type(large){url}',
+            access_token: page.pageAccessToken,
+          })
+      );
+      const pageData = (await pageRes.json()) as {
+        name?: string;
+        username?: string;
+        about?: string;
+        fan_count?: number;
+        followers_count?: number;
+        link?: string;
+        picture?: { data?: { url?: string } };
+        error?: { message?: string };
+      };
+      if (!pageRes.ok) {
+        throw new Error(pageData.error?.message || 'Erro ao carregar dados da Página Facebook.');
+      }
+
+      const videosRes = await fetch(
+        `https://graph.facebook.com/${META_GRAPH_VERSION}/${page.pageId}/videos?` +
+          new URLSearchParams({
+            fields:
+              'id,title,description,permalink_url,picture,thumbnails{uri,is_preferred},created_time,views,likes.summary(true)',
+            limit: '9',
+            access_token: page.pageAccessToken,
+          })
+      );
+      const videosData = (await videosRes.json()) as {
+        data?: Array<{
+          id: string;
+          title?: string;
+          description?: string;
+          permalink_url?: string;
+          picture?: string;
+          thumbnails?: { data?: Array<{ uri?: string; is_preferred?: boolean }> };
+          created_time?: string;
+          views?: number;
+          likes?: { summary?: { total_count?: number } };
+        }>;
+      };
+
+      let rawVideos = videosData.data ?? [];
+
+      if (rawVideos.length === 0) {
+        const reelsRes = await fetch(
+          `https://graph.facebook.com/${META_GRAPH_VERSION}/${page.pageId}/video_reels?` +
+            new URLSearchParams({
+              fields: 'id,description,permalink_url,picture,created_time,views,likes.summary(true)',
+              limit: '9',
+              access_token: page.pageAccessToken,
+            })
+        );
+        const reelsData = (await reelsRes.json()) as {
+          data?: typeof rawVideos;
+        };
+        rawVideos = reelsData.data ?? [];
+      }
+
+      const videos: SocialVideoItem[] = rawVideos.slice(0, 9).map((v) => {
+        const preferredThumb =
+          v.thumbnails?.data?.find((t) => t.is_preferred)?.uri ||
+          v.thumbnails?.data?.[0]?.uri ||
+          v.picture ||
+          null;
+        const permalink = v.permalink_url
+          ? v.permalink_url.startsWith('http')
+            ? v.permalink_url
+            : `https://www.facebook.com${v.permalink_url}`
+          : `https://www.facebook.com/${page.pageId}/videos/${v.id}/`;
+        return {
+          id: v.id,
+          title: (v.title || v.description || 'Vídeo Facebook').trim().slice(0, 80),
+          thumbnail: preferredThumb,
+          views: typeof v.views === 'number' ? v.views : null,
+          likes:
+            typeof v.likes?.summary?.total_count === 'number'
+              ? v.likes.summary.total_count
+              : null,
+          url: permalink,
+          publishedAt: v.created_time,
+        };
+      });
+
+      const knownViews = videos
+        .map((v) => v.views)
+        .filter((n): n is number => typeof n === 'number');
+      const totalViews =
+        knownViews.length > 0 ? knownViews.reduce((acc, n) => acc + n, 0) : null;
+
+      return {
+        platform: 'facebook',
+        connected: true,
+        name: pageData.name || page.pageName,
+        handle: pageData.username ? `@${pageData.username}` : undefined,
+        bio: pageData.about?.trim().slice(0, 110) || undefined,
+        avatar: pageData.picture?.data?.url || page.pageAvatar,
+        profileUrl: pageData.link || `https://www.facebook.com/${page.pageId}`,
+        videosCount: videos.length,
+        followersCount:
+          typeof pageData.followers_count === 'number'
+            ? pageData.followers_count
+            : typeof pageData.fan_count === 'number'
+              ? pageData.fan_count
+              : null,
+        viewsCount: totalViews,
+        videos,
+      };
+    } catch (err) {
+      return {
+        platform: 'facebook',
+        connected: true,
+        name: page.pageName,
+        avatar: page.pageAvatar,
+        videosCount: null,
+        followersCount: null,
+        viewsCount: null,
+        videos: [],
+        error: err instanceof Error ? err.message : 'Erro ao atualizar métricas do Facebook.',
+      };
+    }
+  }
+
+  app.get('/api/social/metrics', async (req, res) => {
+    const session = getOrCreateSession(req, res, false);
+    if (!session) {
+      res.json({
+        updatedAt: Date.now(),
+        profiles: {
+          youtube: {
+            platform: 'youtube',
+            connected: false,
+            name: 'YouTube',
+            videosCount: null,
+            followersCount: null,
+            viewsCount: null,
+            videos: [],
+          },
+          instagram: {
+            platform: 'instagram',
+            connected: false,
+            name: 'Instagram',
+            videosCount: null,
+            followersCount: null,
+            viewsCount: null,
+            videos: [],
+          },
+          facebook: {
+            platform: 'facebook',
+            connected: false,
+            name: 'Facebook',
+            videosCount: null,
+            followersCount: null,
+            viewsCount: null,
+            videos: [],
+          },
+        },
+      });
+      return;
+    }
+
+    await maybeRefreshMetaLongLivedToken(session);
+
+    const [youtube, instagram, facebook] = await Promise.all([
+      fetchYouTubeMetrics(session),
+      fetchInstagramMetrics(session),
+      fetchFacebookMetrics(session),
+    ]);
+
+    res.json({
+      updatedAt: Date.now(),
+      profiles: { youtube, instagram, facebook },
+    });
+  });
 }
+

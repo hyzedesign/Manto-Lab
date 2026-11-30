@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  BarChart3,
   Layers,
   Mic,
   PlaySquare,
@@ -33,6 +34,7 @@ import {
   RecordedVideoAsset,
   SocialPublishPanel,
 } from './components/SocialPublishPanel';
+import { MetricsDashboard } from './components/MetricsDashboard';
 import { renderStaticFlatSketchPlate } from './engine/jerseyRenderer';
 import { VIDEO_DURATION_SEC } from './engine/studioAudio';
 import {
@@ -95,8 +97,6 @@ function migrateLegacyConcept(raw: JerseyConcept): JerseyConcept {
   const c = raw as unknown as Record<string, string | undefined>;
   const validCollars = new Set([
     'polo-striped',
-    'v-rib-striped',
-    'v-kinetic-split',
     'crew-rib-modern',
     'polo-placket',
     'mandarin-notch',
@@ -158,7 +158,7 @@ function migrateLegacyConcept(raw: JerseyConcept): JerseyConcept {
     },
     collarStyle: validCollars.has(c.collarStyle ?? '')
       ? raw.collarStyle
-      : 'v-rib-striped',
+      : 'crew-striped-piping',
     panelStyle: validPanels.has(c.panelStyle ?? '')
       ? raw.panelStyle
       : 'lateral-stripe',
@@ -237,13 +237,13 @@ export default function App() {
   const [exportRequestNonce, setExportRequestNonce] = useState(0);
   const [isRecordingVideo, setIsRecordingVideo] = useState(false);
   const [mobilePage, setMobilePage] = useState<
-    'preview' | 'editor' | 'roteiro' | 'publicar' | 'acervo'
+    'preview' | 'editor' | 'roteiro' | 'publicar' | 'metricas' | 'acervo'
   >('preview');
 
   const drawTimerRef = useRef<number | null>(null);
 
   const handleSelectMobilePage = useCallback(
-    (page: 'preview' | 'editor' | 'roteiro' | 'publicar' | 'acervo') => {
+    (page: 'preview' | 'editor' | 'roteiro' | 'publicar' | 'metricas' | 'acervo') => {
       setMobilePage(page);
       window.scrollTo({ top: 0, behavior: 'smooth' });
     },
@@ -571,10 +571,10 @@ export default function App() {
               Publicar
             </a>
             <a
-              href="#referencias"
+              href="#metricas"
               className="hover:text-[#111113] hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0"
             >
-              Referências
+              Métricas
             </a>
             <a
               href="#acervo"
@@ -740,6 +740,19 @@ export default function App() {
           </aside>
         </div>
 
+        {/* Metrics Page (3 Instagram-mobile-profile-style cards): visible on mobile 'metricas' & always on desktop */}
+        <div className={mobilePage === 'metricas' ? 'block' : 'hidden lg:block'}>
+          <MetricsDashboard
+            onGoToPublish={() => {
+              if (window.innerWidth < 1024) {
+                handleSelectMobilePage('publicar');
+              } else {
+                document.getElementById('publicar')?.scrollIntoView({ behavior: 'smooth' });
+              }
+            }}
+          />
+        </div>
+
         {/* References & Archive Page: visible on mobile 'acervo' & always on desktop */}
         <div className={mobilePage === 'acervo' ? 'block' : 'hidden lg:block'}>
           <ReferencesAndArchive
@@ -758,22 +771,23 @@ export default function App() {
           <span>
             Manto Lab · Estúdio de Conceitos 2D para Clubes Brasileiros (Série A, Série B e Série C)
           </span>
-          <span className="tabular-nums">Exportação vertical 1080 × 1920 (9:16) · 19s</span>
+          <span className="tabular-nums">Exportação vertical 1080 × 1920 (9:16)</span>
         </div>
       </footer>
 
-      {/* Fixed Mobile Bottom Navigation Bar (5 Pages, Thumb-Zone Ergonomics, <= 15% total sticky height) */}
+      {/* Fixed Mobile Bottom Navigation Bar (Thumb-Zone Ergonomics, <= 15% total sticky height) */}
       <nav
         aria-label="Navegação principal mobile"
         className="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-[#E4E4E0] pb-safe"
       >
-        <div className="grid grid-cols-5 items-center h-[60px] px-1">
+        <div className="grid grid-cols-6 items-center h-[60px] px-0.5">
           {(
             [
               { id: 'preview', label: 'Prévia', icon: PlaySquare },
               { id: 'editor', label: 'Estúdio', icon: SlidersHorizontal },
               { id: 'roteiro', label: 'Voz', icon: Mic },
               { id: 'publicar', label: 'Publicar', icon: Send },
+              { id: 'metricas', label: 'Métricas', icon: BarChart3 },
               { id: 'acervo', label: 'Acervo', icon: Layers },
             ] as const
           ).map(({ id, label, icon: Icon }) => {
@@ -787,9 +801,9 @@ export default function App() {
                   active ? 'text-[#2563EB]' : 'text-[#6B6B72] hover:text-[#111113]'
                 }`}
               >
-                <Icon className="w-5 h-5" strokeWidth={active ? 2.4 : 1.9} />
+                <Icon className="w-[18px] h-[18px]" strokeWidth={active ? 2.4 : 1.9} />
                 <span
-                  className={`text-[10px] leading-none tracking-tight whitespace-nowrap ${
+                  className={`text-[9.5px] leading-none tracking-tight whitespace-nowrap ${
                     active ? 'font-semibold' : 'font-medium'
                   }`}
                 >

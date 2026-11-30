@@ -2,8 +2,6 @@ export type Division = 'Série A' | 'Série B' | 'Série C';
 
 export type CollarStyle =
   | 'polo-striped'
-  | 'v-rib-striped'
-  | 'v-kinetic-split'
   | 'crew-rib-modern'
   | 'polo-placket'
   | 'mandarin-notch'

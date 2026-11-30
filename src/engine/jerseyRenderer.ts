@@ -320,8 +320,6 @@ function drawSleeveCuffStripes(
 
     if (
       collarStyle === 'polo-striped' ||
-      collarStyle === 'v-rib-striped' ||
-      collarStyle === 'v-kinetic-split' ||
       collarStyle === 'mandarin-notch' ||
       collarStyle === 'crew-striped-piping'
     ) {
@@ -1190,87 +1188,7 @@ function drawProCollar(
     return;
   }
 
-  if (collarStyle === 'v-rib-striped') {
-    // Anatomically tailored V-rib collar — flush shoulder corners, clean clipped twin stripes & crisp mitered V tip!
-    const innerGrad = ctx.createLinearGradient(0, -206, 0, -134);
-    innerGrad.addColorStop(0, '#C9C7BF');
-    innerGrad.addColorStop(0.45, innerLining);
-    innerGrad.addColorStop(1, '#E2E0D9');
-    ctx.fillStyle = innerGrad;
-    ctx.beginPath();
-    ctx.moveTo(-53, -205);
-    ctx.quadraticCurveTo(0, -192, 53, -205);
-    ctx.lineTo(0, -134);
-    ctx.closePath();
-    ctx.fill();
-
-    // Smooth curved back-neck inner rib band (flush with shoulder corners, zero upward spikes)
-    ctx.fillStyle = collarFill;
-    ctx.beginPath();
-    ctx.moveTo(-53, -205);
-    ctx.quadraticCurveTo(0, -193, 53, -205);
-    ctx.lineTo(46, -191);
-    ctx.quadraticCurveTo(0, -180, -46, -191);
-    ctx.closePath();
-    ctx.fill();
-    ctx.strokeStyle = ink;
-    ctx.lineWidth = 2.0;
-    ctx.stroke();
-
-    // Subtle back-neck trim stripe inside the collar
-    ctx.strokeStyle = collarTrim;
-    ctx.lineWidth = 1.8;
-    ctx.beginPath();
-    ctx.moveTo(-48, -198);
-    ctx.quadraticCurveTo(0, -187, 48, -198);
-    ctx.stroke();
-
-    // Precision outer V-rib collar frame anchored cleanly at exact silhouette shoulder vertices (-62,-204) & (62,-204)
-    const traceVBand = () => {
-      ctx.beginPath();
-      ctx.moveTo(-62, -204);
-      ctx.lineTo(-51, -206);
-      ctx.lineTo(0, -136);
-      ctx.lineTo(51, -206);
-      ctx.lineTo(62, -204);
-      ctx.lineTo(0, -118);
-      ctx.closePath();
-    };
-
-    traceVBand();
-    ctx.fillStyle = collarFill;
-    ctx.fill();
-
-    // Clip twin contrast rib stripes strictly inside the V-band so nothing ever overhangs the shoulder or V-tip!
-    ctx.save();
-    traceVBand();
-    ctx.clip();
-    ctx.lineJoin = 'miter';
-    ctx.miterLimit = 8;
-    ctx.strokeStyle = collarTrim;
-
-    ctx.lineWidth = 2.4;
-    ctx.beginPath();
-    ctx.moveTo(-60, -208);
-    ctx.lineTo(0, -124);
-    ctx.lineTo(60, -208);
-    ctx.stroke();
-
-    ctx.lineWidth = 2.0;
-    ctx.beginPath();
-    ctx.moveTo(-55, -210);
-    ctx.lineTo(0, -131);
-    ctx.lineTo(55, -210);
-    ctx.stroke();
-    ctx.restore();
-
-    // Razor-sharp outer V-band outline
-    traceVBand();
-    ctx.strokeStyle = ink;
-    ctx.lineWidth = 2.4;
-    ctx.lineJoin = 'round';
-    ctx.stroke();
-  } else if (collarStyle === 'crew-rib-modern') {
+  if (collarStyle === 'crew-rib-modern') {
     ctx.fillStyle = innerLining;
     ctx.beginPath();
     ctx.moveTo(-52, -210);
@@ -1425,61 +1343,6 @@ function drawProCollar(
     ctx.lineTo(8, -160);
     ctx.bezierCurveTo(18, -160, 48, -165, 55, -208);
     ctx.stroke();
-  } else if (collarStyle === 'v-kinetic-split') {
-    ctx.fillStyle = innerLining;
-    ctx.beginPath();
-    ctx.moveTo(-52, -212);
-    ctx.quadraticCurveTo(0, -198, 52, -212);
-    ctx.lineTo(16, -144);
-    ctx.lineTo(0, -134);
-    ctx.lineTo(-16, -144);
-    ctx.closePath();
-    ctx.fill();
-
-    ctx.fillStyle = collarFill;
-    ctx.beginPath();
-    ctx.moveTo(-52, -212);
-    ctx.quadraticCurveTo(0, -198, 52, -212);
-    ctx.lineTo(46, -196);
-    ctx.quadraticCurveTo(0, -184, -46, -196);
-    ctx.closePath();
-    ctx.fill();
-    ctx.strokeStyle = ink;
-    ctx.lineWidth = 2.2;
-    ctx.stroke();
-
-    ctx.fillStyle = palette.primary;
-    ctx.beginPath();
-    ctx.moveTo(-18, -144);
-    ctx.lineTo(0, -134);
-    ctx.lineTo(18, -144);
-    ctx.lineTo(0, -118);
-    ctx.closePath();
-    ctx.fill();
-    ctx.strokeStyle = ink;
-    ctx.lineWidth = 2.2;
-    ctx.stroke();
-
-    for (const dir of [-1, 1] as const) {
-      ctx.fillStyle = collarFill;
-      ctx.beginPath();
-      ctx.moveTo(dir * 62, -204);
-      ctx.lineTo(dir * 52, -212);
-      ctx.lineTo(dir * 14, -144);
-      ctx.lineTo(dir * 22, -132);
-      ctx.closePath();
-      ctx.fill();
-      ctx.strokeStyle = ink;
-      ctx.lineWidth = 2.3;
-      ctx.stroke();
-
-      ctx.strokeStyle = palette.accent;
-      ctx.lineWidth = 3.0;
-      ctx.beginPath();
-      ctx.moveTo(dir * 56, -206);
-      ctx.lineTo(dir * 18, -140);
-      ctx.stroke();
-    }
   } else if (collarStyle === 'polo-striped') {
     ctx.fillStyle = innerLining;
     ctx.beginPath();

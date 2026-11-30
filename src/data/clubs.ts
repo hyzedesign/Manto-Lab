@@ -41,7 +41,7 @@ export const REFERENCE_TEMPLATES: ReferenceTemplate[] = [
     title: 'Raglan 90s & Chevrons Laterais',
     subtitle: 'Gola V dupla listrada, mangas raglan contrastantes e tipografia gótica street',
     imagePath: '/assets/aistudio/image_ec2ebc92.png',
-    collarStyle: 'v-rib-striped',
+    collarStyle: 'crew-striped-piping',
     panelStyle: 'raglan-classic',
     patternStyle: 'solid-clean',
     detailStyle: 'side-chevrons',
@@ -80,7 +80,7 @@ export const REFERENCE_TEMPLATES: ReferenceTemplate[] = [
     title: 'Jacquard Tonal & Mangas Raglan',
     subtitle: 'Gola V canelada, trama geométrica tonal e tipografia gótica streetwear no peito',
     imagePath: '/assets/aistudio/image_bd5713bd.png',
-    collarStyle: 'v-rib-striped',
+    collarStyle: 'crew-striped-piping',
     panelStyle: 'raglan-classic',
     patternStyle: 'jacquard-weave',
     detailStyle: 'none',
@@ -93,7 +93,7 @@ export const REFERENCE_TEMPLATES: ReferenceTemplate[] = [
     title: 'Minimalista Jacquard & Friso Curvo',
     subtitle: 'Gola V tripla, recortes triangulares na barra e tipografia vintage curvada',
     imagePath: '/assets/aistudio/image_102e6e3c.png',
-    collarStyle: 'v-rib-striped',
+    collarStyle: 'crew-striped-piping',
     panelStyle: 'tapered-pro-sides',
     patternStyle: 'jacquard-weave',
     detailStyle: 'hem-gussets',
@@ -106,7 +106,7 @@ export const REFERENCE_TEMPLATES: ReferenceTemplate[] = [
     title: 'Faixa Lateral & Gola V Cinética',
     subtitle: 'Gola V recortada, faixa lateral estruturada limpa e tipografia Y2K street',
     imagePath: '/assets/aistudio/image_d96fa96c.png',
-    collarStyle: 'v-kinetic-split',
+    collarStyle: 'mandarin-notch',
     panelStyle: 'lateral-stripe',
     patternStyle: 'solid-clean',
     detailStyle: 'hem-gussets',
@@ -239,7 +239,7 @@ export const BRAZILIAN_CLUBS: BrazilianClub[] = [
     defaultPanel: 'raglan-classic',
     defaultPattern: 'jacquard-weave',
     defaultDetail: 'hem-gussets',
-    defaultCollar: 'v-rib-striped',
+    defaultCollar: 'crew-striped-piping',
     defaultCrestPosition: 'left',
   },
   {
@@ -380,7 +380,7 @@ export const BRAZILIAN_CLUBS: BrazilianClub[] = [
     defaultPanel: 'raglan-classic',
     defaultPattern: 'bold-vertical-stripes',
     defaultDetail: 'hem-gussets',
-    defaultCollar: 'v-rib-striped',
+    defaultCollar: 'crew-striped-piping',
     defaultCrestPosition: 'left',
   },
   {
@@ -451,7 +451,7 @@ export const BRAZILIAN_CLUBS: BrazilianClub[] = [
     defaultPanel: 'raglan-classic',
     defaultPattern: 'bold-vertical-stripes',
     defaultDetail: 'side-chevrons',
-    defaultCollar: 'v-rib-striped',
+    defaultCollar: 'crew-striped-piping',
     defaultCrestPosition: 'left',
   },
   {
@@ -487,7 +487,7 @@ export const BRAZILIAN_CLUBS: BrazilianClub[] = [
     defaultPanel: 'tapered-pro-sides',
     defaultPattern: 'jacquard-weave',
     defaultDetail: 'hem-gussets',
-    defaultCollar: 'v-rib-striped',
+    defaultCollar: 'crew-striped-piping',
     defaultCrestPosition: 'left',
   },
   {
@@ -558,7 +558,7 @@ export const BRAZILIAN_CLUBS: BrazilianClub[] = [
     defaultPanel: 'tapered-pro-sides',
     defaultPattern: 'jacquard-weave',
     defaultDetail: 'hem-gussets',
-    defaultCollar: 'v-rib-striped',
+    defaultCollar: 'crew-striped-piping',
     defaultCrestPosition: 'left',
   },
   {
@@ -629,7 +629,7 @@ export const BRAZILIAN_CLUBS: BrazilianClub[] = [
     defaultPanel: 'lateral-stripe',
     defaultPattern: 'horizontal-hoops',
     defaultDetail: 'none',
-    defaultCollar: 'v-kinetic-split',
+    defaultCollar: 'mandarin-notch',
     defaultCrestPosition: 'left',
   },
   {
@@ -700,7 +700,7 @@ export const BRAZILIAN_CLUBS: BrazilianClub[] = [
     defaultPanel: 'lateral-stripe',
     defaultPattern: 'horizontal-hoops',
     defaultDetail: 'hem-gussets',
-    defaultCollar: 'v-kinetic-split',
+    defaultCollar: 'mandarin-notch',
     defaultCrestPosition: 'left',
   },
   {
@@ -735,7 +735,7 @@ export const BRAZILIAN_CLUBS: BrazilianClub[] = [
     defaultPanel: 'raglan-classic',
     defaultPattern: 'bold-vertical-stripes',
     defaultDetail: 'side-chevrons',
-    defaultCollar: 'v-rib-striped',
+    defaultCollar: 'crew-striped-piping',
     defaultCrestPosition: 'left',
   },
   {
@@ -770,7 +770,7 @@ export const BRAZILIAN_CLUBS: BrazilianClub[] = [
     defaultPanel: 'clean-none',
     defaultPattern: 'chest-horizontal-band',
     defaultDetail: 'hem-gussets',
-    defaultCollar: 'v-kinetic-split',
+    defaultCollar: 'mandarin-notch',
     defaultCrestPosition: 'left',
   },
   {
@@ -876,7 +876,7 @@ export const BRAZILIAN_CLUBS: BrazilianClub[] = [
     defaultPanel: 'raglan-classic',
     defaultPattern: 'jacquard-weave',
     defaultDetail: 'side-chevrons',
-    defaultCollar: 'v-rib-striped',
+    defaultCollar: 'crew-striped-piping',
     defaultCrestPosition: 'left',
   },
 
@@ -913,7 +913,7 @@ export const BRAZILIAN_CLUBS: BrazilianClub[] = [
     defaultPanel: 'piping-frame-pro',
     defaultPattern: 'diagonal-sash',
     defaultDetail: 'hem-gussets',
-    defaultCollar: 'v-kinetic-split',
+    defaultCollar: 'mandarin-notch',
     defaultCrestPosition: 'left',
   },
   {
@@ -949,7 +949,7 @@ export const BRAZILIAN_CLUBS: BrazilianClub[] = [
     defaultPanel: 'raglan-classic',
     defaultPattern: 'horizontal-hoops',
     defaultDetail: 'side-chevrons',
-    defaultCollar: 'v-rib-striped',
+    defaultCollar: 'crew-striped-piping',
     defaultCrestPosition: 'left',
   },
   {
@@ -1089,7 +1089,7 @@ export const BRAZILIAN_CLUBS: BrazilianClub[] = [
     defaultPanel: 'lateral-stripe',
     defaultPattern: 'gradient-fade',
     defaultDetail: 'none',
-    defaultCollar: 'v-kinetic-split',
+    defaultCollar: 'mandarin-notch',
     defaultCrestPosition: 'left',
   },
   {
@@ -1159,7 +1159,7 @@ export const BRAZILIAN_CLUBS: BrazilianClub[] = [
     defaultPanel: 'raglan-classic',
     defaultPattern: 'bold-vertical-stripes',
     defaultDetail: 'hem-gussets',
-    defaultCollar: 'v-rib-striped',
+    defaultCollar: 'crew-striped-piping',
     defaultCrestPosition: 'left',
   },
   {
@@ -1300,7 +1300,7 @@ export const BRAZILIAN_CLUBS: BrazilianClub[] = [
     defaultPanel: 'raglan-classic',
     defaultPattern: 'diagonal-sash',
     defaultDetail: 'side-chevrons',
-    defaultCollar: 'v-rib-striped',
+    defaultCollar: 'crew-striped-piping',
     defaultCrestPosition: 'left',
   },
   {
@@ -1335,7 +1335,7 @@ export const BRAZILIAN_CLUBS: BrazilianClub[] = [
     defaultPanel: 'lateral-stripe',
     defaultPattern: 'vertical-pinstripes',
     defaultDetail: 'hem-gussets',
-    defaultCollar: 'v-kinetic-split',
+    defaultCollar: 'mandarin-notch',
     defaultCrestPosition: 'left',
   },
   {
@@ -1405,7 +1405,7 @@ export const BRAZILIAN_CLUBS: BrazilianClub[] = [
     defaultPanel: 'tapered-pro-sides',
     defaultPattern: 'horizontal-hoops',
     defaultDetail: 'hem-gussets',
-    defaultCollar: 'v-rib-striped',
+    defaultCollar: 'crew-striped-piping',
     defaultCrestPosition: 'left',
   },
   {
@@ -1440,7 +1440,7 @@ export const BRAZILIAN_CLUBS: BrazilianClub[] = [
     defaultPanel: 'piping-frame-pro',
     defaultPattern: 'jacquard-weave',
     defaultDetail: 'ornamental-side-tape',
-    defaultCollar: 'v-kinetic-split',
+    defaultCollar: 'mandarin-notch',
     defaultCrestPosition: 'left',
   },
   {
@@ -1510,7 +1510,7 @@ export const BRAZILIAN_CLUBS: BrazilianClub[] = [
     defaultPanel: 'raglan-classic',
     defaultPattern: 'jacquard-weave',
     defaultDetail: 'hem-gussets',
-    defaultCollar: 'v-rib-striped',
+    defaultCollar: 'crew-striped-piping',
     defaultCrestPosition: 'left',
   },
   {
@@ -1653,7 +1653,7 @@ export const BRAZILIAN_CLUBS: BrazilianClub[] = [
     defaultPanel: 'lateral-stripe',
     defaultPattern: 'jacquard-weave',
     defaultDetail: 'hem-gussets',
-    defaultCollar: 'v-rib-striped',
+    defaultCollar: 'crew-striped-piping',
     defaultCrestPosition: 'left',
   },
   {
@@ -1723,7 +1723,7 @@ export const BRAZILIAN_CLUBS: BrazilianClub[] = [
     defaultPanel: 'lateral-stripe',
     defaultPattern: 'bold-vertical-stripes',
     defaultDetail: 'none',
-    defaultCollar: 'v-rib-striped',
+    defaultCollar: 'crew-striped-piping',
     defaultCrestPosition: 'left',
   },
   {
@@ -1828,7 +1828,7 @@ export const BRAZILIAN_CLUBS: BrazilianClub[] = [
     defaultPanel: 'lateral-stripe',
     defaultPattern: 'horizontal-hoops',
     defaultDetail: 'hem-gussets',
-    defaultCollar: 'v-rib-striped',
+    defaultCollar: 'crew-striped-piping',
     defaultCrestPosition: 'left',
   },
   {
@@ -1898,7 +1898,7 @@ export const BRAZILIAN_CLUBS: BrazilianClub[] = [
     defaultPanel: 'clean-none',
     defaultPattern: 'bold-vertical-stripes',
     defaultDetail: 'shoulder-tri-stripes',
-    defaultCollar: 'v-rib-striped',
+    defaultCollar: 'crew-striped-piping',
     defaultCrestPosition: 'left',
   },
   {
@@ -1968,7 +1968,7 @@ export const BRAZILIAN_CLUBS: BrazilianClub[] = [
     defaultPanel: 'tapered-pro-sides',
     defaultPattern: 'vertical-pinstripes',
     defaultDetail: 'hem-gussets',
-    defaultCollar: 'v-rib-striped',
+    defaultCollar: 'crew-striped-piping',
     defaultCrestPosition: 'left',
   },
   {
@@ -2143,7 +2143,7 @@ export const BRAZILIAN_CLUBS: BrazilianClub[] = [
     defaultPanel: 'lateral-stripe',
     defaultPattern: 'chest-horizontal-band',
     defaultDetail: 'hem-gussets',
-    defaultCollar: 'v-kinetic-split',
+    defaultCollar: 'mandarin-notch',
     defaultCrestPosition: 'left',
   },
   {
@@ -2248,7 +2248,7 @@ export const BRAZILIAN_CLUBS: BrazilianClub[] = [
     defaultPanel: 'tapered-pro-sides',
     defaultPattern: 'horizontal-hoops',
     defaultDetail: 'none',
-    defaultCollar: 'v-rib-striped',
+    defaultCollar: 'crew-striped-piping',
     defaultCrestPosition: 'left',
   },
   {
