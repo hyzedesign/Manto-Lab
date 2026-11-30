@@ -1,6 +1,6 @@
 import { BrazilianClub, FontStyle, JerseyConcept, NumberFontStyle } from '../types/jersey';
 import { BRAZILIAN_CLUBS } from '../data/clubs';
-import { drawClubCrest } from './crestRenderer';
+import { drawClubCrest, drawSupplierLogo } from './crestRenderer';
 import { VIDEO_DURATION_SEC } from './studioAudio';
 
 export const CANVAS_WIDTH = 1080;
@@ -2475,31 +2475,62 @@ export function drawJerseyFlatSketch(
   // High-craft pro collar sits cleanly ON TOP of the neck opening with exact bespoke cutout
   drawProCollar(ctx, concept, view, collarProgress);
 
-  const isCenterPlacket =
-    concept.crestPosition === 'center' && concept.collarStyle === 'polo-placket';
-  const crestY = concept.crestPosition === 'center' ? (isCenterPlacket ? -66 : -86) : -96;
-  const frontTextY = isCenterPlacket ? 12 : -8;
+  const isCenterCrest = concept.crestPosition === 'center';
+  const isCenterPlacket = isCenterCrest && concept.collarStyle === 'polo-placket';
+  const crestY = isCenterCrest ? (isCenterPlacket ? -52 : -68) : -96;
+  const crestBaseSize = isCenterCrest ? (isCenterPlacket ? 48 : 50) : 54;
+  const frontTextY = isCenterCrest ? (isCenterPlacket ? 22 : 10) : -8;
 
-  // Official Club Crest on Front (Left or Center)
+  // Multi-background contrast resolver: NEVER lets text or supplier logo share stripe/sash colors!
+  const textColors = resolveTextColors(concept);
+
+  // Official Club Crest + Manto Lab Supplier Logo on Front
   if (view === 'front' && crestProgress > 0.01) {
-    const crestX = concept.crestPosition === 'center' ? 0 : 62;
+    const crestX = isCenterCrest ? 0 : 62;
     const pop = 0.72 + 0.28 * easeOutBack(crestProgress);
+
+    const supplierFill =
+      concept.kitEdition === 'all-black'
+        ? '#71717A'
+        : concept.kitEdition === 'all-white'
+          ? '#8E8C84'
+          : concept.crestColorMode === 'gold'
+            ? '#E6B926'
+            : textColors.fill;
+    const supplierOutline =
+      concept.kitEdition === 'all-black'
+        ? '#09090B'
+        : concept.kitEdition === 'all-white'
+          ? '#FFFFFF'
+          : textColors.outline;
+
     ctx.save();
     ctx.globalAlpha = clamp01(crestProgress * 1.6);
+
+    // Manto Lab Supplier Mark:
+    // - Club crest on left chest (+62) -> Supplier on right chest (-62) symmetrically
+    // - Club crest centered (0) -> Supplier centered cleanly ABOVE the club crest
+    if (isCenterCrest) {
+      const supplierY = isCenterPlacket ? -95 : -114;
+      const supplierMaxW = (isCenterPlacket ? 42 : 46) * pop;
+      const supplierMaxH = (isCenterPlacket ? 22 : 24) * pop;
+      drawSupplierLogo(ctx, 0, supplierY, supplierMaxW, supplierMaxH, supplierFill, supplierOutline);
+    } else {
+      drawSupplierLogo(ctx, -62, crestY, 52 * pop, 28 * pop, supplierFill, supplierOutline);
+    }
+
     drawClubCrest(
       ctx,
       club,
       crestX,
       crestY,
-      54 * pop,
+      crestBaseSize * pop,
       concept.crestColorMode,
       concept.palette.accent
     );
     ctx.restore();
   }
 
-  // Multi-background contrast resolver: NEVER lets text share the color of stripes/sashes!
-  const textColors = resolveTextColors(concept);
   const fontStyle = concept.fontStyle ?? 'retro-arch-serif';
   const numberFontStyle: NumberFontStyle = concept.numberFontStyle ?? 'auto';
 
@@ -2956,7 +2987,7 @@ export function renderVideoFrame(
 ) {
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = 'high';
-  const t = Math.max(0, Math.min(VIDEO_DURATION_SEC, timeSec));
+  const t = Math.max(0, timeSec);
   const club = getClubById(concept.clubId);
 
   const boardBg = getStudioBoardBackground(concept);
@@ -3227,10 +3258,10 @@ export function renderVideoFrame(
     cursor.tool = 'select';
     const sx = ASSET_DOCK_X;
     const sy = CREST_TILE_Y;
-    const isCenterPlacket =
-      concept.crestPosition === 'center' && concept.collarStyle === 'polo-placket';
-    const crestOffsetY = concept.crestPosition === 'center' ? (isCenterPlacket ? -66 : -86) : -96;
-    const targetChestX = frontX + (concept.crestPosition === 'center' ? 0 : 62) * frontScale;
+    const isCenterCrest = concept.crestPosition === 'center';
+    const isCenterPlacket = isCenterCrest && concept.collarStyle === 'polo-placket';
+    const crestOffsetY = isCenterCrest ? (isCenterPlacket ? -52 : -68) : -96;
+    const targetChestX = frontX + (isCenterCrest ? 0 : 62) * frontScale;
     const targetChestY = frontY + crestOffsetY * frontScale;
     if (t < 10.4) {
       const p = easeInOutCubic((t - 10.2) / 0.2);
@@ -3249,15 +3280,15 @@ export function renderVideoFrame(
   } else if (t < 12.95) {
     // Type Tool on Front Belly Sponsor Wordmark!
     cursor.tool = 'type';
-    const isCenterPlacket =
-      concept.crestPosition === 'center' && concept.collarStyle === 'polo-placket';
-    const frontTextOffsetY = isCenterPlacket ? 12 : -8;
-    const crestOffsetY = concept.crestPosition === 'center' ? (isCenterPlacket ? -66 : -86) : -96;
+    const isCenterCrest = concept.crestPosition === 'center';
+    const isCenterPlacket = isCenterCrest && concept.collarStyle === 'polo-placket';
+    const frontTextOffsetY = isCenterCrest ? (isCenterPlacket ? 22 : 10) : -8;
+    const crestOffsetY = isCenterCrest ? (isCenterPlacket ? -52 : -68) : -96;
     const targetX = frontX + 120;
     const targetY = frontY + frontTextOffsetY * frontScale;
     if (t < 11.58) {
       const p = easeInOutCubic((t - 11.45) / 0.13);
-      const startX = frontX + (concept.crestPosition === 'center' ? 0 : 62) * frontScale;
+      const startX = frontX + (isCenterCrest ? 0 : 62) * frontScale;
       const startY = frontY + crestOffsetY * frontScale;
       cursor.x = lerp(startX, frontX, p);
       cursor.y = lerp(startY, targetY, p);
@@ -3268,9 +3299,9 @@ export function renderVideoFrame(
   } else {
     // Type Tool on Back Name & Athletic Number!
     cursor.tool = 'type';
-    const isCenterPlacket =
-      concept.crestPosition === 'center' && concept.collarStyle === 'polo-placket';
-    const frontTextOffsetY = isCenterPlacket ? 12 : -8;
+    const isCenterCrest = concept.crestPosition === 'center';
+    const isCenterPlacket = isCenterCrest && concept.collarStyle === 'polo-placket';
+    const frontTextOffsetY = isCenterCrest ? (isCenterPlacket ? 22 : 10) : -8;
     const backNameY = backY - 94 * backScale;
     if (t < 13.08) {
       const p = easeInOutCubic((t - 12.95) / 0.13);

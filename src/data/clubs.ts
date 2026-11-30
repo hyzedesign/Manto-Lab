@@ -2455,7 +2455,7 @@ export function buildLocalConcept(
     futurista: `Construção limpa de alta definição com geometria técnica nas laterais e tipografia autoral frente e costas`,
   };
 
-  const narrationScript = `Como seriam as camisas dos times se fossem feitas por mim? Hoje o sorteio trouxe o ${club.name}. No molde 2D desenho a gola estruturada, aplico as cores do ${club.nickname}, recortes laterais, escudo oficial e tipografia frente e costas. Já segue a página para não perder o time de amanhã e comenta qual clube você quer ver!`;
+  const narrationScript = `Como seriam as camisas dos times se fossem feitas por mim? Hoje o sorteio trouxe o ${club.name}. No molde 2D crio a gola estruturada, aplico as cores do ${club.nickname}, escudo oficial e tipografia. Já segue a página e comenta qual clube você quer ver amanhã!`;
 
   return {
     id: `${club.id}-${Date.now()}`,

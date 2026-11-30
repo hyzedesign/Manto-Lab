@@ -28,10 +28,12 @@ import {
 } from '../engine/coverRenderer';
 import {
   AudioPlaybackController,
+  computeSyncedVideoDuration,
+  decodeNarrationDurationSec,
   startStudioAudioEngine,
   VIDEO_DURATION_SEC,
 } from '../engine/studioAudio';
-import { subscribeCrestLoaded } from '../engine/crestRenderer';
+import { ensureSupplierLogoLoaded, subscribeCrestLoaded } from '../engine/crestRenderer';
 import type { RecordedVideoAsset } from './SocialPublishPanel';
 
 interface VideoStageProps {
@@ -47,8 +49,8 @@ interface VideoStageProps {
   onExportStateChange?: (exporting: boolean) => void;
 }
 
-function formatClock(sec: number): string {
-  const clamped = Math.max(0, Math.min(VIDEO_DURATION_SEC, sec));
+function formatClock(sec: number, maxSec: number = VIDEO_DURATION_SEC): string {
+  const clamped = Math.max(0, Math.min(maxSec, sec));
   const whole = Math.floor(clamped);
   const tenths = Math.floor((clamped - whole) * 10);
   return `${String(whole).padStart(2, '0')}.${tenths}s`;
@@ -101,8 +103,31 @@ export const VideoStage: React.FC<VideoStageProps> = ({
   const [exportMessage, setExportMessage] = useState<string | null>(null);
   const [exportError, setExportError] = useState<string | null>(null);
   const [loadedTick, setLoadedTick] = useState(0);
+  const [narrationDurationSec, setNarrationDurationSec] = useState<number | null>(null);
   const lastExportNonceRef = useRef(exportRequestNonce);
   const isExportingRef = useRef(false);
+
+  const effectiveDurationSec = computeSyncedVideoDuration(narrationDurationSec, narrationEnabled);
+
+  useEffect(() => {
+    ensureSupplierLogoLoaded();
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    if (!narrationBase64) {
+      setNarrationDurationSec(null);
+      return;
+    }
+    decodeNarrationDurationSec(narrationBase64).then((dur) => {
+      if (!cancelled) {
+        setNarrationDurationSec(dur);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [narrationBase64]);
 
   const configureCanvasResolution = useCallback(
     (canvas: HTMLCanvasElement, ctx: CanvasRenderingContext2D, scale: 1 | 2) => {
@@ -244,7 +269,11 @@ export const VideoStage: React.FC<VideoStageProps> = ({
       return;
     }
 
-    const startOffset = currentTime >= VIDEO_DURATION_SEC - 0.15 ? 0 : currentTime;
+    const targetDuration = effectiveDurationSec;
+    const isAtEnd =
+      currentTime >= targetDuration - 0.15 ||
+      (currentTime >= VIDEO_DURATION_SEC - 0.15 && currentTime <= VIDEO_DURATION_SEC + 0.15);
+    const startOffset = isAtEnd ? 0 : currentTime;
     onTimeChange(startOffset);
     setIsPlaying(true);
 
@@ -253,6 +282,7 @@ export const VideoStage: React.FC<VideoStageProps> = ({
         audioRef.current = await startStudioAudioEngine({
           concept,
           startOffsetSec: startOffset,
+          videoDurationSec: targetDuration,
           narrationBase64,
           narrationEnabled,
           sfxEnabled,
@@ -267,8 +297,8 @@ export const VideoStage: React.FC<VideoStageProps> = ({
     const startWallMs = performance.now();
     const tick = (nowMs: number) => {
       const elapsed = startOffset + (nowMs - startWallMs) / 1000;
-      if (elapsed >= VIDEO_DURATION_SEC) {
-        onTimeChange(VIDEO_DURATION_SEC);
+      if (elapsed >= targetDuration) {
+        onTimeChange(targetDuration);
         stopPlayback();
         return;
       }
@@ -366,9 +396,11 @@ export const VideoStage: React.FC<VideoStageProps> = ({
       renderVideoFrame(ctx, concept, 0);
       onTimeChange(0);
 
+      const targetDuration = effectiveDurationSec;
       const audioController = await startStudioAudioEngine({
         concept,
         startOffsetSec: 0,
+        videoDurationSec: targetDuration,
         narrationBase64,
         narrationEnabled,
         sfxEnabled,
@@ -417,13 +449,13 @@ export const VideoStage: React.FC<VideoStageProps> = ({
           a.click();
           setTimeout(() => URL.revokeObjectURL(url), 10_000);
           setExportMessage(
-            `Vídeo 1080×1920 HD (${VIDEO_DURATION_SEC.toFixed(0)}s, .${ext}) exportado e anexado ao painel de publicação.`
+            `Vídeo 1080×1920 HD (${targetDuration.toFixed(1)}s, .${ext}) exportado e anexado ao painel de publicação.`
           );
         }
         isExportingRef.current = false;
         setIsExporting(false);
         setExportProgress(0);
-        restorePreviewCanvas(VIDEO_DURATION_SEC);
+        restorePreviewCanvas(targetDuration);
       };
 
       recorder.start(250);
@@ -432,9 +464,9 @@ export const VideoStage: React.FC<VideoStageProps> = ({
       const recordTick = (nowMs: number) => {
         if (exportCancelledRef.current) return;
         const elapsed = (nowMs - startWallMs) / 1000;
-        if (elapsed >= VIDEO_DURATION_SEC) {
-          renderVideoFrame(ctx, concept, VIDEO_DURATION_SEC);
-          onTimeChange(VIDEO_DURATION_SEC);
+        if (elapsed >= targetDuration) {
+          renderVideoFrame(ctx, concept, targetDuration);
+          onTimeChange(targetDuration);
           setExportProgress(100);
           if (recorder.state !== 'inactive') {
             recorder.stop();
@@ -443,7 +475,7 @@ export const VideoStage: React.FC<VideoStageProps> = ({
         }
         renderVideoFrame(ctx, concept, elapsed);
         onTimeChange(elapsed);
-        setExportProgress(Math.min(99, Math.round((elapsed / VIDEO_DURATION_SEC) * 100)));
+        setExportProgress(Math.min(99, Math.round((elapsed / targetDuration) * 100)));
         rafRef.current = requestAnimationFrame(recordTick);
       };
       rafRef.current = requestAnimationFrame(recordTick);
@@ -475,7 +507,7 @@ export const VideoStage: React.FC<VideoStageProps> = ({
           <p className="text-[11px] sm:text-xs text-[#6B6B72] mt-0.5 tabular-nums truncate">
             {stageMode === 'cover'
               ? '1080 × 1920 px · YouTube Shorts, Reels e Facebook'
-              : '1080 × 1920 px · 19.0s · Reels, TikTok e Shorts'}
+              : `1080 × 1920 px · ${effectiveDurationSec.toFixed(1)}s · Reels, TikTok e Shorts`}
           </p>
         </div>
         <button
@@ -655,15 +687,15 @@ export const VideoStage: React.FC<VideoStageProps> = ({
           {/* Timeline Scrubber */}
           <div className="flex flex-col gap-2">
             <div className="flex items-center justify-between text-xs font-mono text-[#52525B] tabular-nums">
-              <span>{formatClock(currentTime)}</span>
-              <span>19.0s</span>
+              <span>{formatClock(currentTime, effectiveDurationSec)}</span>
+              <span>{effectiveDurationSec.toFixed(1)}s</span>
             </div>
             <input
               type="range"
               min={0}
-              max={VIDEO_DURATION_SEC}
+              max={effectiveDurationSec}
               step={0.05}
-              value={currentTime}
+              value={Math.min(currentTime, effectiveDurationSec)}
               disabled={isExporting}
               onChange={(e) => {
                 if (isPlaying) stopPlayback();
@@ -679,7 +711,7 @@ export const VideoStage: React.FC<VideoStageProps> = ({
                 const active =
                   currentTime >= stage.startSec &&
                   (idx === concept.stageCaptions.length - 1
-                    ? currentTime <= stage.endSec
+                    ? currentTime <= effectiveDurationSec
                     : currentTime < stage.endSec);
                 return (
                   <button
@@ -777,7 +809,7 @@ export const VideoStage: React.FC<VideoStageProps> = ({
                 className="w-full min-h-[48px] inline-flex items-center justify-center gap-2 px-4 py-3 text-sm font-semibold text-white bg-[#2563EB] hover:bg-[#1D4ED8] active:scale-[0.99] rounded-xl transition-all cursor-pointer"
               >
                 <Film className="w-4 h-4" />
-                Exportar Vídeo 1080×1920 (19s)
+                Exportar Vídeo 1080×1920 ({effectiveDurationSec.toFixed(1)}s)
               </button>
             )}
 

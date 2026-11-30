@@ -352,3 +352,133 @@ export function drawClubCrest(
 
   ctx.restore();
 }
+
+const SUPPLIER_LOGO_SRC = '/assets/aistudio/manto_lab_logo_c41fc41f.png';
+let supplierLogoState: HTMLImageElement | 'loading' | 'failed' | null = null;
+const supplierLogoTintCache = new Map<string, HTMLCanvasElement>();
+
+export function ensureSupplierLogoLoaded(): HTMLImageElement | null {
+  if (supplierLogoState instanceof HTMLImageElement) return supplierLogoState;
+  if (supplierLogoState === 'loading' || supplierLogoState === 'failed') return null;
+
+  supplierLogoState = 'loading';
+  const img = new Image();
+  img.crossOrigin = 'anonymous';
+  img.onload = () => {
+    if (img.naturalWidth > 10 && img.naturalHeight > 10) {
+      supplierLogoState = img;
+      supplierLogoTintCache.clear();
+      notifyCrestLoaded();
+    } else {
+      supplierLogoState = 'failed';
+    }
+  };
+  img.onerror = () => {
+    supplierLogoState = 'failed';
+  };
+  img.src = SUPPLIER_LOGO_SRC;
+  return null;
+}
+
+function getTintedSupplierLogo(
+  img: HTMLImageElement,
+  fillColor: string,
+  outlineColor: string
+): HTMLCanvasElement {
+  const key = `${fillColor}|${outlineColor}`;
+  const cached = supplierLogoTintCache.get(key);
+  if (cached) return cached;
+
+  const pad = 16;
+  const targetW = 480;
+  const aspect = img.naturalHeight / Math.max(1, img.naturalWidth);
+  const targetH = Math.max(1, Math.round(targetW * aspect));
+
+  const maskCanvas = document.createElement('canvas');
+  maskCanvas.width = targetW;
+  maskCanvas.height = targetH;
+  const mctx = maskCanvas.getContext('2d');
+  if (mctx) {
+    mctx.imageSmoothingEnabled = true;
+    mctx.imageSmoothingQuality = 'high';
+    mctx.drawImage(img, 0, 0, targetW, targetH);
+    mctx.globalCompositeOperation = 'source-in';
+    mctx.fillStyle = fillColor;
+    mctx.fillRect(0, 0, targetW, targetH);
+  }
+
+  const outMask = document.createElement('canvas');
+  outMask.width = targetW;
+  outMask.height = targetH;
+  const octx = outMask.getContext('2d');
+  if (octx) {
+    octx.imageSmoothingEnabled = true;
+    octx.imageSmoothingQuality = 'high';
+    octx.drawImage(img, 0, 0, targetW, targetH);
+    octx.globalCompositeOperation = 'source-in';
+    octx.fillStyle = outlineColor;
+    octx.fillRect(0, 0, targetW, targetH);
+  }
+
+  const finalCanvas = document.createElement('canvas');
+  finalCanvas.width = targetW + pad * 2;
+  finalCanvas.height = targetH + pad * 2;
+  const fctx = finalCanvas.getContext('2d');
+  if (fctx) {
+    fctx.imageSmoothingEnabled = true;
+    fctx.imageSmoothingQuality = 'high';
+    // Crisp 8-way micro-outline so logo pops cleanly even across stripes or sashes
+    const d = 4;
+    const offsets: Array<[number, number]> = [
+      [-d, 0],
+      [d, 0],
+      [0, -d],
+      [0, d],
+      [-d * 0.72, -d * 0.72],
+      [d * 0.72, -d * 0.72],
+      [-d * 0.72, d * 0.72],
+      [d * 0.72, d * 0.72],
+    ];
+    fctx.globalAlpha = 0.78;
+    for (const [ox, oy] of offsets) {
+      fctx.drawImage(outMask, pad + ox, pad + oy);
+    }
+    fctx.globalAlpha = 1;
+    fctx.drawImage(maskCanvas, pad, pad);
+  }
+
+  if (supplierLogoTintCache.size > 32) {
+    supplierLogoTintCache.clear();
+  }
+  supplierLogoTintCache.set(key, finalCanvas);
+  return finalCanvas;
+}
+
+/**
+ * Draws the Manto Lab sports supplier wordmark crisply on the jersey chest
+ * with automatic high-contrast tinting and subtle outline.
+ */
+export function drawSupplierLogo(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  maxWidth: number,
+  maxHeight: number,
+  fillColor: string,
+  outlineColor: string
+) {
+  const img = ensureSupplierLogoLoaded();
+  if (!img) return;
+
+  const tinted = getTintedSupplierLogo(img, fillColor, outlineColor);
+  const scale = Math.min(maxWidth / tinted.width, maxHeight / tinted.height);
+  const drawW = tinted.width * scale;
+  const drawH = tinted.height * scale;
+
+  ctx.save();
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(tinted, cx - drawW / 2, cy - drawH / 2, drawW, drawH);
+  ctx.restore();
+}
+

@@ -1,6 +1,60 @@
 import { JerseyConcept } from '../types/jersey';
 
 export const VIDEO_DURATION_SEC = 19.0;
+export const MIN_SYNCED_DURATION_SEC = 16.8;
+export const MAX_SYNCED_DURATION_SEC = 35.0;
+
+export function computeSyncedVideoDuration(
+  narrationDurationSec: number | null,
+  narrationEnabled: boolean
+): number {
+  if (!narrationEnabled || !narrationDurationSec || !Number.isFinite(narrationDurationSec) || narrationDurationSec <= 0) {
+    return VIDEO_DURATION_SEC;
+  }
+  // 0.12s intro breath + exact 1.0x narration duration + 0.55s clean closing beat
+  const target = Math.ceil((narrationDurationSec + 0.67) * 10) / 10;
+  return Math.max(MIN_SYNCED_DURATION_SEC, Math.min(MAX_SYNCED_DURATION_SEC, target));
+}
+
+export async function decodeNarrationDurationSec(base64: string): Promise<number | null> {
+  try {
+    const binaryString = atob(base64);
+    const bytes = new Uint8Array(binaryString.length);
+    for (let i = 0; i < binaryString.length; i++) {
+      bytes[i] = binaryString.charCodeAt(i);
+    }
+
+    // Fast exact WAV RIFF header parser (avoids creating an AudioContext when standard WAV)
+    if (
+      bytes.length > 44 &&
+      bytes[0] === 0x52 &&
+      bytes[1] === 0x49 &&
+      bytes[2] === 0x46 &&
+      bytes[3] === 0x46
+    ) {
+      const view = new DataView(bytes.buffer);
+      const byteRate = view.getUint32(28, true);
+      const dataSize = view.getUint32(40, true);
+      if (byteRate > 0 && dataSize > 0) {
+        return dataSize / byteRate;
+      }
+    }
+
+    // Fallback via Web Audio API decodeAudioData
+    const AudioCtx =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+    const ctx = new AudioCtx();
+    try {
+      const decoded = await ctx.decodeAudioData(bytes.buffer.slice(0));
+      return decoded.duration;
+    } finally {
+      ctx.close().catch(() => undefined);
+    }
+  } catch {
+    return null;
+  }
+}
 
 export type StudioSfxType = 'mouse-down' | 'mouse-up' | 'key-tap';
 
@@ -184,6 +238,7 @@ function scheduleKeyTap(
 export async function startStudioAudioEngine(options: {
   concept: JerseyConcept;
   startOffsetSec?: number;
+  videoDurationSec?: number;
   narrationBase64?: string | null;
   narrationEnabled?: boolean;
   sfxEnabled?: boolean;
@@ -193,6 +248,7 @@ export async function startStudioAudioEngine(options: {
   const {
     concept,
     startOffsetSec = 0,
+    videoDurationSec = VIDEO_DURATION_SEC,
     narrationBase64,
     narrationEnabled = true,
     sfxEnabled = true,
@@ -231,7 +287,7 @@ export async function startStudioAudioEngine(options: {
   if (sfxEnabled) {
     const events = computeStudioAudioEvents(concept);
     for (const ev of events) {
-      if (ev.timeSec < startOffsetSec || ev.timeSec >= VIDEO_DURATION_SEC) continue;
+      if (ev.timeSec < startOffsetSec || ev.timeSec >= videoDurationSec) continue;
       const t = now + (ev.timeSec - startOffsetSec);
       if (ev.type === 'mouse-down') {
         scheduleMouseClick(ctx, sfxBus, noiseBuffer, t, false, ev.pitchJitter ?? 0);
@@ -243,7 +299,7 @@ export async function startStudioAudioEngine(options: {
     }
   }
 
-  // Mix optional Gemini TTS WAV voiceover narration with studio broadcast polish
+  // Mix optional Gemini TTS WAV voiceover narration at pure 1.0x natural speed
   let narrationSource: AudioBufferSourceNode | null = null;
   if (narrationEnabled && narrationBase64) {
     try {
@@ -255,11 +311,8 @@ export async function startStudioAudioEngine(options: {
       const decoded = await ctx.decodeAudioData(bytes.buffer.slice(0));
       narrationSource = ctx.createBufferSource();
       narrationSource.buffer = decoded;
-
-      // Keep speed adjustment ultra-subtle (max 1.07x) so natural human timbre is never distorted
-      if (decoded.duration > 18.6) {
-        narrationSource.playbackRate.value = Math.min(1.07, decoded.duration / 18.4);
-      }
+      // Strict 1.0x playbackRate: never speed up or slow down the voice; video timeline syncs to it!
+      narrationSource.playbackRate.value = 1.0;
 
       // Studio microphone polish chain: clean low-end rumble, boost vocal clarity, smooth dynamics
       const highPass = ctx.createBiquadFilter();
