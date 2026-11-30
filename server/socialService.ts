@@ -1,10 +1,13 @@
 import crypto from 'crypto';
 import fs from 'fs';
+import os from 'os';
 import path from 'path';
+import zlib from 'zlib';
 import type { Express, Request, Response } from 'express';
 import multer from 'multer';
 
 const SESSION_COOKIE_NAME = 'manto_social_sid';
+const VAULT_BACKUP_COOKIE_NAME = 'manto_social_vault';
 const SESSION_TTL_MS = 90 * 24 * 60 * 60 * 1000; // 90 dias
 const SESSION_TTL_SEC = 90 * 24 * 60 * 60;
 const OAUTH_STATE_TTL_MS = 10 * 60 * 1000; // 10 minutos
@@ -60,35 +63,77 @@ interface PendingOAuthState {
   createdAt: number;
 }
 
-// Ephemeral fallback key when SESSION_SECRET / TOKEN_ENCRYPTION_KEY are not yet configured
+// Ephemeral fallback key only when zero server-side secrets exist
 const EPHEMERAL_FALLBACK_KEY = crypto.randomBytes(32);
 
+function getStableEnvSeed(): string | null {
+  const explicit =
+    process.env.TOKEN_ENCRYPTION_KEY?.trim() || process.env.SESSION_SECRET?.trim();
+  if (explicit && explicit.length >= 16) {
+    return explicit;
+  }
+  // Derive a deterministic server key from configured OAuth/API secrets so sessions
+  // survive restarts & Hostinger Git redeploys even if SESSION_SECRET wasn't filled in yet.
+  const parts = [
+    process.env.META_APP_SECRET?.trim(),
+    process.env.YOUTUBE_CLIENT_SECRET?.trim(),
+    process.env.GEMINI_API_KEY?.trim(),
+  ].filter((v): v is string => Boolean(v && v.length >= 12));
+  if (parts.length > 0) {
+    return parts.join('|');
+  }
+  return null;
+}
+
 function isPersistentKeyConfigured(): boolean {
-  return Boolean(
-    (process.env.TOKEN_ENCRYPTION_KEY && process.env.TOKEN_ENCRYPTION_KEY.trim().length >= 16) ||
-      (process.env.SESSION_SECRET && process.env.SESSION_SECRET.trim().length >= 16)
-  );
+  return Boolean(getStableEnvSeed());
 }
 
 function getEncryptionKey(): Buffer {
-  const raw = process.env.TOKEN_ENCRYPTION_KEY?.trim() || process.env.SESSION_SECRET?.trim();
-  if (raw && raw.length >= 16) {
+  const raw = process.env.TOKEN_ENCRYPTION_KEY?.trim() || getStableEnvSeed();
+  if (raw && raw.length >= 12) {
     return crypto.createHash('sha256').update(`manto-lab-enc:${raw}`).digest();
   }
   return EPHEMERAL_FALLBACK_KEY;
 }
 
 function getSigningKey(): Buffer {
-  const raw = process.env.SESSION_SECRET?.trim() || process.env.TOKEN_ENCRYPTION_KEY?.trim();
-  if (raw && raw.length >= 16) {
+  const raw = process.env.SESSION_SECRET?.trim() || getStableEnvSeed();
+  if (raw && raw.length >= 12) {
     return crypto.createHash('sha256').update(`manto-lab-sig:${raw}`).digest();
   }
   return EPHEMERAL_FALLBACK_KEY;
 }
 
+let cachedVaultPath: string | null = null;
+
 function getVaultFilePath(): string {
-  const baseDir = path.resolve(process.env.DATA_DIR?.trim() || path.join(process.cwd(), '.data'));
-  return path.join(baseDir, 'social-vault.enc.json');
+  if (cachedVaultPath) return cachedVaultPath;
+
+  const explicitDir = process.env.DATA_DIR?.trim();
+  const candidates = [
+    ...(explicitDir ? [path.resolve(explicitDir)] : []),
+    // Persist OUTSIDE the Git deploy folder so Hostinger updates never wipe saved sessions
+    path.join(os.homedir(), '.manto-lab-vault'),
+    path.join(os.tmpdir(), 'manto-lab-vault'),
+    path.join(process.cwd(), '.data'),
+  ];
+
+  for (const dir of candidates) {
+    try {
+      if (!fs.existsSync(dir)) {
+        fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+      }
+      fs.accessSync(dir, fs.constants.W_OK | fs.constants.R_OK);
+      cachedVaultPath = path.join(dir, 'social-vault.enc.json');
+      return cachedVaultPath;
+    } catch {
+      // Try next writable directory
+    }
+  }
+
+  cachedVaultPath = path.join(process.cwd(), '.data', 'social-vault.enc.json');
+  return cachedVaultPath;
 }
 
 function encryptVaultPayload(data: VaultData): string {
@@ -128,23 +173,32 @@ function decryptVaultPayload(raw: string): VaultData | null {
 let memoryVault: VaultData = { version: 1, sessions: {} };
 
 function loadVaultFromDisk(): void {
-  try {
-    const filePath = getVaultFilePath();
-    if (!fs.existsSync(filePath)) return;
-    const raw = fs.readFileSync(filePath, 'utf8');
-    const decoded = decryptVaultPayload(raw);
-    if (decoded) {
-      const now = Date.now();
-      const activeSessions: Record<string, SessionRecord> = {};
-      for (const [sid, rec] of Object.entries(decoded.sessions)) {
-        if (rec && rec.expiresAt > now) {
-          activeSessions[sid] = rec;
+  const legacyPath = path.join(process.cwd(), '.data', 'social-vault.enc.json');
+  const primaryPath = getVaultFilePath();
+  const pathsToCheck = primaryPath === legacyPath ? [primaryPath] : [primaryPath, legacyPath];
+
+  for (const filePath of pathsToCheck) {
+    try {
+      if (!fs.existsSync(filePath)) continue;
+      const raw = fs.readFileSync(filePath, 'utf8');
+      const decoded = decryptVaultPayload(raw);
+      if (decoded) {
+        const now = Date.now();
+        const activeSessions: Record<string, SessionRecord> = {};
+        for (const [sid, rec] of Object.entries(decoded.sessions)) {
+          if (rec && rec.expiresAt > now) {
+            activeSessions[sid] = rec;
+          }
         }
+        memoryVault = { version: 1, sessions: activeSessions };
+        if (filePath !== primaryPath) {
+          persistVaultToDisk();
+        }
+        return;
       }
-      memoryVault = { version: 1, sessions: activeSessions };
+    } catch {
+      // Try next path or start cleanly
     }
-  } catch {
-    // Starts cleanly with empty vault if unreadable or key rotated
   }
 }
 
@@ -217,17 +271,111 @@ function isHttpsRequest(req: Request): boolean {
   return false;
 }
 
-function emitSessionCookie(req: Request, res: Response, sessionId: string): void {
+function serializeSessionBackup(session: SessionRecord): string | null {
+  if (!session.youtube && !session.meta) return null;
+
+  const selectedPage = session.meta
+    ? session.meta.pages.find((p) => p.pageId === session.meta!.selectedPageId) ||
+      session.meta.pages[0]
+    : undefined;
+
+  // Build compact representation prioritizing the active YouTube & Meta page so it always fits in an HttpOnly cookie (<3.6KB)
+  const buildToken = (pagesToKeep: MetaPageInfo[]): string | null => {
+    const compact: SessionRecord = {
+      id: session.id,
+      createdAt: session.createdAt,
+      expiresAt: session.expiresAt,
+      ...(session.youtube ? { youtube: session.youtube } : {}),
+      ...(session.meta
+        ? {
+            meta: {
+              ...session.meta,
+              pages: pagesToKeep,
+            },
+          }
+        : {}),
+    };
+    const compressed = zlib.deflateRawSync(Buffer.from(JSON.stringify(compact), 'utf8'));
+    const iv = crypto.randomBytes(12);
+    const cipher = crypto.createCipheriv('aes-256-gcm', getEncryptionKey(), iv);
+    const ct = Buffer.concat([cipher.update(compressed), cipher.final()]);
+    const tag = cipher.getAuthTag();
+    const packed = Buffer.concat([Buffer.from([1]), iv, tag, ct]).toString('base64url');
+    return packed.length <= 3600 ? packed : null;
+  };
+
+  if (!session.meta) {
+    return buildToken([]);
+  }
+  const allPages = session.meta.pages;
+  const full = buildToken(allPages);
+  if (full) return full;
+  if (selectedPage) {
+    return buildToken([selectedPage]);
+  }
+  return null;
+}
+
+function decryptSessionBackup(rawCookie: string | undefined): SessionRecord | null {
+  if (!rawCookie || rawCookie.length < 40) return null;
+  try {
+    const buf = Buffer.from(rawCookie, 'base64url');
+    if (buf.length < 30 || buf[0] !== 1) return null;
+    const iv = buf.subarray(1, 13);
+    const tag = buf.subarray(13, 29);
+    const ct = buf.subarray(29);
+    const decipher = crypto.createDecipheriv('aes-256-gcm', getEncryptionKey(), iv);
+    decipher.setAuthTag(tag);
+    const inflated = zlib.inflateRawSync(Buffer.concat([decipher.update(ct), decipher.final()]));
+    const parsed = JSON.parse(inflated.toString('utf8')) as SessionRecord;
+    if (!parsed || typeof parsed.id !== 'string' || typeof parsed.expiresAt !== 'number') {
+      return null;
+    }
+    if (parsed.expiresAt <= Date.now()) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+function emitSessionCookie(
+  req: Request,
+  res: Response,
+  sessionId: string,
+  session?: SessionRecord
+): void {
   const signed = signSessionId(sessionId);
   const secure = isHttpsRequest(req);
-  const attrs = [
-    `${SESSION_COOKIE_NAME}=${encodeURIComponent(signed)}`,
+  const commonFlags = [
     'Path=/',
-    `Max-Age=${SESSION_TTL_SEC}`,
     'HttpOnly',
     ...(secure ? ['Secure', 'SameSite=None', 'Partitioned'] : ['SameSite=Lax']),
   ];
-  res.append('Set-Cookie', attrs.join('; '));
+  res.append(
+    'Set-Cookie',
+    [`${SESSION_COOKIE_NAME}=${encodeURIComponent(signed)}`, `Max-Age=${SESSION_TTL_SEC}`, ...commonFlags].join(
+      '; '
+    )
+  );
+
+  // Also emit/update the encrypted HttpOnly 90-day vault backup cookie so Hostinger
+  // Git redeploys or filesystem resets NEVER disconnect connected social accounts!
+  if (session) {
+    const packed = serializeSessionBackup(session);
+    if (packed) {
+      res.append(
+        'Set-Cookie',
+        [`${VAULT_BACKUP_COOKIE_NAME}=${packed}`, `Max-Age=${SESSION_TTL_SEC}`, ...commonFlags].join(
+          '; '
+        )
+      );
+    } else {
+      res.append(
+        'Set-Cookie',
+        [`${VAULT_BACKUP_COOKIE_NAME}=`, 'Max-Age=0', ...commonFlags].join('; ')
+      );
+    }
+  }
 }
 
 function getOrCreateSession(req: Request, res: Response, createIfMissing = true): SessionRecord | null {
@@ -243,16 +391,32 @@ function getOrCreateSession(req: Request, res: Response, createIfMissing = true)
         rec.expiresAt = now + SESSION_TTL_MS;
         persistVaultToDisk();
       }
-      emitSessionCookie(req, res, rec.id);
+      emitSessionCookie(req, res, rec.id, rec);
       return rec;
     }
     delete memoryVault.sessions[existingId];
     persistVaultToDisk();
   }
 
+  // Seamless self-healing restore from encrypted HttpOnly 90-day backup cookie if disk vault
+  // was wiped during an app update / Hostinger Git redeploy!
+  const restored = decryptSessionBackup(cookies[VAULT_BACKUP_COOKIE_NAME]);
+  if (restored && (restored.youtube || restored.meta)) {
+    const restoredId = existingId || restored.id || crypto.randomBytes(24).toString('hex');
+    const revived: SessionRecord = {
+      ...restored,
+      id: restoredId,
+      expiresAt: now + SESSION_TTL_MS,
+    };
+    memoryVault.sessions[restoredId] = revived;
+    persistVaultToDisk();
+    emitSessionCookie(req, res, restoredId, revived);
+    return revived;
+  }
+
   if (!createIfMissing) return null;
 
-  const newId = crypto.randomBytes(24).toString('hex');
+  const newId = existingId || crypto.randomBytes(24).toString('hex');
   const created: SessionRecord = {
     id: newId,
     createdAt: now,
@@ -455,14 +619,50 @@ async function maybeRefreshMetaLongLivedToken(session: SessionRecord): Promise<v
   }
 }
 
+interface TempMediaEntry {
+  buffer: Buffer;
+  mimeType: string;
+  expiresAt: number;
+}
+
+const tempMediaStore = new Map<string, TempMediaEntry>();
+const TEMP_MEDIA_TTL_MS = 20 * 60 * 1000; // 20 minutes
+
+function storeTempCoverMedia(buffer: Buffer, mimeType: string, baseUrl: string): string | null {
+  // Meta Graph API requires a publicly reachable HTTPS URL (never localhost/private IP)
+  if (!/^https:\/\//i.test(baseUrl) || /localhost|127\.0\.0\.1/i.test(baseUrl)) {
+    return null;
+  }
+  const now = Date.now();
+  for (const [k, v] of tempMediaStore.entries()) {
+    if (v.expiresAt <= now) {
+      tempMediaStore.delete(k);
+    }
+  }
+  while (tempMediaStore.size >= 30) {
+    const firstKey = tempMediaStore.keys().next().value;
+    if (!firstKey) break;
+    tempMediaStore.delete(firstKey);
+  }
+  const token = crypto.randomBytes(24).toString('hex');
+  tempMediaStore.set(token, {
+    buffer,
+    mimeType: mimeType || 'image/jpeg',
+    expiresAt: now + TEMP_MEDIA_TTL_MS,
+  });
+  return `${baseUrl}/api/social/temp-media/${token}.jpg`;
+}
+
 async function publishToYouTube(
   session: SessionRecord,
   videoBuffer: Buffer,
   mimeType: string,
   title: string,
   description: string,
-  privacyStatus: 'public' | 'unlisted' | 'private'
-): Promise<{ id: string; url: string }> {
+  privacyStatus: 'public' | 'unlisted' | 'private',
+  coverBuffer?: Buffer,
+  coverMimeType?: string
+): Promise<{ id: string; url: string; coverApplied: boolean; coverNote?: string }> {
   const accessToken = await getValidYouTubeAccessToken(session);
   const safeTitle = title.trim().slice(0, 100) || 'Manto Lab — Conceito 2D';
   const finalDescription = description.includes('#Shorts')
@@ -522,9 +722,43 @@ async function publishToYouTube(
     throw new Error(result.error?.message || `Falha no envio do vídeo ao YouTube (${uploadRes.status}).`);
   }
 
+  // Step 3: Apply custom cover thumbnail via YouTube thumbnails.set API
+  let coverApplied = false;
+  let coverNote: string | undefined;
+  if (coverBuffer && coverBuffer.length > 500) {
+    try {
+      const thumbRes = await fetch(
+        `https://www.googleapis.com/upload/youtube/v3/thumbnails/set?videoId=${encodeURIComponent(result.id)}&uploadType=media`,
+        {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${accessToken}`,
+            'Content-Type': coverMimeType || 'image/jpeg',
+            'Content-Length': String(coverBuffer.length),
+          },
+          body: new Uint8Array(coverBuffer),
+        }
+      );
+      if (thumbRes.ok) {
+        coverApplied = true;
+      } else {
+        const thumbErr = (await thumbRes.json().catch(() => ({}))) as {
+          error?: { message?: string };
+        };
+        coverNote =
+          thumbErr.error?.message ||
+          'Capa aplicada no 1º quadro do vídeo (miniatura customizada exige canal verificado no YouTube).';
+      }
+    } catch {
+      coverNote = 'Capa aplicada no 1º quadro do vídeo.';
+    }
+  }
+
   return {
     id: result.id,
     url: `https://youtube.com/shorts/${result.id}`,
+    coverApplied,
+    coverNote,
   };
 }
 
@@ -542,8 +776,10 @@ async function publishToFacebookPage(
   videoBuffer: Buffer,
   mimeType: string,
   title: string,
-  caption: string
-): Promise<{ id: string; url: string }> {
+  caption: string,
+  coverBuffer?: Buffer,
+  coverMimeType?: string
+): Promise<{ id: string; url: string; coverApplied: boolean }> {
   await maybeRefreshMetaLongLivedToken(session);
   const page = getSelectedMetaPage(session);
   const ext = mimeType.includes('webm') ? 'webm' : 'mp4';
@@ -557,6 +793,13 @@ async function publishToFacebookPage(
     new Blob([new Uint8Array(videoBuffer)], { type: mimeType || 'video/mp4' }),
     `manto-lab-9x16.${ext}`
   );
+  if (coverBuffer && coverBuffer.length > 500) {
+    form.append(
+      'thumb',
+      new Blob([new Uint8Array(coverBuffer)], { type: coverMimeType || 'image/jpeg' }),
+      'capa-sem-spoiler.jpg'
+    );
+  }
 
   const res = await fetch(
     `https://graph-video.facebook.com/${META_GRAPH_VERSION}/${encodeURIComponent(page.pageId)}/videos`,
@@ -573,9 +816,38 @@ async function publishToFacebookPage(
     );
   }
 
+  let coverApplied = Boolean(coverBuffer && coverBuffer.length > 500);
+
+  // Reinforce preferred thumbnail via Facebook /{video-id}/thumbnails endpoint
+  if (coverBuffer && coverBuffer.length > 500) {
+    try {
+      const thumbForm = new FormData();
+      thumbForm.append('access_token', page.pageAccessToken);
+      thumbForm.append('is_preferred', 'true');
+      thumbForm.append(
+        'source',
+        new Blob([new Uint8Array(coverBuffer)], { type: coverMimeType || 'image/jpeg' }),
+        'capa-sem-spoiler.jpg'
+      );
+      const tRes = await fetch(
+        `https://graph.facebook.com/${META_GRAPH_VERSION}/${encodeURIComponent(data.id)}/thumbnails`,
+        {
+          method: 'POST',
+          body: thumbForm,
+        }
+      );
+      if (tRes.ok) {
+        coverApplied = true;
+      }
+    } catch {
+      // Initial thumb upload on /videos already attached the cover
+    }
+  }
+
   return {
     id: data.id,
     url: `https://www.facebook.com/${page.pageId}/videos/${data.id}`,
+    coverApplied,
   };
 }
 
@@ -583,8 +855,9 @@ async function publishToInstagramReels(
   session: SessionRecord,
   videoBuffer: Buffer,
   mimeType: string,
-  caption: string
-): Promise<{ id: string; url: string }> {
+  caption: string,
+  coverPublicUrl?: string | null
+): Promise<{ id: string; url: string; coverApplied: boolean }> {
   await maybeRefreshMetaLongLivedToken(session);
   const page = getSelectedMetaPage(session);
   if (!page.instagramId) {
@@ -595,37 +868,59 @@ async function publishToInstagramReels(
 
   if (mimeType.includes('webm')) {
     throw new Error(
-      'O Instagram Reels aceita apenas MP4 (H.264/AAC). Use Chrome/Edge/Safari atualizado ou anexe o arquivo .mp4 exportado.'
+      'O Instagram Reels aceita apenas MP4 (H.264/AAC). Use o botão Renderizar Vídeo MP4 no painel.'
     );
   }
 
   const igUserId = encodeURIComponent(page.instagramId);
   const token = page.pageAccessToken;
 
-  // Step 1: Create resumable Reels container
-  const createRes = await fetch(
-    `https://graph.facebook.com/${META_GRAPH_VERSION}/${igUserId}/media`,
-    {
+  // Step 1: Create resumable Reels container with explicit cover_url (and thumb_offset: 0 fallback)
+  let coverApplied = false;
+  const createContainer = async (useCoverUrl: boolean) => {
+    const bodyPayload: Record<string, unknown> = {
+      media_type: 'REELS',
+      upload_type: 'resumable',
+      caption: caption.trim().slice(0, 2200),
+      share_to_feed: true,
+      access_token: token,
+    };
+    if (useCoverUrl && coverPublicUrl) {
+      bodyPayload.cover_url = coverPublicUrl;
+    } else {
+      // Frame 0 of our exported MP4 is the exact spoiler-free cover
+      bodyPayload.thumb_offset = 0;
+    }
+
+    const r = await fetch(`https://graph.facebook.com/${META_GRAPH_VERSION}/${igUserId}/media`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        media_type: 'REELS',
-        upload_type: 'resumable',
-        caption: caption.trim().slice(0, 2200),
-        share_to_feed: true,
-        access_token: token,
-      }),
-    }
-  );
-
-  const createData = (await createRes.json()) as {
-    id?: string;
-    uri?: string;
-    error?: { message?: string };
+      body: JSON.stringify(bodyPayload),
+    });
+    const d = (await r.json()) as {
+      id?: string;
+      uri?: string;
+      error?: { message?: string };
+    };
+    return { ok: r.ok, status: r.status, data: d };
   };
-  if (!createRes.ok || !createData.id || !createData.uri) {
+
+  let createAttempt = await createContainer(Boolean(coverPublicUrl));
+  if (createAttempt.ok && coverPublicUrl) {
+    coverApplied = true;
+  } else if (!createAttempt.ok && coverPublicUrl) {
+    // Retry cleanly with thumb_offset=0 (Frame 0 cover) if Meta couldn't reach cover_url
+    createAttempt = await createContainer(false);
+    if (createAttempt.ok) {
+      coverApplied = true;
+    }
+  }
+
+  const createData = createAttempt.data;
+  if (!createAttempt.ok || !createData.id || !createData.uri) {
     throw new Error(
-      createData.error?.message || `Instagram não autorizou o container de Reels (${createRes.status}).`
+      createData.error?.message ||
+        `Instagram não autorizou o container de Reels (${createAttempt.status}).`
     );
   }
 
@@ -646,9 +941,9 @@ async function publishToInstagramReels(
     throw new Error(`Falha ao enviar o vídeo ao Instagram (${uploadRes.status}): ${errText.slice(0, 180)}`);
   }
 
-  // Step 3: Poll container processing status (up to ~60s)
+  // Step 3: Poll container processing status (up to ~75s)
   let ready = false;
-  for (let attempt = 0; attempt < 20; attempt++) {
+  for (let attempt = 0; attempt < 25; attempt++) {
     await new Promise((r) => setTimeout(r, 3000));
     const statusRes = await fetch(
       `https://graph.facebook.com/${META_GRAPH_VERSION}/${encodeURIComponent(createData.id)}?fields=status_code,status&access_token=${encodeURIComponent(token)}`
@@ -690,7 +985,6 @@ async function publishToInstagramReels(
     throw new Error(pubData.error?.message || `Falha ao publicar o Reel no Instagram (${pubRes.status}).`);
   }
 
-  // Try fetching permalink for user convenience
   let permalink = page.instagramUsername
     ? `https://www.instagram.com/${page.instagramUsername}/reels/`
     : 'https://www.instagram.com/';
@@ -706,23 +1000,203 @@ async function publishToInstagramReels(
     // fallback profile reels link is fine
   }
 
-  return { id: pubData.id, url: permalink };
+  return { id: pubData.id, url: permalink, coverApplied };
+}
+
+async function publishToInstagramStory(
+  session: SessionRecord,
+  storyImagePublicUrl: string | null
+): Promise<{ id: string; url: string }> {
+  await maybeRefreshMetaLongLivedToken(session);
+  const page = getSelectedMetaPage(session);
+  if (!page.instagramId) {
+    throw new Error('Conta Profissional do Instagram não vinculada à Página.');
+  }
+  if (!storyImagePublicUrl) {
+    throw new Error(
+      'Stories do Instagram exigem APP_URL pública em HTTPS (configure no servidor Hostinger).'
+    );
+  }
+
+  const igUserId = encodeURIComponent(page.instagramId);
+  const token = page.pageAccessToken;
+
+  // Step 1: Create STORIES image container
+  const createRes = await fetch(
+    `https://graph.facebook.com/${META_GRAPH_VERSION}/${igUserId}/media`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        media_type: 'STORIES',
+        image_url: storyImagePublicUrl,
+        access_token: token,
+      }),
+    }
+  );
+  const createData = (await createRes.json()) as {
+    id?: string;
+    error?: { message?: string };
+  };
+  if (!createRes.ok || !createData.id) {
+    throw new Error(
+      createData.error?.message || `Instagram recusou o container do Story (${createRes.status}).`
+    );
+  }
+
+  // Step 2: Poll image container status (normally completes in 2-6s)
+  let ready = false;
+  for (let attempt = 0; attempt < 15; attempt++) {
+    await new Promise((r) => setTimeout(r, 2000));
+    const statusRes = await fetch(
+      `https://graph.facebook.com/${META_GRAPH_VERSION}/${encodeURIComponent(createData.id)}?fields=status_code,status&access_token=${encodeURIComponent(token)}`
+    );
+    const statusData = (await statusRes.json()) as { status_code?: string; status?: string };
+    if (statusData.status_code === 'FINISHED' || statusData.status_code === 'PUBLISHED') {
+      ready = true;
+      break;
+    }
+    if (statusData.status_code === 'ERROR' || statusData.status_code === 'EXPIRED') {
+      throw new Error(
+        `Instagram não conseguiu processar o Story (${statusData.status || statusData.status_code}).`
+      );
+    }
+  }
+  if (!ready) {
+    throw new Error('Tempo limite excedido ao processar o Story no Instagram.');
+  }
+
+  // Step 3: Publish Story
+  const pubRes = await fetch(
+    `https://graph.facebook.com/${META_GRAPH_VERSION}/${igUserId}/media_publish`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        creation_id: createData.id,
+        access_token: token,
+      }),
+    }
+  );
+  const pubData = (await pubRes.json()) as { id?: string; error?: { message?: string } };
+  if (!pubRes.ok || !pubData.id) {
+    throw new Error(pubData.error?.message || `Falha ao publicar Story no Instagram (${pubRes.status}).`);
+  }
+
+  const storyUrl = page.instagramUsername
+    ? `https://www.instagram.com/stories/${page.instagramUsername}/`
+    : 'https://www.instagram.com/';
+  return { id: pubData.id, url: storyUrl };
+}
+
+async function publishToFacebookStory(
+  session: SessionRecord,
+  coverBuffer: Buffer,
+  coverMimeType?: string
+): Promise<{ id: string; url: string }> {
+  await maybeRefreshMetaLongLivedToken(session);
+  const page = getSelectedMetaPage(session);
+
+  // Step 1: Upload cover as an unpublished photo on the Facebook Page
+  const photoForm = new FormData();
+  photoForm.append('access_token', page.pageAccessToken);
+  photoForm.append('published', 'false');
+  photoForm.append(
+    'source',
+    new Blob([new Uint8Array(coverBuffer)], { type: coverMimeType || 'image/jpeg' }),
+    'story-misterio-total.jpg'
+  );
+
+  const photoRes = await fetch(
+    `https://graph.facebook.com/${META_GRAPH_VERSION}/${encodeURIComponent(page.pageId)}/photos`,
+    {
+      method: 'POST',
+      body: photoForm,
+    }
+  );
+  const photoData = (await photoRes.json()) as { id?: string; error?: { message?: string } };
+  if (!photoRes.ok || !photoData.id) {
+    throw new Error(
+      photoData.error?.message || `Facebook recusou a foto do Story (${photoRes.status}).`
+    );
+  }
+
+  // Step 2: Publish Photo Story on the Facebook Page
+  const storyRes = await fetch(
+    `https://graph.facebook.com/${META_GRAPH_VERSION}/${encodeURIComponent(page.pageId)}/photo_stories`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        photo_id: photoData.id,
+        access_token: page.pageAccessToken,
+      }),
+    }
+  );
+  const storyData = (await storyRes.json()) as {
+    post_id?: string;
+    success?: boolean;
+    error?: { message?: string };
+  };
+  if (!storyRes.ok || (!storyData.post_id && !storyData.success)) {
+    throw new Error(
+      storyData.error?.message || `Facebook recusou a publicação do Story (${storyRes.status}).`
+    );
+  }
+
+  return {
+    id: storyData.post_id || photoData.id,
+    url: `https://www.facebook.com/${page.pageId}`,
+  };
 }
 
 export function registerSocialRoutes(app: Express): void {
   loadVaultFromDisk();
 
+  // Serves temporary signed JPEG covers so Meta Graph API can fetch cover_url & Story image_url
+  app.get('/api/social/temp-media/:token.jpg', (req, res) => {
+    const token = typeof req.params.token === 'string' ? req.params.token : '';
+    if (!/^[a-f0-9]{48}$/.test(token)) {
+      res.status(404).end();
+      return;
+    }
+    const entry = tempMediaStore.get(token);
+    if (!entry || entry.expiresAt <= Date.now()) {
+      tempMediaStore.delete(token);
+      res.status(404).end();
+      return;
+    }
+    res.setHeader('Content-Type', entry.mimeType || 'image/jpeg');
+    res.setHeader('Cache-Control', 'public, max-age=600');
+    res.setHeader('Content-Length', String(entry.buffer.length));
+    res.send(entry.buffer);
+  });
+
   const upload = multer({
     storage: multer.memoryStorage(),
     limits: {
-      fileSize: 85 * 1024 * 1024, // 85 MB max for 19s 1080x1920 video
-      files: 1,
+      fileSize: 85 * 1024 * 1024, // 85 MB max for video + cover images
+      files: 3,
     },
     fileFilter: (_req, file, cb) => {
-      if (file.mimetype && file.mimetype.startsWith('video/')) {
-        cb(null, true);
+      if (file.fieldname === 'video') {
+        if (file.mimetype && file.mimetype.startsWith('video/')) {
+          cb(null, true);
+        } else {
+          cb(new Error('Envie um arquivo de vídeo válido (MP4 ou WebM).'));
+        }
+      } else if (file.fieldname === 'cover' || file.fieldname === 'storyCover') {
+        if (
+          file.mimetype === 'image/jpeg' ||
+          file.mimetype === 'image/png' ||
+          file.mimetype === 'image/webp'
+        ) {
+          cb(null, true);
+        } else {
+          cb(new Error('A capa deve ser uma imagem JPEG ou PNG.'));
+        }
       } else {
-        cb(new Error('Envie um arquivo de vídeo válido (MP4 ou WebM).'));
+        cb(null, false);
       }
     },
   });
@@ -821,6 +1295,7 @@ export function registerSocialRoutes(app: Express): void {
       scope: [
         'https://www.googleapis.com/auth/youtube.upload',
         'https://www.googleapis.com/auth/youtube.readonly',
+        'https://www.googleapis.com/auth/youtube.force-ssl',
       ].join(' '),
       access_type: 'offline',
       prompt: 'consent',
@@ -932,7 +1407,7 @@ export function registerSocialRoutes(app: Express): void {
       };
       memoryVault.sessions[session.id] = session;
       persistVaultToDisk();
-      emitSessionCookie(req, res, session.id);
+      emitSessionCookie(req, res, session.id, session);
 
       res.send(
         renderPopupResultHtml(
@@ -1112,7 +1587,7 @@ export function registerSocialRoutes(app: Express): void {
       };
       memoryVault.sessions[session.id] = session;
       persistVaultToDisk();
-      emitSessionCookie(req, res, session.id);
+      emitSessionCookie(req, res, session.id, session);
 
       const igNote = preferredPage.instagramUsername
         ? ` e Instagram @${preferredPage.instagramUsername}`
@@ -1149,6 +1624,7 @@ export function registerSocialRoutes(app: Express): void {
     }
     session.meta.selectedPageId = found.pageId;
     persistVaultToDisk();
+    emitSessionCookie(req, res, session.id, session);
     res.json({ ok: true, selectedPageId: found.pageId });
   });
 
@@ -1173,10 +1649,11 @@ export function registerSocialRoutes(app: Express): void {
       return;
     }
     persistVaultToDisk();
+    emitSessionCookie(req, res, session.id, session);
     res.json({ ok: true });
   });
 
-  // --- Direct Multi-Platform Video Publish (YouTube Shorts, Facebook Page, Instagram Reels) ---
+  // --- Direct Multi-Platform Video Publish (YouTube Shorts, Facebook Page, Instagram Reels + Cover + Auto Stories) ---
   app.post('/api/social/publish', (req, res) => {
     if (!verifyMutationCsrf(req)) {
       res.status(403).json({ error: 'Origem da requisição não autorizada.' });
@@ -1188,14 +1665,24 @@ export function registerSocialRoutes(app: Express): void {
       return;
     }
 
-    upload.single('video')(req, res, async (uploadErr: unknown) => {
+    const multiUpload = upload.fields([
+      { name: 'video', maxCount: 1 },
+      { name: 'cover', maxCount: 1 },
+      { name: 'storyCover', maxCount: 1 },
+    ]);
+
+    multiUpload(req, res, async (uploadErr: unknown) => {
       if (uploadErr) {
-        const msg = uploadErr instanceof Error ? uploadErr.message : 'Erro ao receber o arquivo de vídeo.';
+        const msg = uploadErr instanceof Error ? uploadErr.message : 'Erro ao receber os arquivos de publicação.';
         res.status(400).json({ error: msg });
         return;
       }
 
-      const file = req.file;
+      const filesMap = (req.files ?? {}) as Record<string, Express.Multer.File[]>;
+      const file = filesMap.video?.[0];
+      const coverFile = filesMap.cover?.[0];
+      const storyCoverFile = filesMap.storyCover?.[0] || coverFile;
+
       if (!file || !file.buffer || file.buffer.length < 1000) {
         res.status(400).json({ error: 'Nenhum vídeo válido foi enviado para publicação.' });
         return;
@@ -1231,51 +1718,152 @@ export function registerSocialRoutes(app: Express): void {
       const rawPrivacy = typeof req.body.privacy === 'string' ? req.body.privacy : 'public';
       const privacy: 'public' | 'unlisted' | 'private' =
         rawPrivacy === 'unlisted' || rawPrivacy === 'private' ? rawPrivacy : 'public';
+      const publishStory =
+        req.body.publishStory === 'true' ||
+        req.body.publishStory === '1' ||
+        req.body.publishStory === true;
+
+      const baseUrl = getAppBaseUrl(req);
+      const coverPublicUrl = coverFile?.buffer
+        ? storeTempCoverMedia(coverFile.buffer, coverFile.mimetype || 'image/jpeg', baseUrl)
+        : null;
+      const storyCoverPublicUrl = storyCoverFile?.buffer
+        ? storyCoverFile === coverFile && coverPublicUrl
+          ? coverPublicUrl
+          : storeTempCoverMedia(
+              storyCoverFile.buffer,
+              storyCoverFile.mimetype || 'image/jpeg',
+              baseUrl
+            )
+        : null;
 
       const results: Record<
         string,
-        { ok: boolean; id?: string; url?: string; error?: string }
+        {
+          ok: boolean;
+          id?: string;
+          url?: string;
+          error?: string;
+          coverApplied?: boolean;
+          note?: string;
+        }
       > = {};
 
-      await Promise.all(
-        parsedPlatforms.map(async (platform) => {
-          try {
-            if (platform === 'youtube') {
-              const r = await publishToYouTube(
-                session,
-                file.buffer,
-                file.mimetype,
-                title,
-                caption,
-                privacy
-              );
-              results.youtube = { ok: true, id: r.id, url: r.url };
-            } else if (platform === 'facebook') {
-              const r = await publishToFacebookPage(
-                session,
-                file.buffer,
-                file.mimetype,
-                title,
-                caption
-              );
-              results.facebook = { ok: true, id: r.id, url: r.url };
-            } else if (platform === 'instagram') {
-              const r = await publishToInstagramReels(
-                session,
-                file.buffer,
-                file.mimetype,
-                caption
-              );
-              results.instagram = { ok: true, id: r.id, url: r.url };
+      const tasks: Promise<void>[] = [];
+
+      for (const platform of parsedPlatforms) {
+        tasks.push(
+          (async () => {
+            try {
+              if (platform === 'youtube') {
+                const r = await publishToYouTube(
+                  session,
+                  file.buffer,
+                  file.mimetype,
+                  title,
+                  caption,
+                  privacy,
+                  coverFile?.buffer,
+                  coverFile?.mimetype
+                );
+                results.youtube = {
+                  ok: true,
+                  id: r.id,
+                  url: r.url,
+                  coverApplied: r.coverApplied,
+                  note: r.coverNote,
+                };
+              } else if (platform === 'facebook') {
+                const r = await publishToFacebookPage(
+                  session,
+                  file.buffer,
+                  file.mimetype,
+                  title,
+                  caption,
+                  coverFile?.buffer,
+                  coverFile?.mimetype
+                );
+                results.facebook = {
+                  ok: true,
+                  id: r.id,
+                  url: r.url,
+                  coverApplied: r.coverApplied,
+                };
+              } else if (platform === 'instagram') {
+                const r = await publishToInstagramReels(
+                  session,
+                  file.buffer,
+                  file.mimetype,
+                  caption,
+                  coverPublicUrl
+                );
+                results.instagram = {
+                  ok: true,
+                  id: r.id,
+                  url: r.url,
+                  coverApplied: r.coverApplied,
+                };
+              }
+            } catch (err) {
+              results[platform] = {
+                ok: false,
+                error: err instanceof Error ? err.message : 'Erro inesperado ao publicar.',
+              };
             }
-          } catch (err) {
-            results[platform] = {
-              ok: false,
-              error: err instanceof Error ? err.message : 'Erro inesperado ao publicar.',
-            };
-          }
-        })
-      );
+          })()
+        );
+      }
+
+      // Automatic Story publishing using the Mistério Total cover image!
+      if (publishStory && storyCoverFile?.buffer) {
+        if (parsedPlatforms.includes('instagram')) {
+          tasks.push(
+            (async () => {
+              try {
+                const r = await publishToInstagramStory(session, storyCoverPublicUrl);
+                results.instagramStory = {
+                  ok: true,
+                  id: r.id,
+                  url: r.url,
+                  coverApplied: true,
+                };
+              } catch (err) {
+                results.instagramStory = {
+                  ok: false,
+                  error: err instanceof Error ? err.message : 'Falha ao publicar Story no Instagram.',
+                };
+              }
+            })()
+          );
+        }
+
+        if (parsedPlatforms.includes('facebook')) {
+          tasks.push(
+            (async () => {
+              try {
+                const r = await publishToFacebookStory(
+                  session,
+                  storyCoverFile.buffer,
+                  storyCoverFile.mimetype
+                );
+                results.facebookStory = {
+                  ok: true,
+                  id: r.id,
+                  url: r.url,
+                  coverApplied: true,
+                };
+              } catch (err) {
+                results.facebookStory = {
+                  ok: false,
+                  error: err instanceof Error ? err.message : 'Falha ao publicar Story no Facebook.',
+                };
+              }
+            })()
+          );
+        }
+      }
+
+      await Promise.all(tasks);
 
       const anyOk = Object.values(results).some((r) => r.ok);
       res.status(anyOk ? 200 : 502).json({ ok: anyOk, results });

@@ -14,7 +14,6 @@ import {
   buildLocalConcept,
   getDailyClub,
   getDateKey,
-  REFERENCE_TEMPLATES,
 } from './data/clubs';
 import {
   BrazilianClub,
@@ -36,6 +35,8 @@ import {
 } from './components/SocialPublishPanel';
 import { MetricsDashboard } from './components/MetricsDashboard';
 import { renderStaticFlatSketchPlate } from './engine/jerseyRenderer';
+import { CoverTheme } from './engine/coverRenderer';
+import { exportStudioVideoMp4 } from './engine/videoExporter';
 import { VIDEO_DURATION_SEC } from './engine/studioAudio';
 import {
   clearCustomClubCrest,
@@ -228,14 +229,24 @@ export default function App() {
   const [narrationVoice, setNarrationVoice] = useState<NarrationVoice>('Charon');
   const [narrationBase64, setNarrationBase64] = useState<string | null>(null);
   const [narrationEnabled, setNarrationEnabled] = useState<boolean>(true);
+  const [sfxEnabled, setSfxEnabled] = useState<boolean>(true);
   const [isGeneratingNarration, setIsGeneratingNarration] = useState(false);
   const [narrationError, setNarrationError] = useState<string | null>(null);
+
+  // Shared Cover State (Default: Mistério Total for video cover + automatic Story)
+  const [coverTheme, setCoverTheme] = useState<CoverTheme>('studio-offwhite');
+  const [coverRevealClub, setCoverRevealClub] = useState<boolean>(false);
+  const [coverHeadline, setCoverHeadline] = useState<string>('');
 
   const [archive, setArchive] = useState<SavedConceptEntry[]>(() => loadSavedArchive());
   const [savedJustNow, setSavedJustNow] = useState(false);
   const [recordedVideo, setRecordedVideo] = useState<RecordedVideoAsset | null>(null);
-  const [exportRequestNonce, setExportRequestNonce] = useState(0);
-  const [isRecordingVideo, setIsRecordingVideo] = useState(false);
+  const [isRenderingVideo, setIsRenderingVideo] = useState(false);
+  const [renderProgress, setRenderProgress] = useState(0);
+  const [renderStageLabel, setRenderStageLabel] = useState('');
+  const [renderError, setRenderError] = useState<string | null>(null);
+  const renderAbortRef = useRef<AbortController | null>(null);
+
   const [mobilePage, setMobilePage] = useState<
     'preview' | 'editor' | 'roteiro' | 'publicar' | 'metricas' | 'acervo'
   >('preview');
@@ -250,6 +261,14 @@ export default function App() {
     []
   );
 
+  const goToPublishSection = useCallback(() => {
+    if (window.innerWidth < 1024) {
+      handleSelectMobilePage('publicar');
+    } else {
+      document.getElementById('publicar')?.scrollIntoView({ behavior: 'smooth' });
+    }
+  }, [handleSelectMobilePage]);
+
   useEffect(() => {
     ensureOfficialCrestLoaded(selectedClub.id);
   }, [selectedClub.id]);
@@ -259,6 +278,7 @@ export default function App() {
       if (drawTimerRef.current !== null) {
         window.clearInterval(drawTimerRef.current);
       }
+      renderAbortRef.current?.abort();
     };
   }, []);
 
@@ -277,6 +297,8 @@ export default function App() {
       setConceptError(null);
       setNarrationBase64(null);
       setNarrationError(null);
+      setRecordedVideo(null);
+      setRenderError(null);
 
       try {
         const res = await fetch('/api/concept', {
@@ -337,6 +359,7 @@ export default function App() {
           createdAt: new Date().toISOString(),
           source: 'ai',
         });
+        setCoverHeadline('');
         setCurrentTime(VIDEO_DURATION_SEC);
       } catch (err) {
         setConceptError(
@@ -355,8 +378,11 @@ export default function App() {
     setSelectedClub(club);
     setConcept(buildLocalConcept(club));
     setNarrationBase64(null);
+    setRecordedVideo(null);
+    setRenderError(null);
     setConceptError(null);
     setNarrationError(null);
+    setCoverHeadline('');
     setCurrentTime(VIDEO_DURATION_SEC);
   }, []);
 
@@ -373,6 +399,9 @@ export default function App() {
 
     setIsDrawing(true);
     setConceptError(null);
+    setRecordedVideo(null);
+    setRenderError(null);
+    setCoverHeadline('');
     let ticks = 0;
     const maxTicks = 12;
 
@@ -400,7 +429,7 @@ export default function App() {
     }, 85);
   }, [divisionFilter, generateConceptWithGemini, isDrawing, selectedClub.id]);
 
-  const handleGenerateNarration = useCallback(async () => {
+  const handleGenerateNarration = useCallback(async (): Promise<string | null> => {
     setIsGeneratingNarration(true);
     setNarrationError(null);
     try {
@@ -418,14 +447,110 @@ export default function App() {
       }
       setNarrationBase64(data.audioBase64);
       setNarrationEnabled(true);
+      setRecordedVideo(null);
+      return data.audioBase64;
     } catch (err) {
       setNarrationError(
         err instanceof Error ? err.message : 'Não foi possível sintetizar a narração.'
       );
+      return null;
     } finally {
       setIsGeneratingNarration(false);
     }
   }, [concept.narrationScript, narrationVoice]);
+
+  const handleCancelRender = useCallback(() => {
+    renderAbortRef.current?.abort();
+    renderAbortRef.current = null;
+    setIsRenderingVideo(false);
+    setRenderProgress(0);
+    setRenderStageLabel('');
+  }, []);
+
+  const handleRenderVideo = useCallback(
+    async (opts?: {
+      autoDownload?: boolean;
+      narrationOverride?: string | null;
+    }): Promise<RecordedVideoAsset | null> => {
+      if (isRenderingVideo) return null;
+
+      renderAbortRef.current?.abort();
+      const abortController = new AbortController();
+      renderAbortRef.current = abortController;
+
+      setIsRenderingVideo(true);
+      setRenderProgress(1);
+      setRenderStageLabel('Preparando estúdio 1080×1920...');
+      setRenderError(null);
+
+      try {
+        const activeAudio =
+          opts?.narrationOverride !== undefined ? opts.narrationOverride : narrationBase64;
+
+        const exported = await exportStudioVideoMp4({
+          concept,
+          narrationBase64: activeAudio,
+          narrationEnabled: narrationEnabled && Boolean(activeAudio),
+          sfxEnabled,
+          coverOptions: {
+            theme: coverTheme,
+            revealClub: coverRevealClub,
+            customHeadline: coverHeadline,
+          },
+          embedCoverFirstFrame: true,
+          onProgress: (pct, label) => {
+            setRenderProgress(pct);
+            setRenderStageLabel(label);
+          },
+          signal: abortController.signal,
+        });
+
+        const asset: RecordedVideoAsset = {
+          blob: exported.blob,
+          ext: exported.ext,
+          mimeType: exported.mimeType,
+          clubId: concept.clubId,
+          clubName: concept.clubName,
+          createdAt: Date.now(),
+        };
+        setRecordedVideo(asset);
+
+        if (opts?.autoDownload) {
+          const url = URL.createObjectURL(exported.blob);
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = `manto-lab-${concept.clubId}-1080x1920.${exported.ext}`;
+          a.click();
+          setTimeout(() => URL.revokeObjectURL(url), 10_000);
+        }
+
+        return asset;
+      } catch (err) {
+        if (err instanceof DOMException && err.name === 'AbortError') {
+          return null;
+        }
+        setRenderError(
+          err instanceof Error ? err.message : 'Falha ao renderizar o vídeo 1080×1920.'
+        );
+        return null;
+      } finally {
+        if (renderAbortRef.current === abortController) {
+          renderAbortRef.current = null;
+        }
+        setIsRenderingVideo(false);
+      }
+    },
+    [
+      concept,
+      coverHeadline,
+      coverRevealClub,
+      coverTheme,
+      isRenderingVideo,
+      narrationBase64,
+      narrationEnabled,
+      sfxEnabled,
+    ]
+  );
 
   const handleUpdateConcept = useCallback((patch: Partial<JerseyConcept>) => {
     setConcept((prev) => ({ ...prev, ...patch }));
@@ -483,22 +608,6 @@ export default function App() {
     setCrestVersion((v) => v + 1);
   }, [selectedClub.id]);
 
-  const handleApplyReference = useCallback((ref: ReferenceTemplate) => {
-    setConcept((prev) => ({
-      ...prev,
-      collarStyle: ref.collarStyle,
-      panelStyle: ref.panelStyle,
-      patternStyle: ref.patternStyle,
-      detailStyle: ref.detailStyle,
-      fontStyle: ref.fontStyle ?? prev.fontStyle ?? 'pro-grotesque',
-      crestPosition: ref.crestPosition,
-      referenceId: ref.id,
-    }));
-    setCurrentTime(VIDEO_DURATION_SEC);
-    setMobilePage('preview');
-    window.scrollTo({ top: 0, behavior: 'smooth' });
-  }, []);
-
   const handleSaveToArchive = useCallback(() => {
     const previewDataUrl = createCompactPreviewDataUrl(concept);
     const entry: SavedConceptEntry = {
@@ -521,6 +630,8 @@ export default function App() {
     const migratedConcept = migrateLegacyConcept(entry.concept);
     setConcept(migratedConcept);
     setNarrationBase64(null);
+    setRecordedVideo(null);
+    setCoverHeadline('');
     setCurrentTime(VIDEO_DURATION_SEC);
     setMobilePage('preview');
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -595,7 +706,7 @@ export default function App() {
         </div>
       </header>
 
-      {/* Main Studio Workspace (5 focused mobile pages < lg, full 12-col studio >= lg) */}
+      {/* Main Studio Workspace (focused mobile pages < lg, full 12-col studio >= lg) */}
       <main
         id="estudio"
         className="max-w-[1360px] mx-auto px-4 sm:px-6 lg:px-8 pt-4 pb-24 lg:py-8 lg:pb-16"
@@ -710,16 +821,25 @@ export default function App() {
                 concept={concept}
                 recordedVideo={recordedVideo}
                 onSelectLocalVideo={setRecordedVideo}
-                onRequestRecordVideo={() => {
-                  setMobilePage('preview');
-                  setExportRequestNonce((n) => n + 1);
-                }}
-                isRecordingVideo={isRecordingVideo}
+                narrationReady={Boolean(narrationBase64)}
+                isGeneratingNarration={isGeneratingNarration}
+                narrationError={narrationError}
+                onGenerateNarration={handleGenerateNarration}
+                isRenderingVideo={isRenderingVideo}
+                renderProgress={renderProgress}
+                renderStageLabel={renderStageLabel}
+                renderError={renderError}
+                onRenderVideo={handleRenderVideo}
+                onCancelRender={handleCancelRender}
+                coverTheme={coverTheme}
+                onCoverThemeChange={setCoverTheme}
+                coverRevealClub={coverRevealClub}
+                coverHeadline={coverHeadline}
               />
             </div>
           </div>
 
-          {/* 9:16 VideoStage — Always mounted so canvas & recording never unmount on mobile tab switch */}
+          {/* 9:16 VideoStage — Always mounted */}
           <aside
             className={`${
               mobilePage === 'preview' ? 'block' : 'hidden'
@@ -732,33 +852,35 @@ export default function App() {
               narrationBase64={narrationBase64}
               narrationEnabled={narrationEnabled}
               onToggleNarration={() => setNarrationEnabled((v) => !v)}
+              sfxEnabled={sfxEnabled}
+              onToggleSfx={() => setSfxEnabled((v) => !v)}
               crestVersion={crestVersion}
-              onVideoExported={setRecordedVideo}
-              exportRequestNonce={exportRequestNonce}
-              onExportStateChange={setIsRecordingVideo}
+              coverTheme={coverTheme}
+              onCoverThemeChange={setCoverTheme}
+              coverRevealClub={coverRevealClub}
+              onCoverRevealClubChange={setCoverRevealClub}
+              coverHeadline={coverHeadline}
+              onCoverHeadlineChange={setCoverHeadline}
+              recordedVideo={recordedVideo}
+              isRenderingVideo={isRenderingVideo}
+              renderProgress={renderProgress}
+              renderStageLabel={renderStageLabel}
+              renderError={renderError}
+              onRenderVideo={handleRenderVideo}
+              onCancelRender={handleCancelRender}
+              onGoToPublish={goToPublishSection}
             />
           </aside>
         </div>
 
         {/* Metrics Page (3 Instagram-mobile-profile-style cards): visible on mobile 'metricas' & always on desktop */}
         <div className={mobilePage === 'metricas' ? 'block' : 'hidden lg:block'}>
-          <MetricsDashboard
-            onGoToPublish={() => {
-              if (window.innerWidth < 1024) {
-                handleSelectMobilePage('publicar');
-              } else {
-                document.getElementById('publicar')?.scrollIntoView({ behavior: 'smooth' });
-              }
-            }}
-          />
+          <MetricsDashboard onGoToPublish={goToPublishSection} />
         </div>
 
-        {/* References & Archive Page: visible on mobile 'acervo' & always on desktop */}
+        {/* Archive Page (Referências de Modelagem hidden as requested): visible on mobile 'acervo' & always on desktop */}
         <div className={mobilePage === 'acervo' ? 'block' : 'hidden lg:block'}>
           <ReferencesAndArchive
-            references={REFERENCE_TEMPLATES}
-            activeReferenceId={concept.referenceId}
-            onApplyReference={handleApplyReference}
             archive={archive}
             onLoadArchiveEntry={handleLoadArchiveEntry}
             onDeleteArchiveEntry={handleDeleteArchiveEntry}

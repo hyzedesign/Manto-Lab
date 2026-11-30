@@ -664,6 +664,76 @@ export function renderVideoCover(
 }
 
 /**
+ * Renders a crisp 1080x1920 spoiler-free cover into a Blob (JPEG or PNG)
+ * for direct upload as video thumbnail, Instagram/Facebook Story, or download.
+ */
+export function renderCoverToBlob(
+  concept: JerseyConcept,
+  options: Omit<CoverOptions, 'showSafeGrid'>,
+  mimeType: 'image/jpeg' | 'image/png' = 'image/jpeg',
+  quality = 0.92
+): Promise<Blob> {
+  return new Promise((resolve, reject) => {
+    const offscreen = document.createElement('canvas');
+    offscreen.width = CANVAS_WIDTH;
+    offscreen.height = CANVAS_HEIGHT;
+    const ctx = offscreen.getContext('2d');
+    if (!ctx) {
+      reject(new Error('Não foi possível criar o canvas da capa.'));
+      return;
+    }
+
+    renderVideoCover(ctx, concept, {
+      ...options,
+      showSafeGrid: false,
+    });
+
+    offscreen.toBlob(
+      (blob) => {
+        if (!blob) {
+          reject(new Error('Falha ao gerar imagem da capa.'));
+          return;
+        }
+        resolve(blob);
+      },
+      mimeType,
+      mimeType === 'image/jpeg' ? quality : undefined
+    );
+  });
+}
+
+/**
+ * Renders a compact data URL preview of the cover for UI thumbnails.
+ */
+export function renderCoverPreviewDataUrl(
+  concept: JerseyConcept,
+  options: Omit<CoverOptions, 'showSafeGrid'>,
+  previewWidth = 270
+): string | null {
+  try {
+    const full = document.createElement('canvas');
+    full.width = CANVAS_WIDTH;
+    full.height = CANVAS_HEIGHT;
+    const fctx = full.getContext('2d');
+    if (!fctx) return null;
+    renderVideoCover(fctx, concept, { ...options, showSafeGrid: false });
+
+    const previewHeight = Math.round((previewWidth * CANVAS_HEIGHT) / CANVAS_WIDTH);
+    const thumb = document.createElement('canvas');
+    thumb.width = previewWidth;
+    thumb.height = previewHeight;
+    const tctx = thumb.getContext('2d');
+    if (!tctx) return null;
+    tctx.imageSmoothingEnabled = true;
+    tctx.imageSmoothingQuality = 'high';
+    tctx.drawImage(full, 0, 0, previewWidth, previewHeight);
+    return thumb.toDataURL('image/jpeg', 0.86);
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Exports a crisp 1080x1920 PNG cover (never draws the safe-zone guide).
  */
 export function downloadVideoCoverPng(

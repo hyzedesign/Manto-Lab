@@ -141,7 +141,7 @@ export function computeStudioAudioEvents(concept: JerseyConcept): StudioAudioEve
   return events.sort((a, b) => a.timeSec - b.timeSec);
 }
 
-function createShortNoiseBuffer(ctx: AudioContext, durationSec = 0.05): AudioBuffer {
+function createShortNoiseBuffer(ctx: BaseAudioContext, durationSec = 0.05): AudioBuffer {
   const len = Math.max(1, Math.floor(ctx.sampleRate * durationSec));
   const buffer = ctx.createBuffer(1, len, ctx.sampleRate);
   const data = buffer.getChannelData(0);
@@ -154,7 +154,7 @@ function createShortNoiseBuffer(ctx: AudioContext, durationSec = 0.05): AudioBuf
 }
 
 function scheduleMouseClick(
-  ctx: AudioContext,
+  ctx: BaseAudioContext,
   dest: AudioNode,
   noiseBuffer: AudioBuffer,
   time: number,
@@ -196,7 +196,7 @@ function scheduleMouseClick(
 }
 
 function scheduleKeyTap(
-  ctx: AudioContext,
+  ctx: BaseAudioContext,
   dest: AudioNode,
   noiseBuffer: AudioBuffer,
   time: number,
@@ -233,6 +233,104 @@ function scheduleKeyTap(
   bodyGain.connect(dest);
   body.start(time);
   body.stop(time + 0.032);
+}
+
+/**
+ * Renders the full stereo 48kHz audio track offline (faster than real time,
+ * zero audio glitches) for deterministic WebCodecs MP4 encoding.
+ */
+export async function renderStudioAudioBuffer(options: {
+  concept: JerseyConcept;
+  totalDurationSec: number;
+  leadOffsetSec?: number;
+  narrationBase64?: string | null;
+  narrationEnabled?: boolean;
+  sfxEnabled?: boolean;
+  sampleRate?: number;
+}): Promise<AudioBuffer> {
+  const {
+    concept,
+    totalDurationSec,
+    leadOffsetSec = 0,
+    narrationBase64,
+    narrationEnabled = true,
+    sfxEnabled = true,
+    sampleRate = 48000,
+  } = options;
+
+  const totalFrames = Math.max(sampleRate, Math.ceil(totalDurationSec * sampleRate));
+  const offline = new OfflineAudioContext(2, totalFrames, sampleRate);
+
+  const masterGain = offline.createGain();
+  masterGain.gain.value = 0.92;
+  masterGain.connect(offline.destination);
+
+  const sfxBus = offline.createGain();
+  sfxBus.gain.value = 0.85;
+  sfxBus.connect(masterGain);
+
+  const noiseBuffer = createShortNoiseBuffer(offline, 0.045);
+
+  if (sfxEnabled) {
+    const events = computeStudioAudioEvents(concept);
+    for (const ev of events) {
+      const t = leadOffsetSec + ev.timeSec;
+      if (t < 0 || t >= totalDurationSec - 0.05) continue;
+      if (ev.type === 'mouse-down') {
+        scheduleMouseClick(offline, sfxBus, noiseBuffer, t, false, ev.pitchJitter ?? 0);
+      } else if (ev.type === 'mouse-up') {
+        scheduleMouseClick(offline, sfxBus, noiseBuffer, t, true, ev.pitchJitter ?? 0);
+      } else {
+        scheduleKeyTap(offline, sfxBus, noiseBuffer, t, ev.pitchJitter ?? 0);
+      }
+    }
+  }
+
+  if (narrationEnabled && narrationBase64) {
+    try {
+      const binaryString = atob(narrationBase64);
+      const bytes = new Uint8Array(binaryString.length);
+      for (let i = 0; i < binaryString.length; i++) {
+        bytes[i] = binaryString.charCodeAt(i);
+      }
+      const decoded = await offline.decodeAudioData(bytes.buffer.slice(0));
+      const narrationSource = offline.createBufferSource();
+      narrationSource.buffer = decoded;
+      narrationSource.playbackRate.value = 1.0;
+
+      const highPass = offline.createBiquadFilter();
+      highPass.type = 'highpass';
+      highPass.frequency.value = 78;
+
+      const presenceEq = offline.createBiquadFilter();
+      presenceEq.type = 'peaking';
+      presenceEq.frequency.value = 3300;
+      presenceEq.Q.value = 1.1;
+      presenceEq.gain.value = 2.2;
+
+      const compressor = offline.createDynamicsCompressor();
+      compressor.threshold.value = -16;
+      compressor.knee.value = 12;
+      compressor.ratio.value = 3;
+      compressor.attack.value = 0.008;
+      compressor.release.value = 0.14;
+
+      const voiceGain = offline.createGain();
+      voiceGain.gain.value = 1.08;
+
+      narrationSource.connect(highPass);
+      highPass.connect(presenceEq);
+      presenceEq.connect(compressor);
+      compressor.connect(voiceGain);
+      voiceGain.connect(masterGain);
+
+      narrationSource.start(leadOffsetSec + 0.12);
+    } catch (err) {
+      console.warn('Could not decode narration for offline MP4 render:', err);
+    }
+  }
+
+  return await offline.startRendering();
 }
 
 export async function startStudioAudioEngine(options: {

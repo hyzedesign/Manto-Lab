@@ -9,6 +9,7 @@ import {
   Pause,
   Play,
   RotateCcw,
+  Send,
   Square,
   Volume2,
   VolumeX,
@@ -43,10 +44,23 @@ interface VideoStageProps {
   narrationBase64: string | null;
   narrationEnabled: boolean;
   onToggleNarration: () => void;
+  sfxEnabled: boolean;
+  onToggleSfx: () => void;
   crestVersion: number;
-  onVideoExported?: (asset: RecordedVideoAsset) => void;
-  exportRequestNonce?: number;
-  onExportStateChange?: (exporting: boolean) => void;
+  coverTheme: CoverTheme;
+  onCoverThemeChange: (theme: CoverTheme) => void;
+  coverRevealClub: boolean;
+  onCoverRevealClubChange: (reveal: boolean) => void;
+  coverHeadline: string;
+  onCoverHeadlineChange: (headline: string) => void;
+  recordedVideo: RecordedVideoAsset | null;
+  isRenderingVideo: boolean;
+  renderProgress: number;
+  renderStageLabel: string;
+  renderError: string | null;
+  onRenderVideo: (opts?: { autoDownload?: boolean }) => Promise<RecordedVideoAsset | null>;
+  onCancelRender: () => void;
+  onGoToPublish?: () => void;
 }
 
 function formatClock(sec: number, maxSec: number = VIDEO_DURATION_SEC): string {
@@ -56,21 +70,6 @@ function formatClock(sec: number, maxSec: number = VIDEO_DURATION_SEC): string {
   return `${String(whole).padStart(2, '0')}.${tenths}s`;
 }
 
-function getPreferredVideoMime(): { mimeType: string; ext: string } {
-  const candidates = [
-    { mimeType: 'video/mp4;codecs=avc1.42E01E,mp4a.40.2', ext: 'mp4' },
-    { mimeType: 'video/webm;codecs=vp9,opus', ext: 'webm' },
-    { mimeType: 'video/webm;codecs=vp8,opus', ext: 'webm' },
-    { mimeType: 'video/webm', ext: 'webm' },
-  ];
-  for (const c of candidates) {
-    if (typeof MediaRecorder !== 'undefined' && MediaRecorder.isTypeSupported(c.mimeType)) {
-      return c;
-    }
-  }
-  return { mimeType: 'video/webm', ext: 'webm' };
-}
-
 export const VideoStage: React.FC<VideoStageProps> = ({
   concept,
   currentTime,
@@ -78,36 +77,40 @@ export const VideoStage: React.FC<VideoStageProps> = ({
   narrationBase64,
   narrationEnabled,
   onToggleNarration,
+  sfxEnabled,
+  onToggleSfx,
   crestVersion,
-  onVideoExported,
-  exportRequestNonce = 0,
-  onExportStateChange,
+  coverTheme,
+  onCoverThemeChange,
+  coverRevealClub,
+  onCoverRevealClubChange,
+  coverHeadline,
+  onCoverHeadlineChange,
+  recordedVideo,
+  isRenderingVideo,
+  renderProgress,
+  renderStageLabel,
+  renderError,
+  onRenderVideo,
+  onCancelRender,
+  onGoToPublish,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const rafRef = useRef<number | null>(null);
   const audioRef = useRef<AudioPlaybackController | null>(null);
-  const recorderRef = useRef<MediaRecorder | null>(null);
-  const exportCancelledRef = useRef<boolean>(false);
 
   const [stageMode, setStageMode] = useState<'video' | 'cover'>('video');
-  const [coverTheme, setCoverTheme] = useState<CoverTheme>('studio-offwhite');
-  const [coverRevealClub, setCoverRevealClub] = useState<boolean>(true);
-  const [coverHeadline, setCoverHeadline] = useState<string>('');
   const [showCoverSafeGrid, setShowCoverSafeGrid] = useState<boolean>(false);
   const [coverExportMessage, setCoverExportMessage] = useState<string | null>(null);
 
   const [isPlaying, setIsPlaying] = useState(false);
-  const [sfxEnabled, setSfxEnabled] = useState(true);
-  const [isExporting, setIsExporting] = useState(false);
-  const [exportProgress, setExportProgress] = useState(0);
-  const [exportMessage, setExportMessage] = useState<string | null>(null);
-  const [exportError, setExportError] = useState<string | null>(null);
   const [loadedTick, setLoadedTick] = useState(0);
   const [narrationDurationSec, setNarrationDurationSec] = useState<number | null>(null);
-  const lastExportNonceRef = useRef(exportRequestNonce);
-  const isExportingRef = useRef(false);
 
   const effectiveDurationSec = computeSyncedVideoDuration(narrationDurationSec, narrationEnabled);
+  const videoMatchesCurrentClub = Boolean(
+    recordedVideo && recordedVideo.clubId === concept.clubId
+  );
 
   useEffect(() => {
     ensureSupplierLogoLoaded();
@@ -143,11 +146,6 @@ export const VideoStage: React.FC<VideoStageProps> = ({
     },
     []
   );
-
-  useEffect(() => {
-    isExportingRef.current = isExporting;
-    onExportStateChange?.(isExporting);
-  }, [isExporting, onExportStateChange]);
 
   const stopAudio = useCallback(() => {
     if (audioRef.current) {
@@ -210,7 +208,6 @@ export const VideoStage: React.FC<VideoStageProps> = ({
 
   // Paint frame or spoiler-free cover at 2x Retina sharpness during preview
   useEffect(() => {
-    if (isExportingRef.current) return;
     const canvas = canvasRef.current;
     if (!canvas) return;
     const ctx = canvas.getContext('2d');
@@ -250,19 +247,18 @@ export const VideoStage: React.FC<VideoStageProps> = ({
   useEffect(() => {
     if (conceptIdRef.current !== concept.id) {
       conceptIdRef.current = concept.id;
-      if (isPlaying && !isExporting) {
+      if (isPlaying) {
         stopPlayback();
       }
     }
     if (lastClubIdRef.current !== concept.clubId) {
       lastClubIdRef.current = concept.clubId;
-      setCoverHeadline('');
       setCoverExportMessage(null);
     }
-  }, [concept.id, concept.clubId, isPlaying, isExporting, stopPlayback]);
+  }, [concept.id, concept.clubId, isPlaying, stopPlayback]);
 
   const handlePlayPause = async () => {
-    if (isExporting) return;
+    if (isRenderingVideo) return;
 
     if (isPlaying) {
       stopPlayback();
@@ -309,17 +305,16 @@ export const VideoStage: React.FC<VideoStageProps> = ({
   };
 
   const handleRestart = () => {
-    if (isExporting) return;
+    if (isRenderingVideo) return;
     stopPlayback();
     onTimeChange(0);
   };
 
-  const handleToggleSfx = () => {
-    const next = !sfxEnabled;
-    setSfxEnabled(next);
-    if (!next && isPlaying) {
+  const handleToggleSfxClick = () => {
+    if (sfxEnabled && isPlaying) {
       stopAudio();
     }
+    onToggleSfx();
   };
 
   const handleDownloadStaticPng = () => {
@@ -332,31 +327,6 @@ export const VideoStage: React.FC<VideoStageProps> = ({
     a.click();
   };
 
-  const restorePreviewCanvas = useCallback(
-    (timeToPaint: number) => {
-      const canvas = canvasRef.current;
-      if (!canvas) return;
-      const ctx = canvas.getContext('2d');
-      if (!ctx) return;
-      configureCanvasResolution(canvas, ctx, 2);
-      renderVideoFrame(ctx, concept, timeToPaint);
-    },
-    [concept, configureCanvasResolution]
-  );
-
-  const handleCancelExport = () => {
-    exportCancelledRef.current = true;
-    if (recorderRef.current && recorderRef.current.state !== 'inactive') {
-      recorderRef.current.stop();
-    }
-    stopPlayback();
-    isExportingRef.current = false;
-    setIsExporting(false);
-    setExportProgress(0);
-    setExportMessage(null);
-    restorePreviewCanvas(currentTime);
-  };
-
   const handleDownloadCoverPng = () => {
     downloadVideoCoverPng(concept, {
       theme: coverTheme,
@@ -364,138 +334,26 @@ export const VideoStage: React.FC<VideoStageProps> = ({
       customHeadline: coverHeadline,
     });
     setCoverExportMessage(
-      'Capa 1080×1920 sem spoiler baixada (pronta para Shorts, Reels e Facebook).'
+      'Capa 1080×1920 sem spoiler baixada (também enviada automaticamente ao publicar).'
     );
   };
 
-  const handleExportVideo = async () => {
-    if (isExporting) return;
-    setStageMode('video');
-    stopPlayback();
-    setExportError(null);
-    setExportMessage(null);
-
-    if (typeof MediaRecorder === 'undefined') {
-      setExportError('Seu navegador não suporta exportação direta via MediaRecorder.');
-      return;
-    }
-
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-
-    exportCancelledRef.current = false;
-    isExportingRef.current = true;
-    setIsExporting(true);
-    setExportProgress(0);
-
-    try {
-      // Switch canvas to exact 1080x1920 Full HD for Reels/TikTok/Shorts compliance
-      configureCanvasResolution(canvas, ctx, 1);
-      renderVideoFrame(ctx, concept, 0);
-      onTimeChange(0);
-
-      const targetDuration = effectiveDurationSec;
-      const audioController = await startStudioAudioEngine({
-        concept,
-        startOffsetSec: 0,
-        videoDurationSec: targetDuration,
-        narrationBase64,
-        narrationEnabled,
-        sfxEnabled,
-        captureForExport: true,
-        muteSpeakers: !sfxEnabled && !(narrationEnabled && narrationBase64),
-      });
-      audioRef.current = audioController;
-
-      const videoStream = canvas.captureStream(30);
-      const tracks: MediaStreamTrack[] = [...videoStream.getVideoTracks()];
-      if (audioController.stream) {
-        tracks.push(...audioController.stream.getAudioTracks());
-      }
-      const combinedStream = new MediaStream(tracks);
-
-      const { mimeType, ext } = getPreferredVideoMime();
-      const chunks: BlobPart[] = [];
-      const recorder = new MediaRecorder(combinedStream, {
-        mimeType,
-        videoBitsPerSecond: 14_000_000,
-      });
-      recorderRef.current = recorder;
-
-      recorder.ondataavailable = (ev) => {
-        if (ev.data && ev.data.size > 0) {
-          chunks.push(ev.data);
-        }
-      };
-
-      recorder.onstop = () => {
-        stopAudio();
-        if (!exportCancelledRef.current && chunks.length > 0) {
-          const blob = new Blob(chunks, { type: mimeType });
-          onVideoExported?.({
-            blob,
-            ext,
-            mimeType,
-            clubId: concept.clubId,
-            clubName: concept.clubName,
-            createdAt: Date.now(),
-          });
-          const url = URL.createObjectURL(blob);
-          const a = document.createElement('a');
-          a.href = url;
-          a.download = `manto-lab-${concept.clubId}-1080x1920.${ext}`;
-          a.click();
-          setTimeout(() => URL.revokeObjectURL(url), 10_000);
-          setExportMessage(
-            `Vídeo 1080×1920 HD (${targetDuration.toFixed(1)}s, .${ext}) exportado e anexado ao painel de publicação.`
-          );
-        }
-        isExportingRef.current = false;
-        setIsExporting(false);
-        setExportProgress(0);
-        restorePreviewCanvas(targetDuration);
-      };
-
-      recorder.start(250);
-      const startWallMs = performance.now();
-
-      const recordTick = (nowMs: number) => {
-        if (exportCancelledRef.current) return;
-        const elapsed = (nowMs - startWallMs) / 1000;
-        if (elapsed >= targetDuration) {
-          renderVideoFrame(ctx, concept, targetDuration);
-          onTimeChange(targetDuration);
-          setExportProgress(100);
-          if (recorder.state !== 'inactive') {
-            recorder.stop();
-          }
-          return;
-        }
-        renderVideoFrame(ctx, concept, elapsed);
-        onTimeChange(elapsed);
-        setExportProgress(Math.min(99, Math.round((elapsed / targetDuration) * 100)));
-        rafRef.current = requestAnimationFrame(recordTick);
-      };
-      rafRef.current = requestAnimationFrame(recordTick);
-    } catch (err) {
-      stopPlayback();
-      isExportingRef.current = false;
-      setIsExporting(false);
-      restorePreviewCanvas(currentTime);
-      setExportError(
-        err instanceof Error ? err.message : 'Falha ao gravar o vídeo 1080×1920.'
-      );
-    }
+  const handleDownloadRenderedVideo = () => {
+    if (!recordedVideo) return;
+    const url = URL.createObjectURL(recordedVideo.blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `manto-lab-${recordedVideo.clubId}-1080x1920.${recordedVideo.ext}`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 10_000);
   };
 
-  useEffect(() => {
-    if (exportRequestNonce > lastExportNonceRef.current) {
-      lastExportNonceRef.current = exportRequestNonce;
-      void handleExportVideo();
-    }
-  });
+  const handleRenderClick = async () => {
+    if (isRenderingVideo) return;
+    if (isPlaying) stopPlayback();
+    setStageMode('video');
+    await onRenderVideo({ autoDownload: false });
+  };
 
   return (
     <div className="bg-white border border-[#E4E4E0] rounded-2xl p-4 sm:p-5 flex flex-col gap-3.5 sm:gap-4">
@@ -506,8 +364,8 @@ export const VideoStage: React.FC<VideoStageProps> = ({
           </h2>
           <p className="text-[11px] sm:text-xs text-[#6B6B72] mt-0.5 tabular-nums truncate">
             {stageMode === 'cover'
-              ? '1080 × 1920 px · YouTube Shorts, Reels e Facebook'
-              : `1080 × 1920 px · ${effectiveDurationSec.toFixed(1)}s · Reels, TikTok e Shorts`}
+              ? '1080 × 1920 px · Capa do Vídeo & Story Automático'
+              : `1080 × 1920 px · ${effectiveDurationSec.toFixed(1)}s · MP4 30fps CFR`}
           </p>
         </div>
         <button
@@ -521,11 +379,11 @@ export const VideoStage: React.FC<VideoStageProps> = ({
         </button>
       </div>
 
-      {/* Mode Switcher: Video 19s vs Spoiler-Free Cover */}
+      {/* Mode Switcher: Video vs Spoiler-Free Cover */}
       <div className="grid grid-cols-2 gap-1 p-1 bg-[#F4F4F0] rounded-xl border border-[#E4E4E0]">
         <button
           type="button"
-          disabled={isExporting}
+          disabled={isRenderingVideo}
           onClick={() => setStageMode('video')}
           className={`min-h-[38px] sm:min-h-0 py-1.5 px-2.5 text-xs font-semibold rounded-lg inline-flex items-center justify-center gap-1.5 transition-all cursor-pointer disabled:opacity-50 ${
             stageMode === 'video'
@@ -534,11 +392,11 @@ export const VideoStage: React.FC<VideoStageProps> = ({
           }`}
         >
           <Film className="w-3.5 h-3.5" />
-          Vídeo 19s
+          Vídeo {effectiveDurationSec.toFixed(0)}s
         </button>
         <button
           type="button"
-          disabled={isExporting}
+          disabled={isRenderingVideo}
           onClick={() => {
             if (isPlaying) stopPlayback();
             setStageMode('cover');
@@ -554,7 +412,7 @@ export const VideoStage: React.FC<VideoStageProps> = ({
         </button>
       </div>
 
-      {/* 2x Retina preview (2160x3840) -> exact 1080x1920 14Mbps export */}
+      {/* 2x Retina preview (2160x3840) */}
       <div className="relative mx-auto w-full max-w-[282px] sm:max-w-[332px] aspect-[9/16] bg-[#111113] rounded-2xl sm:rounded-xl overflow-hidden border border-[#27272A]">
         <canvas
           ref={canvasRef}
@@ -563,16 +421,18 @@ export const VideoStage: React.FC<VideoStageProps> = ({
           className="w-full h-full object-contain block"
         />
 
-        {isExporting && (
+        {isRenderingVideo && (
           <div className="absolute inset-x-3 bottom-3 bg-[#111113]/92 backdrop-blur-sm border border-white/15 rounded-xl p-3 text-white">
-            <div className="flex items-center justify-between text-xs mb-2">
-              <span className="font-medium">Renderizando 1080×1920...</span>
-              <span className="font-mono tabular-nums">{exportProgress}%</span>
+            <div className="flex items-center justify-between text-xs mb-2 gap-2">
+              <span className="font-medium truncate">
+                {renderStageLabel || 'Renderizando MP4 1080×1920...'}
+              </span>
+              <span className="font-mono tabular-nums shrink-0">{renderProgress}%</span>
             </div>
             <div className="w-full h-1.5 bg-white/15 rounded-full overflow-hidden">
               <div
                 className="h-full bg-[#2563EB] transition-[width] duration-150"
-                style={{ width: `${exportProgress}%` }}
+                style={{ width: `${renderProgress}%` }}
               />
             </div>
           </div>
@@ -595,7 +455,7 @@ export const VideoStage: React.FC<VideoStageProps> = ({
                 <button
                   key={themeId}
                   type="button"
-                  onClick={() => setCoverTheme(themeId)}
+                  onClick={() => onCoverThemeChange(themeId)}
                   className={`min-h-[40px] sm:min-h-0 py-1.5 px-2 text-xs font-medium rounded-xl sm:rounded-lg border transition-colors cursor-pointer ${
                     coverTheme === themeId
                       ? 'bg-[#111113] text-white border-[#111113]'
@@ -612,19 +472,7 @@ export const VideoStage: React.FC<VideoStageProps> = ({
           <div className="grid grid-cols-2 gap-1.5">
             <button
               type="button"
-              onClick={() => setCoverRevealClub(true)}
-              className={`min-h-[42px] sm:min-h-0 py-2 px-2.5 text-xs font-medium rounded-xl sm:rounded-lg border inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
-                coverRevealClub
-                  ? 'bg-[#111113] text-white border-[#111113]'
-                  : 'bg-[#F8F8F6] text-[#52525B] border-[#E4E4E0] hover:text-[#111113]'
-              }`}
-            >
-              <Eye className="w-3.5 h-3.5 shrink-0" />
-              Mostrar Clube
-            </button>
-            <button
-              type="button"
-              onClick={() => setCoverRevealClub(false)}
+              onClick={() => onCoverRevealClubChange(false)}
               className={`min-h-[42px] sm:min-h-0 py-2 px-2.5 text-xs font-medium rounded-xl sm:rounded-lg border inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
                 !coverRevealClub
                   ? 'bg-[#111113] text-white border-[#111113]'
@@ -633,6 +481,18 @@ export const VideoStage: React.FC<VideoStageProps> = ({
             >
               <EyeOff className="w-3.5 h-3.5 shrink-0" />
               Mistério Total
+            </button>
+            <button
+              type="button"
+              onClick={() => onCoverRevealClubChange(true)}
+              className={`min-h-[42px] sm:min-h-0 py-2 px-2.5 text-xs font-medium rounded-xl sm:rounded-lg border inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
+                coverRevealClub
+                  ? 'bg-[#111113] text-white border-[#111113]'
+                  : 'bg-[#F8F8F6] text-[#52525B] border-[#E4E4E0] hover:text-[#111113]'
+              }`}
+            >
+              <Eye className="w-3.5 h-3.5 shrink-0" />
+              Mostrar Clube
             </button>
           </div>
 
@@ -650,7 +510,7 @@ export const VideoStage: React.FC<VideoStageProps> = ({
                     ? 'bg-[#2563EB]/12 text-[#2563EB]'
                     : 'bg-[#F4F4F0] text-[#52525B] hover:text-[#111113]'
                 }`}
-                title="Mostra o recorte 4:5 da grade do Instagram e Facebook (não sai no PNG baixado)"
+                title="Mostra o recorte 4:5 da grade do Instagram e Facebook (não sai no arquivo)"
               >
                 <LayoutGrid className="w-3 h-3" />
                 Guia 4:5
@@ -660,7 +520,7 @@ export const VideoStage: React.FC<VideoStageProps> = ({
               type="text"
               maxLength={46}
               value={coverHeadline}
-              onChange={(e) => setCoverHeadline(e.target.value)}
+              onChange={(e) => onCoverHeadlineChange(e.target.value)}
               placeholder={getDefaultCoverHeadline(concept, coverRevealClub)}
               className="min-h-[44px] sm:min-h-0 text-[15px] sm:text-xs font-medium text-[#111113] bg-[#F8F8F6] border border-[#E4E4E0] rounded-xl sm:rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-[#2563EB]/25"
             />
@@ -696,7 +556,7 @@ export const VideoStage: React.FC<VideoStageProps> = ({
               max={effectiveDurationSec}
               step={0.05}
               value={Math.min(currentTime, effectiveDurationSec)}
-              disabled={isExporting}
+              disabled={isRenderingVideo}
               onChange={(e) => {
                 if (isPlaying) stopPlayback();
                 onTimeChange(Number(e.target.value));
@@ -717,7 +577,7 @@ export const VideoStage: React.FC<VideoStageProps> = ({
                   <button
                     key={stage.id}
                     type="button"
-                    disabled={isExporting}
+                    disabled={isRenderingVideo}
                     onClick={() => {
                       if (isPlaying) stopPlayback();
                       onTimeChange(stage.startSec + 0.35);
@@ -740,7 +600,7 @@ export const VideoStage: React.FC<VideoStageProps> = ({
             <div className="flex items-center gap-1.5">
               <button
                 type="button"
-                disabled={isExporting}
+                disabled={isRenderingVideo}
                 onClick={handlePlayPause}
                 className="inline-flex items-center justify-center gap-2 px-4 min-h-[44px] sm:min-h-0 py-2 text-xs font-semibold text-white bg-[#111113] hover:bg-[#27272A] active:scale-[0.98] rounded-xl sm:rounded-lg transition-all whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
               >
@@ -750,7 +610,7 @@ export const VideoStage: React.FC<VideoStageProps> = ({
 
               <button
                 type="button"
-                disabled={isExporting}
+                disabled={isRenderingVideo}
                 onClick={handleRestart}
                 className="min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 p-2 inline-flex items-center justify-center text-[#52525B] hover:text-[#111113] hover:bg-[#F4F4F0] rounded-xl sm:rounded-lg transition-colors cursor-pointer disabled:opacity-50"
                 aria-label="Reiniciar vídeo"
@@ -761,7 +621,7 @@ export const VideoStage: React.FC<VideoStageProps> = ({
 
               <button
                 type="button"
-                onClick={handleToggleSfx}
+                onClick={handleToggleSfxClick}
                 className={`inline-flex items-center justify-center gap-1 px-2.5 min-h-[44px] sm:min-h-0 py-1.5 text-xs font-medium rounded-xl sm:rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                   sfxEnabled
                     ? 'bg-[#F4F4F0] text-[#111113]'
@@ -791,35 +651,59 @@ export const VideoStage: React.FC<VideoStageProps> = ({
             </button>
           </div>
 
-          {/* Primary Video Export Action */}
+          {/* Primary Deterministic MP4 Render & Direct Publish Actions */}
           <div className="pt-1 flex flex-col gap-2">
-            {isExporting ? (
+            {isRenderingVideo ? (
               <button
                 type="button"
-                onClick={handleCancelExport}
+                onClick={onCancelRender}
                 className="w-full min-h-[48px] inline-flex items-center justify-center gap-2 px-4 py-3 text-sm font-semibold text-[#B91C1C] bg-[#FEF2F2] hover:bg-[#FEE2E2] rounded-xl transition-colors cursor-pointer"
               >
                 <Square className="w-4 h-4" />
-                Cancelar gravação ({exportProgress}%)
+                Cancelar renderização ({renderProgress}%)
               </button>
             ) : (
               <button
                 type="button"
-                onClick={handleExportVideo}
+                onClick={() => void handleRenderClick()}
                 className="w-full min-h-[48px] inline-flex items-center justify-center gap-2 px-4 py-3 text-sm font-semibold text-white bg-[#2563EB] hover:bg-[#1D4ED8] active:scale-[0.99] rounded-xl transition-all cursor-pointer"
               >
                 <Film className="w-4 h-4" />
-                Exportar Vídeo 1080×1920 ({effectiveDurationSec.toFixed(1)}s)
+                {videoMatchesCurrentClub
+                  ? `Renderizar MP4 Novamente (${effectiveDurationSec.toFixed(1)}s)`
+                  : `Renderizar Vídeo MP4 (${effectiveDurationSec.toFixed(1)}s)`}
               </button>
             )}
 
-            {exportMessage && (
-              <p className="text-xs text-[#15803D] flex items-center gap-1.5">
-                <Download className="w-3.5 h-3.5 shrink-0" />
-                <span>{exportMessage}</span>
-              </p>
+            {videoMatchesCurrentClub && recordedVideo && !isRenderingVideo && (
+              <div className="flex flex-col gap-2 bg-[#F0FDF4] border border-[#BBF7D0] rounded-xl p-3">
+                <p className="text-xs font-medium text-[#15803D]">
+                  MP4 pronto ({(recordedVideo.blob.size / (1024 * 1024)).toFixed(1)} MB) e anexado ao painel de publicação.
+                </p>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={handleDownloadRenderedVideo}
+                    className="min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-[#111113] bg-white border border-[#D4D4D8] hover:bg-[#F8F8F6] rounded-lg transition-colors cursor-pointer"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    Baixar MP4
+                  </button>
+                  {onGoToPublish && (
+                    <button
+                      type="button"
+                      onClick={onGoToPublish}
+                      className="min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-[#111113] hover:bg-[#27272A] rounded-lg transition-colors cursor-pointer"
+                    >
+                      <Send className="w-3.5 h-3.5" />
+                      Postar Agora
+                    </button>
+                  )}
+                </div>
+              </div>
             )}
-            {exportError && <p className="text-xs text-[#B91C1C]">{exportError}</p>}
+
+            {renderError && <p className="text-xs text-[#B91C1C]">{renderError}</p>}
           </div>
         </>
       )}
