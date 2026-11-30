@@ -6,6 +6,7 @@ import {
   Copy,
   ExternalLink,
   Film,
+  Image as ImageIcon,
   Link2,
   Loader2,
   LogOut,
@@ -14,6 +15,7 @@ import {
   Upload,
 } from 'lucide-react';
 import { JerseyConcept } from '../types/jersey';
+import { downloadVideoCoverPng } from '../engine/coverRenderer';
 
 export interface RecordedVideoAsset {
   blob: Blob;
@@ -668,6 +670,21 @@ export const SocialPublishPanel: React.FC<SocialPublishPanelProps> = ({
             >
               <Upload className="w-3.5 h-3.5" />
               Anexar MP4
+            </button>
+
+            <button
+              type="button"
+              onClick={() =>
+                downloadVideoCoverPng(concept, {
+                  theme: 'studio-offwhite',
+                  revealClub: true,
+                })
+              }
+              className="col-span-2 sm:col-span-1 min-h-[44px] sm:min-h-0 inline-flex items-center justify-center gap-1.5 px-3 py-2 sm:py-1.5 text-xs font-medium text-[#111113] bg-white border border-[#E4E4E0] hover:bg-[#F4F4F0] active:scale-[0.98] rounded-xl sm:rounded-lg transition-all cursor-pointer"
+              title="Baixar capa 1080×1920 sem spoiler da camisa para YouTube Shorts, Reels e Facebook"
+            >
+              <ImageIcon className="w-3.5 h-3.5" />
+              Capa Sem Spoiler
             </button>
           </div>
         </div>

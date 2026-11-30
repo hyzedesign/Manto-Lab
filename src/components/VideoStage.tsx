@@ -1,8 +1,11 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Download,
+  Eye,
+  EyeOff,
   Film,
   Image as ImageIcon,
+  LayoutGrid,
   Pause,
   Play,
   RotateCcw,
@@ -17,6 +20,12 @@ import {
   renderStaticFlatSketchPlate,
   renderVideoFrame,
 } from '../engine/jerseyRenderer';
+import {
+  CoverTheme,
+  downloadVideoCoverPng,
+  getDefaultCoverHeadline,
+  renderVideoCover,
+} from '../engine/coverRenderer';
 import {
   AudioPlaybackController,
   startStudioAudioEngine,
@@ -77,6 +86,13 @@ export const VideoStage: React.FC<VideoStageProps> = ({
   const audioRef = useRef<AudioPlaybackController | null>(null);
   const recorderRef = useRef<MediaRecorder | null>(null);
   const exportCancelledRef = useRef<boolean>(false);
+
+  const [stageMode, setStageMode] = useState<'video' | 'cover'>('video');
+  const [coverTheme, setCoverTheme] = useState<CoverTheme>('studio-offwhite');
+  const [coverRevealClub, setCoverRevealClub] = useState<boolean>(true);
+  const [coverHeadline, setCoverHeadline] = useState<string>('');
+  const [showCoverSafeGrid, setShowCoverSafeGrid] = useState<boolean>(false);
+  const [coverExportMessage, setCoverExportMessage] = useState<string | null>(null);
 
   const [isPlaying, setIsPlaying] = useState(false);
   const [sfxEnabled, setSfxEnabled] = useState(true);
@@ -167,7 +183,7 @@ export const VideoStage: React.FC<VideoStageProps> = ({
     };
   }, [concept.fontStyle, concept.numberFontStyle]);
 
-  // Paint frame at 2x Retina sharpness during preview (1x 1080x1920 during MediaRecorder export)
+  // Paint frame or spoiler-free cover at 2x Retina sharpness during preview
   useEffect(() => {
     if (isExportingRef.current) return;
     const canvas = canvasRef.current;
@@ -175,8 +191,28 @@ export const VideoStage: React.FC<VideoStageProps> = ({
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
     configureCanvasResolution(canvas, ctx, 2);
-    renderVideoFrame(ctx, concept, currentTime);
-  }, [concept, currentTime, loadedTick, crestVersion, configureCanvasResolution]);
+    if (stageMode === 'cover') {
+      renderVideoCover(ctx, concept, {
+        theme: coverTheme,
+        revealClub: coverRevealClub,
+        customHeadline: coverHeadline,
+        showSafeGrid: showCoverSafeGrid,
+      });
+    } else {
+      renderVideoFrame(ctx, concept, currentTime);
+    }
+  }, [
+    concept,
+    currentTime,
+    loadedTick,
+    crestVersion,
+    configureCanvasResolution,
+    stageMode,
+    coverTheme,
+    coverRevealClub,
+    coverHeadline,
+    showCoverSafeGrid,
+  ]);
 
   useEffect(() => {
     return () => {
@@ -185,6 +221,7 @@ export const VideoStage: React.FC<VideoStageProps> = ({
   }, [stopPlayback]);
 
   const conceptIdRef = useRef(concept.id);
+  const lastClubIdRef = useRef(concept.clubId);
   useEffect(() => {
     if (conceptIdRef.current !== concept.id) {
       conceptIdRef.current = concept.id;
@@ -192,7 +229,12 @@ export const VideoStage: React.FC<VideoStageProps> = ({
         stopPlayback();
       }
     }
-  }, [concept.id, isPlaying, isExporting, stopPlayback]);
+    if (lastClubIdRef.current !== concept.clubId) {
+      lastClubIdRef.current = concept.clubId;
+      setCoverHeadline('');
+      setCoverExportMessage(null);
+    }
+  }, [concept.id, concept.clubId, isPlaying, isExporting, stopPlayback]);
 
   const handlePlayPause = async () => {
     if (isExporting) return;
@@ -285,8 +327,20 @@ export const VideoStage: React.FC<VideoStageProps> = ({
     restorePreviewCanvas(currentTime);
   };
 
+  const handleDownloadCoverPng = () => {
+    downloadVideoCoverPng(concept, {
+      theme: coverTheme,
+      revealClub: coverRevealClub,
+      customHeadline: coverHeadline,
+    });
+    setCoverExportMessage(
+      'Capa 1080×1920 sem spoiler baixada (pronta para Shorts, Reels e Facebook).'
+    );
+  };
+
   const handleExportVideo = async () => {
     if (isExporting) return;
+    setStageMode('video');
     stopPlayback();
     setExportError(null);
     setExportMessage(null);
@@ -416,10 +470,12 @@ export const VideoStage: React.FC<VideoStageProps> = ({
       <div className="flex items-center justify-between gap-3">
         <div className="min-w-0">
           <h2 className="font-display text-base sm:text-lg font-semibold tracking-tight text-[#111113] truncate">
-            Prévia Vertical 9:16
+            {stageMode === 'cover' ? 'Capa 9:16 (Sem Spoiler)' : 'Prévia Vertical 9:16'}
           </h2>
           <p className="text-[11px] sm:text-xs text-[#6B6B72] mt-0.5 tabular-nums truncate">
-            1080 × 1920 px · 19.0s · Reels, TikTok e Shorts
+            {stageMode === 'cover'
+              ? '1080 × 1920 px · YouTube Shorts, Reels e Facebook'
+              : '1080 × 1920 px · 19.0s · Reels, TikTok e Shorts'}
           </p>
         </div>
         <button
@@ -430,6 +486,39 @@ export const VideoStage: React.FC<VideoStageProps> = ({
         >
           <ImageIcon className="w-3.5 h-3.5" />
           Molde PNG 4K
+        </button>
+      </div>
+
+      {/* Mode Switcher: Video 19s vs Spoiler-Free Cover */}
+      <div className="grid grid-cols-2 gap-1 p-1 bg-[#F4F4F0] rounded-xl border border-[#E4E4E0]">
+        <button
+          type="button"
+          disabled={isExporting}
+          onClick={() => setStageMode('video')}
+          className={`min-h-[38px] sm:min-h-0 py-1.5 px-2.5 text-xs font-semibold rounded-lg inline-flex items-center justify-center gap-1.5 transition-all cursor-pointer disabled:opacity-50 ${
+            stageMode === 'video'
+              ? 'bg-[#111113] text-white shadow-xs'
+              : 'text-[#52525B] hover:text-[#111113]'
+          }`}
+        >
+          <Film className="w-3.5 h-3.5" />
+          Vídeo 19s
+        </button>
+        <button
+          type="button"
+          disabled={isExporting}
+          onClick={() => {
+            if (isPlaying) stopPlayback();
+            setStageMode('cover');
+          }}
+          className={`min-h-[38px] sm:min-h-0 py-1.5 px-2.5 text-xs font-semibold rounded-lg inline-flex items-center justify-center gap-1.5 transition-all cursor-pointer disabled:opacity-50 ${
+            stageMode === 'cover'
+              ? 'bg-[#111113] text-white shadow-xs'
+              : 'text-[#52525B] hover:text-[#111113]'
+          }`}
+        >
+          <ImageIcon className="w-3.5 h-3.5" />
+          Capa Sem Spoiler
         </button>
       </div>
 
@@ -458,143 +547,250 @@ export const VideoStage: React.FC<VideoStageProps> = ({
         )}
       </div>
 
-      {/* Timeline Scrubber */}
-      <div className="flex flex-col gap-2">
-        <div className="flex items-center justify-between text-xs font-mono text-[#52525B] tabular-nums">
-          <span>{formatClock(currentTime)}</span>
-          <span>19.0s</span>
-        </div>
-        <input
-          type="range"
-          min={0}
-          max={VIDEO_DURATION_SEC}
-          step={0.05}
-          value={currentTime}
-          disabled={isExporting}
-          onChange={(e) => {
-            if (isPlaying) stopPlayback();
-            onTimeChange(Number(e.target.value));
-          }}
-          aria-label="Linha do tempo da animação do vídeo"
-          className="w-full accent-[#2563EB] cursor-pointer h-2 sm:h-1.5 bg-[#E4E4E0] rounded-lg"
-        />
+      {stageMode === 'cover' ? (
+        <div className="flex flex-col gap-3 pt-1">
+          {/* Cover Theme Selector */}
+          <div className="flex flex-col gap-1.5">
+            <span className="text-[11px] font-medium text-[#52525B]">Estilo da Capa</span>
+            <div className="grid grid-cols-3 gap-1.5">
+              {(
+                [
+                  ['studio-offwhite', 'Off-White'],
+                  ['dark-hype', 'Dark Estúdio'],
+                  ['blueprint-pro', 'Molde 2D'],
+                ] as Array<[CoverTheme, string]>
+              ).map(([themeId, label]) => (
+                <button
+                  key={themeId}
+                  type="button"
+                  onClick={() => setCoverTheme(themeId)}
+                  className={`min-h-[40px] sm:min-h-0 py-1.5 px-2 text-xs font-medium rounded-xl sm:rounded-lg border transition-colors cursor-pointer ${
+                    coverTheme === themeId
+                      ? 'bg-[#111113] text-white border-[#111113]'
+                      : 'bg-[#F8F8F6] text-[#52525B] border-[#E4E4E0] hover:text-[#111113]'
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
 
-        {/* Quick 5-Stage Scrub Tabs */}
-        <div className="grid grid-cols-5 gap-1 pt-1">
-          {concept.stageCaptions.map((stage, idx) => {
-            const active =
-              currentTime >= stage.startSec &&
-              (idx === concept.stageCaptions.length - 1
-                ? currentTime <= stage.endSec
-                : currentTime < stage.endSec);
-            return (
+          {/* Mystery Level Selector */}
+          <div className="grid grid-cols-2 gap-1.5">
+            <button
+              type="button"
+              onClick={() => setCoverRevealClub(true)}
+              className={`min-h-[42px] sm:min-h-0 py-2 px-2.5 text-xs font-medium rounded-xl sm:rounded-lg border inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
+                coverRevealClub
+                  ? 'bg-[#111113] text-white border-[#111113]'
+                  : 'bg-[#F8F8F6] text-[#52525B] border-[#E4E4E0] hover:text-[#111113]'
+              }`}
+            >
+              <Eye className="w-3.5 h-3.5 shrink-0" />
+              Mostrar Clube
+            </button>
+            <button
+              type="button"
+              onClick={() => setCoverRevealClub(false)}
+              className={`min-h-[42px] sm:min-h-0 py-2 px-2.5 text-xs font-medium rounded-xl sm:rounded-lg border inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
+                !coverRevealClub
+                  ? 'bg-[#111113] text-white border-[#111113]'
+                  : 'bg-[#F8F8F6] text-[#52525B] border-[#E4E4E0] hover:text-[#111113]'
+              }`}
+            >
+              <EyeOff className="w-3.5 h-3.5 shrink-0" />
+              Mistério Total
+            </button>
+          </div>
+
+          {/* Editable Headline + 4:5 Safe Grid Toggle */}
+          <div className="flex flex-col gap-1.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] font-medium text-[#52525B]">
+                Chamada na Capa (Opcional)
+              </span>
               <button
-                key={stage.id}
                 type="button"
-                disabled={isExporting}
-                onClick={() => {
-                  if (isPlaying) stopPlayback();
-                  onTimeChange(stage.startSec + 0.35);
-                }}
-                className={`px-1 sm:px-1.5 min-h-[38px] sm:min-h-0 py-1.5 text-[10px] sm:text-[11px] font-medium rounded-lg sm:rounded-md transition-colors truncate cursor-pointer ${
-                  active
-                    ? 'bg-[#111113] text-white'
+                onClick={() => setShowCoverSafeGrid((v) => !v)}
+                className={`inline-flex items-center gap-1 text-[11px] font-medium px-2 py-0.5 rounded-md transition-colors cursor-pointer ${
+                  showCoverSafeGrid
+                    ? 'bg-[#2563EB]/12 text-[#2563EB]'
                     : 'bg-[#F4F4F0] text-[#52525B] hover:text-[#111113]'
                 }`}
+                title="Mostra o recorte 4:5 da grade do Instagram e Facebook (não sai no PNG baixado)"
               >
-                {stage.label}
+                <LayoutGrid className="w-3 h-3" />
+                Guia 4:5
               </button>
-            );
-          })}
-        </div>
-      </div>
-
-      {/* Transport & Contextual Audio Controls */}
-      <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#ECECE7]">
-        <div className="flex items-center gap-1.5">
-          <button
-            type="button"
-            disabled={isExporting}
-            onClick={handlePlayPause}
-            className="inline-flex items-center justify-center gap-2 px-4 min-h-[44px] sm:min-h-0 py-2 text-xs font-semibold text-white bg-[#111113] hover:bg-[#27272A] active:scale-[0.98] rounded-xl sm:rounded-lg transition-all whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
-          >
-            {isPlaying ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
-            {isPlaying ? 'Pausar' : 'Reproduzir'}
-          </button>
+            </div>
+            <input
+              type="text"
+              maxLength={46}
+              value={coverHeadline}
+              onChange={(e) => setCoverHeadline(e.target.value)}
+              placeholder={getDefaultCoverHeadline(concept, coverRevealClub)}
+              className="min-h-[44px] sm:min-h-0 text-[15px] sm:text-xs font-medium text-[#111113] bg-[#F8F8F6] border border-[#E4E4E0] rounded-xl sm:rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-[#2563EB]/25"
+            />
+          </div>
 
           <button
             type="button"
-            disabled={isExporting}
-            onClick={handleRestart}
-            className="min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 p-2 inline-flex items-center justify-center text-[#52525B] hover:text-[#111113] hover:bg-[#F4F4F0] rounded-xl sm:rounded-lg transition-colors cursor-pointer disabled:opacity-50"
-            aria-label="Reiniciar vídeo"
-            title="Reiniciar do início"
-          >
-            <RotateCcw className="w-4 h-4" />
-          </button>
-
-          <button
-            type="button"
-            onClick={handleToggleSfx}
-            className={`inline-flex items-center justify-center gap-1 px-2.5 min-h-[44px] sm:min-h-0 py-1.5 text-xs font-medium rounded-xl sm:rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-              sfxEnabled
-                ? 'bg-[#F4F4F0] text-[#111113]'
-                : 'bg-[#F4F4F0] text-[#A1A1AA]'
-            }`}
-            title="Cliques de mouse e digitação sincronizados"
-          >
-            {sfxEnabled ? <Volume2 className="w-3.5 h-3.5" /> : <VolumeX className="w-3.5 h-3.5" />}
-            Cliques
-          </button>
-        </div>
-
-        <button
-          type="button"
-          onClick={onToggleNarration}
-          className={`px-3 min-h-[44px] sm:min-h-0 py-1.5 text-xs font-medium rounded-xl sm:rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-            narrationEnabled && narrationBase64
-              ? 'bg-[#2563EB]/10 text-[#2563EB]'
-              : 'bg-[#F4F4F0] text-[#52525B] hover:text-[#111113]'
-          }`}
-        >
-          {narrationBase64
-            ? narrationEnabled
-              ? 'Voz IA ativa'
-              : 'Voz IA pausada'
-            : 'Sem voz IA'}
-        </button>
-      </div>
-
-      {/* Primary Video Export Action */}
-      <div className="pt-1 flex flex-col gap-2">
-        {isExporting ? (
-          <button
-            type="button"
-            onClick={handleCancelExport}
-            className="w-full min-h-[48px] inline-flex items-center justify-center gap-2 px-4 py-3 text-sm font-semibold text-[#B91C1C] bg-[#FEF2F2] hover:bg-[#FEE2E2] rounded-xl transition-colors cursor-pointer"
-          >
-            <Square className="w-4 h-4" />
-            Cancelar gravação ({exportProgress}%)
-          </button>
-        ) : (
-          <button
-            type="button"
-            onClick={handleExportVideo}
+            onClick={handleDownloadCoverPng}
             className="w-full min-h-[48px] inline-flex items-center justify-center gap-2 px-4 py-3 text-sm font-semibold text-white bg-[#2563EB] hover:bg-[#1D4ED8] active:scale-[0.99] rounded-xl transition-all cursor-pointer"
           >
-            <Film className="w-4 h-4" />
-            Exportar Vídeo 1080×1920 (19s)
+            <Download className="w-4 h-4" />
+            Baixar Capa PNG (1080×1920)
           </button>
-        )}
 
-        {exportMessage && (
-          <p className="text-xs text-[#15803D] flex items-center gap-1.5">
-            <Download className="w-3.5 h-3.5 shrink-0" />
-            <span>{exportMessage}</span>
-          </p>
-        )}
-        {exportError && <p className="text-xs text-[#B91C1C]">{exportError}</p>}
-      </div>
+          {coverExportMessage && (
+            <p className="text-xs text-[#15803D] flex items-center gap-1.5">
+              <Download className="w-3.5 h-3.5 shrink-0" />
+              <span>{coverExportMessage}</span>
+            </p>
+          )}
+        </div>
+      ) : (
+        <>
+          {/* Timeline Scrubber */}
+          <div className="flex flex-col gap-2">
+            <div className="flex items-center justify-between text-xs font-mono text-[#52525B] tabular-nums">
+              <span>{formatClock(currentTime)}</span>
+              <span>19.0s</span>
+            </div>
+            <input
+              type="range"
+              min={0}
+              max={VIDEO_DURATION_SEC}
+              step={0.05}
+              value={currentTime}
+              disabled={isExporting}
+              onChange={(e) => {
+                if (isPlaying) stopPlayback();
+                onTimeChange(Number(e.target.value));
+              }}
+              aria-label="Linha do tempo da animação do vídeo"
+              className="w-full accent-[#2563EB] cursor-pointer h-2 sm:h-1.5 bg-[#E4E4E0] rounded-lg"
+            />
+
+            {/* Quick 5-Stage Scrub Tabs */}
+            <div className="grid grid-cols-5 gap-1 pt-1">
+              {concept.stageCaptions.map((stage, idx) => {
+                const active =
+                  currentTime >= stage.startSec &&
+                  (idx === concept.stageCaptions.length - 1
+                    ? currentTime <= stage.endSec
+                    : currentTime < stage.endSec);
+                return (
+                  <button
+                    key={stage.id}
+                    type="button"
+                    disabled={isExporting}
+                    onClick={() => {
+                      if (isPlaying) stopPlayback();
+                      onTimeChange(stage.startSec + 0.35);
+                    }}
+                    className={`px-1 sm:px-1.5 min-h-[38px] sm:min-h-0 py-1.5 text-[10px] sm:text-[11px] font-medium rounded-lg sm:rounded-md transition-colors truncate cursor-pointer ${
+                      active
+                        ? 'bg-[#111113] text-white'
+                        : 'bg-[#F4F4F0] text-[#52525B] hover:text-[#111113]'
+                    }`}
+                  >
+                    {stage.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Transport & Contextual Audio Controls */}
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#ECECE7]">
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                disabled={isExporting}
+                onClick={handlePlayPause}
+                className="inline-flex items-center justify-center gap-2 px-4 min-h-[44px] sm:min-h-0 py-2 text-xs font-semibold text-white bg-[#111113] hover:bg-[#27272A] active:scale-[0.98] rounded-xl sm:rounded-lg transition-all whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
+              >
+                {isPlaying ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
+                {isPlaying ? 'Pausar' : 'Reproduzir'}
+              </button>
+
+              <button
+                type="button"
+                disabled={isExporting}
+                onClick={handleRestart}
+                className="min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 p-2 inline-flex items-center justify-center text-[#52525B] hover:text-[#111113] hover:bg-[#F4F4F0] rounded-xl sm:rounded-lg transition-colors cursor-pointer disabled:opacity-50"
+                aria-label="Reiniciar vídeo"
+                title="Reiniciar do início"
+              >
+                <RotateCcw className="w-4 h-4" />
+              </button>
+
+              <button
+                type="button"
+                onClick={handleToggleSfx}
+                className={`inline-flex items-center justify-center gap-1 px-2.5 min-h-[44px] sm:min-h-0 py-1.5 text-xs font-medium rounded-xl sm:rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  sfxEnabled
+                    ? 'bg-[#F4F4F0] text-[#111113]'
+                    : 'bg-[#F4F4F0] text-[#A1A1AA]'
+                }`}
+                title="Cliques de mouse e digitação sincronizados"
+              >
+                {sfxEnabled ? <Volume2 className="w-3.5 h-3.5" /> : <VolumeX className="w-3.5 h-3.5" />}
+                Cliques
+              </button>
+            </div>
+
+            <button
+              type="button"
+              onClick={onToggleNarration}
+              className={`px-3 min-h-[44px] sm:min-h-0 py-1.5 text-xs font-medium rounded-xl sm:rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                narrationEnabled && narrationBase64
+                  ? 'bg-[#2563EB]/10 text-[#2563EB]'
+                  : 'bg-[#F4F4F0] text-[#52525B] hover:text-[#111113]'
+              }`}
+            >
+              {narrationBase64
+                ? narrationEnabled
+                  ? 'Voz IA ativa'
+                  : 'Voz IA pausada'
+                : 'Sem voz IA'}
+            </button>
+          </div>
+
+          {/* Primary Video Export Action */}
+          <div className="pt-1 flex flex-col gap-2">
+            {isExporting ? (
+              <button
+                type="button"
+                onClick={handleCancelExport}
+                className="w-full min-h-[48px] inline-flex items-center justify-center gap-2 px-4 py-3 text-sm font-semibold text-[#B91C1C] bg-[#FEF2F2] hover:bg-[#FEE2E2] rounded-xl transition-colors cursor-pointer"
+              >
+                <Square className="w-4 h-4" />
+                Cancelar gravação ({exportProgress}%)
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={handleExportVideo}
+                className="w-full min-h-[48px] inline-flex items-center justify-center gap-2 px-4 py-3 text-sm font-semibold text-white bg-[#2563EB] hover:bg-[#1D4ED8] active:scale-[0.99] rounded-xl transition-all cursor-pointer"
+              >
+                <Film className="w-4 h-4" />
+                Exportar Vídeo 1080×1920 (19s)
+              </button>
+            )}
+
+            {exportMessage && (
+              <p className="text-xs text-[#15803D] flex items-center gap-1.5">
+                <Download className="w-3.5 h-3.5 shrink-0" />
+                <span>{exportMessage}</span>
+              </p>
+            )}
+            {exportError && <p className="text-xs text-[#B91C1C]">{exportError}</p>}
+          </div>
+        </>
+      )}
     </div>
   );
 };
