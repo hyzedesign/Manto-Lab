@@ -992,6 +992,43 @@ function prunePublishStores(): void {
   }
 }
 
+function formatYouTubeApiError(status: number, rawText: string): string {
+  let message = '';
+  let reason = '';
+  try {
+    const parsed = JSON.parse(rawText) as {
+      error?: {
+        message?: string;
+        errors?: Array<{ reason?: string; message?: string }>;
+      };
+    };
+    message = parsed?.error?.message || parsed?.error?.errors?.[0]?.message || '';
+    reason = parsed?.error?.errors?.[0]?.reason || '';
+  } catch {
+    message = rawText.trim();
+  }
+
+  const combined = `${reason} ${message}`.toLowerCase();
+  if (
+    combined.includes('uploadlimitexceeded') ||
+    combined.includes('exceeded the number of videos')
+  ) {
+    return 'Limite diário de envios do canal no YouTube atingido. O YouTube bloqueia novos envios por até 24h (para aumentar o limite, ative "Recursos avançados" em YouTube Studio → Configurações → Canal → Qualificação para recursos). O vídeo já fica salvo no Histórico para você postar depois.';
+  }
+  if (combined.includes('quotaexceeded')) {
+    return 'Cota diária da YouTube Data API no Google Cloud esgotada hoje. Ela reinicia automaticamente às 04h–05h (horário de Brasília).';
+  }
+  if (combined.includes('youtubesignuprequired')) {
+    return 'Esta conta Google ainda não tem um canal do YouTube ativo. Crie o canal no YouTube e reconecte a conta.';
+  }
+  if (status === 401 || combined.includes('autherror') || combined.includes('invalidcredentials')) {
+    return 'Autorização do YouTube expirada. Clique em "Sair" no cartão do YouTube e conecte novamente.';
+  }
+
+  const cleanMsg = (message || rawText).replace(/\s+/g, ' ').trim().slice(0, 220);
+  return `YouTube recusou o envio (${status}): ${cleanMsg || 'erro desconhecido'}`;
+}
+
 async function publishToYouTube(
   session: SessionRecord,
   videoBuffer: Buffer,
@@ -1045,7 +1082,7 @@ async function publishToYouTube(
 
   if (!initRes.ok) {
     const errText = await initRes.text();
-    throw new Error(`YouTube recusou o início do envio (${initRes.status}): ${errText.slice(0, 200)}`);
+    throw new Error(formatYouTubeApiError(initRes.status, errText));
   }
 
   const uploadUrl = initRes.headers.get('location');
@@ -1068,18 +1105,25 @@ async function publishToYouTube(
     120_000
   );
 
-  const result = (await uploadRes.json().catch(() => ({}))) as {
-    id?: string;
-    error?: { message?: string };
-  };
+  const uploadRawText = await uploadRes.text();
+  let result: { id?: string; error?: { message?: string } } = {};
+  try {
+    result = uploadRawText ? (JSON.parse(uploadRawText) as typeof result) : {};
+  } catch {
+    result = {};
+  }
   if (!uploadRes.ok || !result.id) {
-    throw new Error(result.error?.message || `Falha no envio do vídeo ao YouTube (${uploadRes.status}).`);
+    throw new Error(formatYouTubeApiError(uploadRes.status, uploadRawText));
   }
 
-  // Step 3: Verify YouTube accepted & processed the video BEFORE setting custom thumbnail
-  // (Setting thumbnails.set before processing completes causes YouTube to overwrite it with an auto-picked frame!)
+  // Step 3: Wait STRICTLY until YouTube finishes processing (processingStatus === 'succeeded'
+  // and thumbnailsAvailability !== 'inProgress'). Calling thumbnails.set while Shorts are still
+  // transcoding returns 200 OK but YouTube silently overwrites the custom cover seconds later!
   onStage?.('YouTube processando vídeo...');
-  for (let attempt = 0; attempt < 12; attempt++) {
+  let processingSucceeded = false;
+  let processedWithoutDetailsCount = 0;
+
+  for (let attempt = 0; attempt < 25; attempt++) {
     await new Promise((r) => setTimeout(r, 3000));
     try {
       const checkRes = await fetchWithTimeout(
@@ -1099,12 +1143,15 @@ async function publishToYouTube(
           processingDetails?: {
             processingStatus?: string;
             processingFailureReason?: string;
+            thumbnailsAvailability?: string;
           };
         }>;
       };
       const item = checkData.items?.[0];
       const uploadStatus = item?.status?.uploadStatus;
       const procStatus = item?.processingDetails?.processingStatus;
+      const thumbAvail = item?.processingDetails?.thumbnailsAvailability;
+
       if (uploadStatus === 'failed' || uploadStatus === 'rejected' || procStatus === 'failed') {
         const reason =
           item?.status?.failureReason ||
@@ -1113,8 +1160,18 @@ async function publishToYouTube(
           'não é possível processar o arquivo';
         throw new Error(`YouTube recusou o arquivo após envio (${reason}).`);
       }
-      if (uploadStatus === 'processed' || procStatus === 'succeeded') {
+
+      if (procStatus === 'succeeded' && thumbAvail !== 'inProgress') {
+        processingSucceeded = true;
         break;
+      }
+
+      if (uploadStatus === 'processed' && !procStatus) {
+        processedWithoutDetailsCount += 1;
+        if (processedWithoutDetailsCount >= 3) {
+          processingSucceeded = true;
+          break;
+        }
       }
     } catch (checkErr) {
       if (checkErr instanceof Error && checkErr.message.startsWith('YouTube recusou')) {
@@ -1124,48 +1181,95 @@ async function publishToYouTube(
     }
   }
 
-  // Step 4: Apply official 1280x720 custom cover thumbnail via YouTube thumbnails.set API (with retry)
+  // Step 4: Stabilization pause + apply official 9:16 vertical Shorts cover via thumbnails.set API
   let coverApplied = false;
   let coverNote: string | undefined;
+
+  const uploadYouTubeThumbnail = async (
+    token: string,
+    videoId: string,
+    imgBuffer: Buffer,
+    imgMime: string
+  ): Promise<{ ok: boolean; status: number; error?: string }> => {
+    const thumbRes = await fetchWithTimeout(
+      `https://www.googleapis.com/upload/youtube/v3/thumbnails/set?videoId=${encodeURIComponent(videoId)}&uploadType=media`,
+      {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': imgMime || 'image/jpeg',
+          'Content-Length': String(imgBuffer.length),
+        },
+        body: new Uint8Array(imgBuffer),
+      },
+      30_000
+    );
+    if (thumbRes.ok) {
+      return { ok: true, status: thumbRes.status };
+    }
+    const thumbErr = (await thumbRes.json().catch(() => ({}))) as {
+      error?: { message?: string; code?: number };
+    };
+    return {
+      ok: false,
+      status: thumbRes.status,
+      error: thumbErr.error?.message || `HTTP ${thumbRes.status}`,
+    };
+  };
+
   if (coverBuffer && coverBuffer.length > 500) {
     onStage?.('Aplicando capa oficial no YouTube...');
+    // Short stabilization buffer after processing completes so YouTube doesn't overwrite our cover
+    await new Promise((r) => setTimeout(r, 5000));
+
     let lastThumbError = '';
-    for (let thumbAttempt = 0; thumbAttempt < 2; thumbAttempt++) {
+    let isForbidden = false;
+    for (let thumbAttempt = 0; thumbAttempt < 3; thumbAttempt++) {
       if (thumbAttempt > 0) {
-        await new Promise((r) => setTimeout(r, 2500));
+        await new Promise((r) => setTimeout(r, 4000));
       }
       try {
-        const thumbRes = await fetchWithTimeout(
-          `https://www.googleapis.com/upload/youtube/v3/thumbnails/set?videoId=${encodeURIComponent(result.id)}&uploadType=media`,
-          {
-            method: 'POST',
-            headers: {
-              Authorization: `Bearer ${accessToken}`,
-              'Content-Type': coverMimeType || 'image/jpeg',
-              'Content-Length': String(coverBuffer.length),
-            },
-            body: new Uint8Array(coverBuffer),
-          },
-          30_000
+        const resThumb = await uploadYouTubeThumbnail(
+          accessToken,
+          result.id,
+          coverBuffer,
+          coverMimeType || 'image/jpeg'
         );
-        if (thumbRes.ok) {
+        if (resThumb.ok) {
           coverApplied = true;
           coverNote = undefined;
           break;
         }
-        const thumbErr = (await thumbRes.json().catch(() => ({}))) as {
-          error?: { message?: string; code?: number };
-        };
-        lastThumbError = thumbErr.error?.message || `HTTP ${thumbRes.status}`;
-        if (thumbRes.status === 403) {
+        lastThumbError = resThumb.error || `HTTP ${resThumb.status}`;
+        if (resThumb.status === 403) {
+          isForbidden = true;
           coverNote =
-            'Capa embutida na abertura do vídeo (miniatura customizada via API exige verificação por telefone no YouTube Studio).';
+            'O YouTube bloqueou a capa via API porque o canal precisa de verificação por telefone em youtube.com/verify (capa mantida na abertura do vídeo).';
           break;
         }
       } catch (err) {
         lastThumbError = err instanceof Error ? err.message : 'erro de conexão';
       }
     }
+
+    // If YouTube was still finishing Shorts transcoding when we applied the thumbnail,
+    // schedule one quiet delayed re-apply 25s later so the custom cover definitely sticks!
+    if (!isForbidden && (!processingSucceeded || !coverApplied)) {
+      const videoIdForRetry = result.id;
+      const imgCopy = Buffer.from(coverBuffer);
+      const mimeCopy = coverMimeType || 'image/jpeg';
+      setTimeout(() => {
+        void (async () => {
+          try {
+            const freshToken = await getValidYouTubeAccessToken(session);
+            await uploadYouTubeThumbnail(freshToken, videoIdForRetry, imgCopy, mimeCopy);
+          } catch {
+            // Best-effort delayed thumbnail confirmation
+          }
+        })();
+      }, 25_000);
+    }
+
     if (!coverApplied && !coverNote) {
       coverNote = `Capa embutida na abertura do vídeo (YouTube retornou: ${lastThumbError.slice(0, 110)}).`;
     }
@@ -2363,6 +2467,7 @@ export function registerSocialRoutes(app: Express): void {
       client_id: appId,
       redirect_uri: redirectUri,
       response_type: 'code',
+      auth_type: 'rerequest',
       scope: [
         'pages_show_list',
         'pages_read_engagement',
@@ -3149,6 +3254,19 @@ export function registerSocialRoutes(app: Express): void {
         }
       }
 
+      const rawChannelViews =
+        ch?.statistics?.viewCount !== undefined ? Number(ch.statistics.viewCount) : null;
+      const sumVideoViews = videos.reduce(
+        (acc, v) => acc + (typeof v.views === 'number' ? v.views : 0),
+        0
+      );
+      const resolvedYouTubeViews =
+        rawChannelViews !== null
+          ? Math.max(rawChannelViews, sumVideoViews)
+          : sumVideoViews > 0
+            ? sumVideoViews
+            : null;
+
       return {
         platform: 'youtube',
         connected: true,
@@ -3165,13 +3283,14 @@ export function registerSocialRoutes(app: Express): void {
             ? `https://www.youtube.com/channel/${channelId}`
             : 'https://studio.youtube.com',
         videosCount:
-          ch?.statistics?.videoCount !== undefined ? Number(ch.statistics.videoCount) : videos.length,
+          ch?.statistics?.videoCount !== undefined
+            ? Math.max(Number(ch.statistics.videoCount), videos.length)
+            : videos.length,
         followersCount:
           ch?.statistics?.subscriberCount !== undefined
             ? Number(ch.statistics.subscriberCount)
             : null,
-        viewsCount:
-          ch?.statistics?.viewCount !== undefined ? Number(ch.statistics.viewCount) : null,
+        viewsCount: resolvedYouTubeViews,
         videos,
       };
     } catch (err) {
@@ -3268,9 +3387,34 @@ export function registerSocialRoutes(app: Express): void {
       );
       const chosen = (videoItems.length > 0 ? videoItems : allItems).slice(0, 9);
 
-      // Fetch per-media views via Instagram Insights with metric fallback chain
+      // Check whether the current Meta token actually has `instagram_manage_insights` granted
+      let tokenHasInsightsGrant: boolean | null = null;
+      const userAccessToken = session.meta?.userAccessToken || '';
+      if (userAccessToken) {
+        try {
+          const permRes = await fetch(
+            `https://graph.facebook.com/${META_GRAPH_VERSION}/me/permissions?` +
+              new URLSearchParams({ access_token: userAccessToken })
+          );
+          const permData = (await permRes.json().catch(() => ({}))) as {
+            data?: Array<{ permission?: string; status?: string }>;
+          };
+          if (permRes.ok && Array.isArray(permData.data)) {
+            const match = permData.data.find((p) => p.permission === 'instagram_manage_insights');
+            tokenHasInsightsGrant = match?.status === 'granted';
+          }
+        } catch {
+          // Ignore permission check failure
+        }
+      }
+
+      // Fetch per-media views via Instagram Insights with metric & token fallback chain
       // (Graph API v21/v22 supports `views`, older Reels may expose `plays`, `ig_reels_aggregated_all_plays_count`, or `reach`).
-      let insightsPermissionMissing = false;
+      let insightsPermissionMissing = tokenHasInsightsGrant === false;
+      let lastInsightsErrorMsg = '';
+      const candidateTokens = Array.from(
+        new Set([page.pageAccessToken, userAccessToken].filter(Boolean))
+      );
 
       const fetchMediaViews = async (mediaId: string): Promise<number | null> => {
         const metricCandidates = [
@@ -3279,48 +3423,58 @@ export function registerSocialRoutes(app: Express): void {
           'ig_reels_aggregated_all_plays_count',
           'reach',
         ];
-        for (const metricName of metricCandidates) {
-          try {
-            const insRes = await fetch(
-              `https://graph.facebook.com/${META_GRAPH_VERSION}/${mediaId}/insights?` +
-                new URLSearchParams({
-                  metric: metricName,
-                  access_token: page.pageAccessToken,
-                })
-            );
-            const insData = (await insRes.json().catch(() => ({}))) as {
-              data?: Array<{
-                values?: Array<{ value?: number }>;
-                total_value?: { value?: number };
-              }>;
-              error?: { code?: number; message?: string };
-            };
-            if (!insRes.ok && insData.error) {
-              const code = insData.error.code;
-              const msg = insData.error.message || '';
-              if (
-                code === 10 ||
-                code === 200 ||
-                /instagram_manage_insights|permission/i.test(msg)
-              ) {
-                insightsPermissionMissing = true;
-                return null;
+        for (const token of candidateTokens) {
+          let tokenRejectedPerm = false;
+          for (const metricName of metricCandidates) {
+            try {
+              const insRes = await fetch(
+                `https://graph.facebook.com/${META_GRAPH_VERSION}/${mediaId}/insights?` +
+                  new URLSearchParams({
+                    metric: metricName,
+                    access_token: token,
+                  })
+              );
+              const insData = (await insRes.json().catch(() => ({}))) as {
+                data?: Array<{
+                  values?: Array<{ value?: number }>;
+                  total_value?: { value?: number };
+                }>;
+                error?: { code?: number; message?: string };
+              };
+              if (!insRes.ok && insData.error) {
+                const code = insData.error.code;
+                const msg = insData.error.message || '';
+                if (
+                  code === 10 ||
+                  code === 200 ||
+                  /instagram_manage_insights|permission/i.test(msg)
+                ) {
+                  tokenRejectedPerm = true;
+                  lastInsightsErrorMsg = msg;
+                  break;
+                }
+                continue;
               }
-              continue;
+              const first = insData.data?.[0];
+              const val =
+                typeof first?.total_value?.value === 'number'
+                  ? first.total_value.value
+                  : typeof first?.values?.[0]?.value === 'number'
+                    ? first.values[0].value
+                    : null;
+              if (typeof val === 'number') {
+                return val;
+              }
+            } catch {
+              // Try next metric fallback
             }
-            const first = insData.data?.[0];
-            const val =
-              typeof first?.total_value?.value === 'number'
-                ? first.total_value.value
-                : typeof first?.values?.[0]?.value === 'number'
-                  ? first.values[0].value
-                  : null;
-            if (typeof val === 'number') {
-              return val;
-            }
-          } catch {
-            // Try next metric fallback
           }
+          if (!tokenRejectedPerm) {
+            break;
+          }
+        }
+        if (lastInsightsErrorMsg) {
+          insightsPermissionMissing = true;
         }
         return null;
       };
@@ -3350,54 +3504,67 @@ export function registerSocialRoutes(app: Express): void {
 
       // Account-level 30-day Views fallback if per-media views returned empty and permissions allow
       if (totalViews === null && !insightsPermissionMissing) {
-        try {
-          const untilSec = Math.floor(Date.now() / 1000);
-          const sinceSec = untilSec - 28 * 24 * 3600;
-          const acctInsRes = await fetch(
-            `https://graph.facebook.com/${META_GRAPH_VERSION}/${page.instagramId}/insights?` +
-              new URLSearchParams({
-                metric: 'views',
-                metric_type: 'total_value',
-                period: 'day',
-                since: String(sinceSec),
-                until: String(untilSec),
-                access_token: page.pageAccessToken,
-              })
-          );
-          const acctInsData = (await acctInsRes.json().catch(() => ({}))) as {
-            data?: Array<{
-              total_value?: { value?: number };
-              values?: Array<{ value?: number }>;
-            }>;
-            error?: { code?: number; message?: string };
-          };
-          if (!acctInsRes.ok && acctInsData.error) {
-            const code = acctInsData.error.code;
-            const msg = acctInsData.error.message || '';
-            if (code === 10 || code === 200 || /instagram_manage_insights|permission/i.test(msg)) {
-              insightsPermissionMissing = true;
+        for (const token of candidateTokens) {
+          try {
+            const untilSec = Math.floor(Date.now() / 1000);
+            const sinceSec = untilSec - 28 * 24 * 3600;
+            const acctInsRes = await fetch(
+              `https://graph.facebook.com/${META_GRAPH_VERSION}/${page.instagramId}/insights?` +
+                new URLSearchParams({
+                  metric: 'views',
+                  metric_type: 'total_value',
+                  period: 'day',
+                  since: String(sinceSec),
+                  until: String(untilSec),
+                  access_token: token,
+                })
+            );
+            const acctInsData = (await acctInsRes.json().catch(() => ({}))) as {
+              data?: Array<{
+                total_value?: { value?: number };
+                values?: Array<{ value?: number }>;
+              }>;
+              error?: { code?: number; message?: string };
+            };
+            if (!acctInsRes.ok && acctInsData.error) {
+              const code = acctInsData.error.code;
+              const msg = acctInsData.error.message || '';
+              if (code === 10 || code === 200 || /instagram_manage_insights|permission/i.test(msg)) {
+                insightsPermissionMissing = true;
+                lastInsightsErrorMsg = msg;
+              }
+            } else {
+              const first = acctInsData.data?.[0];
+              if (typeof first?.total_value?.value === 'number') {
+                totalViews = first.total_value.value;
+                break;
+              } else if (Array.isArray(first?.values) && first.values.length > 0) {
+                totalViews = first.values.reduce(
+                  (acc, entry) => acc + (typeof entry.value === 'number' ? entry.value : 0),
+                  0
+                );
+                break;
+              }
             }
-          } else {
-            const first = acctInsData.data?.[0];
-            if (typeof first?.total_value?.value === 'number') {
-              totalViews = first.total_value.value;
-            } else if (Array.isArray(first?.values) && first.values.length > 0) {
-              totalViews = first.values.reduce(
-                (acc, entry) => acc + (typeof entry.value === 'number' ? entry.value : 0),
-                0
-              );
-            }
+          } catch {
+            // Non-fatal account insights fallback
           }
-        } catch {
-          // Non-fatal account insights fallback
         }
       }
 
       const username = profileData.username || page.instagramUsername;
-      const insightsNotice =
-        totalViews === null && insightsPermissionMissing
-          ? 'Reconecte o Facebook/Instagram na página Publicar para autorizar a permissão de visualizações (Instagram Insights).'
-          : undefined;
+      let insightsNotice: string | undefined;
+      if (totalViews === null && insightsPermissionMissing) {
+        if (tokenHasInsightsGrant === false) {
+          insightsNotice =
+            'Seu login atual da Meta foi salvo antes de incluirmos a permissão de visualizações (instagram_manage_insights). Clique abaixo para atualizar a permissão em 1 clique.';
+        } else if (tokenHasInsightsGrant === true) {
+          insightsNotice = `A Meta recusou a leitura de visualizações mesmo com o token conectado (${lastInsightsErrorMsg ? lastInsightsErrorMsg.slice(0, 120) : 'verifique se instagram_manage_insights está ativo no painel Meta for Developers'}).`;
+        } else {
+          insightsNotice =
+            'Atualize a permissão do Facebook/Instagram (instagram_manage_insights) para liberar as visualizações dos Reels.';
+        }
+      }
 
       return {
         platform: 'instagram',

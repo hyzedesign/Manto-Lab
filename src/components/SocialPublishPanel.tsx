@@ -26,7 +26,6 @@ import {
   downloadVideoCoverPng,
   renderCoverPreviewDataUrl,
   renderCoverToBlob,
-  renderYouTubeThumbnailToBlob,
 } from '../engine/coverRenderer';
 import {
   PublishedPlatformKey,
@@ -499,18 +498,23 @@ export const SocialPublishPanel: React.FC<SocialPublishPanelProps> = ({
             0.92
           );
 
-      // Official 1280x720 (16:9 HD) YouTube thumbnail built from the exact spoiler-free cover safe core
-      const ytCoverBlob = platformsToSend.includes('youtube')
-        ? await renderYouTubeThumbnailToBlob(
-            concept,
-            {
-              theme: coverTheme,
-              revealClub: coverRevealClub,
-              customHeadline: coverHeadline,
-            },
-            0.9
-          )
-        : null;
+      // Native 9:16 (1080x1920) vertical JPEG cover for YouTube Shorts (guaranteed < 1.8 MB)
+      let ytCoverBlob: Blob | null = null;
+      if (platformsToSend.includes('youtube')) {
+        ytCoverBlob =
+          videoCoverBlob.size <= 1_800_000
+            ? videoCoverBlob
+            : await renderCoverToBlob(
+                concept,
+                {
+                  theme: coverTheme,
+                  revealClub: coverRevealClub,
+                  customHeadline: coverHeadline,
+                },
+                'image/jpeg',
+                0.78
+              );
+      }
 
       setPublishStage('Enviando arquivo MP4 ao servidor...');
       const form = new FormData();
@@ -522,7 +526,7 @@ export const SocialPublishPanel: React.FC<SocialPublishPanelProps> = ({
       form.append('cover', videoCoverBlob, `capa-${concept.clubId}.jpg`);
       form.append('storyCover', storyCoverBlob, `story-misterio-total-${concept.clubId}.jpg`);
       if (ytCoverBlob) {
-        form.append('ytCover', ytCoverBlob, `capa-youtube-16x9-${concept.clubId}.jpg`);
+        form.append('ytCover', ytCoverBlob, `capa-youtube-shorts-${concept.clubId}.jpg`);
       }
       form.append('platforms', JSON.stringify(platformsToSend));
       form.append('publishStory', publishStory ? 'true' : 'false');

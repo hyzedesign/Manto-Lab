@@ -152,9 +152,18 @@ const VideoThumbnailTile: React.FC<{ video: SocialVideoItem }> = ({ video }) => 
 const InstagramStyleProfileCard: React.FC<{
   profile: SocialProfileMetrics;
   isLoading: boolean;
+  isReauthorizingMeta?: boolean;
   onRefresh: () => void;
   onGoToPublish: () => void;
-}> = ({ profile, isLoading, onRefresh, onGoToPublish }) => {
+  onReauthorizeMeta?: () => void;
+}> = ({
+  profile,
+  isLoading,
+  isReauthorizingMeta = false,
+  onRefresh,
+  onGoToPublish,
+  onReauthorizeMeta,
+}) => {
   const meta = PLATFORM_META[profile.platform];
   const [avatarFailed, setAvatarFailed] = useState(false);
 
@@ -294,15 +303,27 @@ const InstagramStyleProfileCard: React.FC<{
         )}
 
         {profile.insightsNotice && !profile.error && (
-          <div className="text-[11px] text-[#92400E] bg-[#FFFBEB] border border-[#FDE68A] rounded-lg px-2.5 py-2 flex flex-col gap-1.5">
+          <div className="text-[11px] text-[#92400E] bg-[#FFFBEB] border border-[#FDE68A] rounded-lg px-2.5 py-2 flex flex-col gap-2">
             <p className="leading-relaxed">{profile.insightsNotice}</p>
-            <button
-              type="button"
-              onClick={onGoToPublish}
-              className="self-start font-semibold text-[#111113] underline underline-offset-2 hover:text-[#2563EB] cursor-pointer"
-            >
-              Reconectar em Publicar
-            </button>
+            {profile.platform === 'instagram' && onReauthorizeMeta ? (
+              <button
+                type="button"
+                disabled={isReauthorizingMeta}
+                onClick={onReauthorizeMeta}
+                className="self-start inline-flex items-center gap-1.5 px-2.5 py-1.5 text-[11px] font-semibold text-white bg-[#1877F2] hover:bg-[#1664CC] rounded-lg transition-colors cursor-pointer disabled:opacity-50"
+              >
+                {isReauthorizingMeta && <Loader2 className="w-3 h-3 animate-spin" />}
+                Autorizar Visualizações Agora
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={onGoToPublish}
+                className="self-start font-semibold text-[#111113] underline underline-offset-2 hover:text-[#2563EB] cursor-pointer"
+              >
+                Gerenciar em Publicar
+              </button>
+            )}
           </div>
         )}
       </div>
@@ -356,6 +377,7 @@ export const MetricsDashboard: React.FC<MetricsDashboardProps> = ({ onGoToPublis
   const [metrics, setMetrics] = useState<SocialMetricsResponse | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [isReauthorizingMeta, setIsReauthorizingMeta] = useState(false);
 
   const fetchMetrics = useCallback(async () => {
     setIsLoading(true);
@@ -377,6 +399,49 @@ export const MetricsDashboard: React.FC<MetricsDashboardProps> = ({ onGoToPublis
   useEffect(() => {
     void fetchMetrics();
   }, [fetchMetrics]);
+
+  useEffect(() => {
+    const handleMessage = (event: MessageEvent) => {
+      const origin = event.origin || '';
+      const allowedHost =
+        origin === window.location.origin ||
+        origin.endsWith('.run.app') ||
+        origin.includes('localhost') ||
+        origin.includes('127.0.0.1');
+      if (!allowedHost) return;
+      const data = event.data as
+        | { type?: string; provider?: 'youtube' | 'meta'; message?: string }
+        | undefined;
+      if (data?.type === 'OAUTH_AUTH_SUCCESS') {
+        setIsReauthorizingMeta(false);
+        void fetchMetrics();
+      } else if (data?.type === 'OAUTH_AUTH_ERROR') {
+        setIsReauthorizingMeta(false);
+        if (data.message) setLoadError(data.message);
+      }
+    };
+    window.addEventListener('message', handleMessage);
+    return () => window.removeEventListener('message', handleMessage);
+  }, [fetchMetrics]);
+
+  const handleReauthorizeMeta = useCallback(async () => {
+    setIsReauthorizingMeta(true);
+    setLoadError(null);
+    try {
+      const res = await fetch('/api/auth/meta/url', { credentials: 'include' });
+      const data = (await res.json().catch(() => ({}))) as { url?: string; error?: string };
+      if (!res.ok || !data.url) {
+        throw new Error(data.error || 'Não foi possível abrir a autorização da Meta.');
+      }
+      const popup = window.open(data.url, 'manto_oauth_meta_insights', 'width=620,height=740,noopener=no');
+      if (!popup) {
+        throw new Error('O navegador bloqueou o pop-up de autorização da Meta. Libere pop-ups e tente novamente.');
+      }
+    } catch (err) {
+      setIsReauthorizingMeta(false);
+      setLoadError(err instanceof Error ? err.message : 'Falha ao atualizar permissões da Meta.');
+    }
+  }, []);
 
   const fallbackProfile = (
     platform: 'youtube' | 'instagram' | 'facebook',
@@ -440,8 +505,10 @@ export const MetricsDashboard: React.FC<MetricsDashboardProps> = ({ onGoToPublis
         <InstagramStyleProfileCard
           profile={profiles.instagram}
           isLoading={isLoading}
+          isReauthorizingMeta={isReauthorizingMeta}
           onRefresh={() => void fetchMetrics()}
           onGoToPublish={onGoToPublish}
+          onReauthorizeMeta={() => void handleReauthorizeMeta()}
         />
         <InstagramStyleProfileCard
           profile={profiles.facebook}
