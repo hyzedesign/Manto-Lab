@@ -33,6 +33,7 @@ export interface SocialProfileMetrics {
   viewsCount: number | null;
   videos: SocialVideoItem[];
   error?: string;
+  insightsNotice?: string;
 }
 
 interface SocialMetricsResponse {
@@ -291,6 +292,19 @@ const InstagramStyleProfileCard: React.FC<{
             {profile.error}
           </p>
         )}
+
+        {profile.insightsNotice && !profile.error && (
+          <div className="text-[11px] text-[#92400E] bg-[#FFFBEB] border border-[#FDE68A] rounded-lg px-2.5 py-2 flex flex-col gap-1.5">
+            <p className="leading-relaxed">{profile.insightsNotice}</p>
+            <button
+              type="button"
+              onClick={onGoToPublish}
+              className="self-start font-semibold text-[#111113] underline underline-offset-2 hover:text-[#2563EB] cursor-pointer"
+            >
+              Reconectar em Publicar
+            </button>
+          </div>
+        )}
       </div>
 
       {/* Instagram Grid Tab Divider */}
@@ -384,12 +398,12 @@ export const MetricsDashboard: React.FC<MetricsDashboardProps> = ({ onGoToPublis
   };
 
   return (
-    <section id="metricas" className="mt-6 lg:mt-14 pt-2 lg:pt-8 lg:border-t lg:border-[#E4E4E0]">
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 mb-5">
+    <section id="metricas" className="flex flex-col">
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 mb-6 pb-4 border-b border-[#E4E4E0]">
         <div>
-          <h2 className="font-display text-xl font-semibold tracking-tight text-[#111113]">
+          <h1 className="font-display text-xl sm:text-2xl font-bold tracking-tight text-[#111113]">
             Métricas dos Perfis
-          </h2>
+          </h1>
           <p className="text-xs text-[#6B6B72] mt-1">
             YouTube, Instagram e Facebook em formato de perfil com grade 3×3 dos últimos vídeos publicados
           </p>

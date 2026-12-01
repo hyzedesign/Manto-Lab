@@ -225,7 +225,10 @@ async function exportWithWebCodecsMp4(
     signal,
   } = options;
 
-  const coverFrames = embedCoverFirstFrame ? 1 : 0;
+  // 12 crisp frames (0.40s) of the spoiler-free cover guarantee that YouTube Shorts,
+  // Instagram Reels, and Facebook frame pickers always capture the cover as thumbnail
+  // while keeping audio/narration synced cleanly via coverLeadSec!
+  const coverFrames = embedCoverFirstFrame ? 12 : 0;
   const coverLeadSec = coverFrames / EXPORT_FPS;
   const totalDurationSec = videoDurationSec + coverLeadSec;
   const totalFrames = Math.ceil(totalDurationSec * EXPORT_FPS);
@@ -550,10 +553,11 @@ async function exportWithMediaRecorderFallback(
         return;
       }
 
-      if (embedCoverFirstFrame && frameIndex === 0) {
+      if (embedCoverFirstFrame && frameIndex < 12) {
         renderVideoCover(ctx, concept, { ...coverOptions, showSafeGrid: false });
       } else {
-        renderVideoFrame(ctx, concept, elapsed);
+        const animElapsed = embedCoverFirstFrame ? Math.max(0, elapsed - 12 / EXPORT_FPS) : elapsed;
+        renderVideoFrame(ctx, concept, animElapsed);
       }
       frameIndex += 1;
       videoTrack?.requestFrame?.();

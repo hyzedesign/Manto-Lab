@@ -1076,43 +1076,10 @@ async function publishToYouTube(
     throw new Error(result.error?.message || `Falha no envio do vídeo ao YouTube (${uploadRes.status}).`);
   }
 
-  // Step 3: Apply custom cover thumbnail via YouTube thumbnails.set API
-  let coverApplied = false;
-  let coverNote: string | undefined;
-  if (coverBuffer && coverBuffer.length > 500) {
-    onStage?.('Aplicando capa no YouTube...');
-    try {
-      const thumbRes = await fetchWithTimeout(
-        `https://www.googleapis.com/upload/youtube/v3/thumbnails/set?videoId=${encodeURIComponent(result.id)}&uploadType=media`,
-        {
-          method: 'POST',
-          headers: {
-            Authorization: `Bearer ${accessToken}`,
-            'Content-Type': coverMimeType || 'image/jpeg',
-            'Content-Length': String(coverBuffer.length),
-          },
-          body: new Uint8Array(coverBuffer),
-        },
-        30_000
-      );
-      if (thumbRes.ok) {
-        coverApplied = true;
-      } else {
-        const thumbErr = (await thumbRes.json().catch(() => ({}))) as {
-          error?: { message?: string };
-        };
-        coverNote =
-          thumbErr.error?.message ||
-          'Capa aplicada no 1º quadro do vídeo (miniatura customizada exige canal verificado no YouTube).';
-      }
-    } catch {
-      coverNote = 'Capa aplicada no 1º quadro do vídeo.';
-    }
-  }
-
-  // Step 4: Verify YouTube actually accepted and processed the file (prevents false success on corrupt files)
-  onStage?.('YouTube validando arquivo...');
-  for (let attempt = 0; attempt < 10; attempt++) {
+  // Step 3: Verify YouTube accepted & processed the video BEFORE setting custom thumbnail
+  // (Setting thumbnails.set before processing completes causes YouTube to overwrite it with an auto-picked frame!)
+  onStage?.('YouTube processando vídeo...');
+  for (let attempt = 0; attempt < 12; attempt++) {
     await new Promise((r) => setTimeout(r, 3000));
     try {
       const checkRes = await fetchWithTimeout(
@@ -1154,6 +1121,53 @@ async function publishToYouTube(
         throw checkErr;
       }
       // Transient check network error; video is already uploaded
+    }
+  }
+
+  // Step 4: Apply official 1280x720 custom cover thumbnail via YouTube thumbnails.set API (with retry)
+  let coverApplied = false;
+  let coverNote: string | undefined;
+  if (coverBuffer && coverBuffer.length > 500) {
+    onStage?.('Aplicando capa oficial no YouTube...');
+    let lastThumbError = '';
+    for (let thumbAttempt = 0; thumbAttempt < 2; thumbAttempt++) {
+      if (thumbAttempt > 0) {
+        await new Promise((r) => setTimeout(r, 2500));
+      }
+      try {
+        const thumbRes = await fetchWithTimeout(
+          `https://www.googleapis.com/upload/youtube/v3/thumbnails/set?videoId=${encodeURIComponent(result.id)}&uploadType=media`,
+          {
+            method: 'POST',
+            headers: {
+              Authorization: `Bearer ${accessToken}`,
+              'Content-Type': coverMimeType || 'image/jpeg',
+              'Content-Length': String(coverBuffer.length),
+            },
+            body: new Uint8Array(coverBuffer),
+          },
+          30_000
+        );
+        if (thumbRes.ok) {
+          coverApplied = true;
+          coverNote = undefined;
+          break;
+        }
+        const thumbErr = (await thumbRes.json().catch(() => ({}))) as {
+          error?: { message?: string; code?: number };
+        };
+        lastThumbError = thumbErr.error?.message || `HTTP ${thumbRes.status}`;
+        if (thumbRes.status === 403) {
+          coverNote =
+            'Capa embutida na abertura do vídeo (miniatura customizada via API exige verificação por telefone no YouTube Studio).';
+          break;
+        }
+      } catch (err) {
+        lastThumbError = err instanceof Error ? err.message : 'erro de conexão';
+      }
+    }
+    if (!coverApplied && !coverNote) {
+      coverNote = `Capa embutida na abertura do vídeo (YouTube retornou: ${lastThumbError.slice(0, 110)}).`;
     }
   }
 
@@ -2025,7 +2039,7 @@ export function registerSocialRoutes(app: Express): void {
     storage: multer.memoryStorage(),
     limits: {
       fileSize: 85 * 1024 * 1024, // 85 MB max for video + cover images
-      files: 3,
+      files: 4,
     },
     fileFilter: (_req, file, cb) => {
       if (file.fieldname === 'video') {
@@ -2034,7 +2048,11 @@ export function registerSocialRoutes(app: Express): void {
         } else {
           cb(new Error('Envie um arquivo de vídeo válido (MP4 ou WebM).'));
         }
-      } else if (file.fieldname === 'cover' || file.fieldname === 'storyCover') {
+      } else if (
+        file.fieldname === 'cover' ||
+        file.fieldname === 'storyCover' ||
+        file.fieldname === 'ytCover'
+      ) {
         if (
           file.mimetype === 'image/jpeg' ||
           file.mimetype === 'image/png' ||
@@ -2351,6 +2369,7 @@ export function registerSocialRoutes(app: Express): void {
         'pages_manage_posts',
         'instagram_basic',
         'instagram_content_publish',
+        'instagram_manage_insights',
       ].join(','),
       state,
     });
@@ -2598,6 +2617,7 @@ export function registerSocialRoutes(app: Express): void {
       { name: 'video', maxCount: 1 },
       { name: 'cover', maxCount: 1 },
       { name: 'storyCover', maxCount: 1 },
+      { name: 'ytCover', maxCount: 1 },
     ]);
 
     multiUpload(req, res, (uploadErr: unknown) => {
@@ -2614,6 +2634,7 @@ export function registerSocialRoutes(app: Express): void {
       const file = filesMap.video?.[0];
       const coverFile = filesMap.cover?.[0];
       const storyCoverFile = filesMap.storyCover?.[0] || coverFile;
+      const ytCoverFile = filesMap.ytCover?.[0] || coverFile;
 
       if (!file || !file.buffer || file.buffer.length < 1000) {
         res.status(400).json({ error: 'Nenhum vídeo válido foi enviado para publicação.' });
@@ -2862,8 +2883,8 @@ export function registerSocialRoutes(app: Express): void {
                 title,
                 caption,
                 privacy,
-                coverFile?.buffer,
-                coverFile?.mimetype,
+                ytCoverFile?.buffer,
+                ytCoverFile?.mimetype,
                 (stage) => updateTask('youtube', { stage })
               );
               recordSuccess('youtube', {
@@ -2993,6 +3014,7 @@ export function registerSocialRoutes(app: Express): void {
     viewsCount: number | null;
     videos: SocialVideoItem[];
     error?: string;
+    insightsNotice?: string;
   }
 
   async function fetchYouTubeMetrics(session: SessionRecord): Promise<SocialProfileMetrics> {
@@ -3246,37 +3268,75 @@ export function registerSocialRoutes(app: Express): void {
       );
       const chosen = (videoItems.length > 0 ? videoItems : allItems).slice(0, 9);
 
-      // Attempt to read per-reel views via insights (gracefully degrades if insights scope not granted)
+      // Fetch per-media views via Instagram Insights with metric fallback chain
+      // (Graph API v21/v22 supports `views`, older Reels may expose `plays`, `ig_reels_aggregated_all_plays_count`, or `reach`).
+      let insightsPermissionMissing = false;
+
+      const fetchMediaViews = async (mediaId: string): Promise<number | null> => {
+        const metricCandidates = [
+          'views',
+          'plays',
+          'ig_reels_aggregated_all_plays_count',
+          'reach',
+        ];
+        for (const metricName of metricCandidates) {
+          try {
+            const insRes = await fetch(
+              `https://graph.facebook.com/${META_GRAPH_VERSION}/${mediaId}/insights?` +
+                new URLSearchParams({
+                  metric: metricName,
+                  access_token: page.pageAccessToken,
+                })
+            );
+            const insData = (await insRes.json().catch(() => ({}))) as {
+              data?: Array<{
+                values?: Array<{ value?: number }>;
+                total_value?: { value?: number };
+              }>;
+              error?: { code?: number; message?: string };
+            };
+            if (!insRes.ok && insData.error) {
+              const code = insData.error.code;
+              const msg = insData.error.message || '';
+              if (
+                code === 10 ||
+                code === 200 ||
+                /instagram_manage_insights|permission/i.test(msg)
+              ) {
+                insightsPermissionMissing = true;
+                return null;
+              }
+              continue;
+            }
+            const first = insData.data?.[0];
+            const val =
+              typeof first?.total_value?.value === 'number'
+                ? first.total_value.value
+                : typeof first?.values?.[0]?.value === 'number'
+                  ? first.values[0].value
+                  : null;
+            if (typeof val === 'number') {
+              return val;
+            }
+          } catch {
+            // Try next metric fallback
+          }
+        }
+        return null;
+      };
+
       const enrichedVideos: SocialVideoItem[] = await Promise.all(
         chosen.map(async (item) => {
-          let views: number | null = null;
-          if (item.media_type === 'VIDEO' || item.media_product_type === 'REELS') {
-            try {
-              const insRes = await fetch(
-                `https://graph.facebook.com/${META_GRAPH_VERSION}/${item.id}/insights?` +
-                  new URLSearchParams({
-                    metric: 'views',
-                    access_token: page.pageAccessToken,
-                  })
-              );
-              const insData = (await insRes.json()) as {
-                data?: Array<{ values?: Array<{ value?: number }> }>;
-              };
-              const val = insData.data?.[0]?.values?.[0]?.value;
-              if (typeof val === 'number') {
-                views = val;
-              }
-            } catch {
-              // Ignore insights permission fallback
-            }
-          }
+          const views = await fetchMediaViews(item.id);
           return {
             id: item.id,
             title: item.caption?.trim().slice(0, 80) || 'Reel Instagram',
             thumbnail: item.thumbnail_url || item.media_url || null,
             views,
             likes: typeof item.like_count === 'number' ? item.like_count : null,
-            url: item.permalink || `https://www.instagram.com/${profileData.username || page.instagramUsername || ''}/`,
+            url:
+              item.permalink ||
+              `https://www.instagram.com/${profileData.username || page.instagramUsername || ''}/`,
             publishedAt: item.timestamp,
           };
         })
@@ -3285,10 +3345,59 @@ export function registerSocialRoutes(app: Express): void {
       const knownViews = enrichedVideos
         .map((v) => v.views)
         .filter((n): n is number => typeof n === 'number');
-      const totalViews =
+      let totalViews: number | null =
         knownViews.length > 0 ? knownViews.reduce((acc, n) => acc + n, 0) : null;
 
+      // Account-level 30-day Views fallback if per-media views returned empty and permissions allow
+      if (totalViews === null && !insightsPermissionMissing) {
+        try {
+          const untilSec = Math.floor(Date.now() / 1000);
+          const sinceSec = untilSec - 28 * 24 * 3600;
+          const acctInsRes = await fetch(
+            `https://graph.facebook.com/${META_GRAPH_VERSION}/${page.instagramId}/insights?` +
+              new URLSearchParams({
+                metric: 'views',
+                metric_type: 'total_value',
+                period: 'day',
+                since: String(sinceSec),
+                until: String(untilSec),
+                access_token: page.pageAccessToken,
+              })
+          );
+          const acctInsData = (await acctInsRes.json().catch(() => ({}))) as {
+            data?: Array<{
+              total_value?: { value?: number };
+              values?: Array<{ value?: number }>;
+            }>;
+            error?: { code?: number; message?: string };
+          };
+          if (!acctInsRes.ok && acctInsData.error) {
+            const code = acctInsData.error.code;
+            const msg = acctInsData.error.message || '';
+            if (code === 10 || code === 200 || /instagram_manage_insights|permission/i.test(msg)) {
+              insightsPermissionMissing = true;
+            }
+          } else {
+            const first = acctInsData.data?.[0];
+            if (typeof first?.total_value?.value === 'number') {
+              totalViews = first.total_value.value;
+            } else if (Array.isArray(first?.values) && first.values.length > 0) {
+              totalViews = first.values.reduce(
+                (acc, entry) => acc + (typeof entry.value === 'number' ? entry.value : 0),
+                0
+              );
+            }
+          }
+        } catch {
+          // Non-fatal account insights fallback
+        }
+      }
+
       const username = profileData.username || page.instagramUsername;
+      const insightsNotice =
+        totalViews === null && insightsPermissionMissing
+          ? 'Reconecte o Facebook/Instagram na página Publicar para autorizar a permissão de visualizações (Instagram Insights).'
+          : undefined;
 
       return {
         platform: 'instagram',
@@ -3306,6 +3415,7 @@ export function registerSocialRoutes(app: Express): void {
           typeof profileData.followers_count === 'number' ? profileData.followers_count : null,
         viewsCount: totalViews,
         videos: enrichedVideos,
+        insightsNotice,
       };
     } catch (err) {
       return {

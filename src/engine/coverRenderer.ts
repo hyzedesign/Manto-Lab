@@ -703,6 +703,163 @@ export function renderCoverToBlob(
 }
 
 /**
+ * Renders an official YouTube 1280x720 (16:9 HD, < 400 KB JPEG) thumbnail
+ * centered around the 4:5 spoiler-free cover safe core, framed with matching
+ * studio drafting aesthetics so YouTube thumbnails.set accepts it reliably
+ * and both desktop 16:9 feeds and 9:16 Shorts center-crops look razor-sharp.
+ */
+export function renderYouTubeThumbnailToBlob(
+  concept: JerseyConcept,
+  options: Omit<CoverOptions, 'showSafeGrid'>,
+  quality = 0.9
+): Promise<Blob> {
+  return new Promise((resolve, reject) => {
+    const verticalCanvas = document.createElement('canvas');
+    verticalCanvas.width = CANVAS_WIDTH;
+    verticalCanvas.height = CANVAS_HEIGHT;
+    const vctx = verticalCanvas.getContext('2d');
+    if (!vctx) {
+      reject(new Error('Não foi possível criar o canvas vertical da capa.'));
+      return;
+    }
+
+    renderVideoCover(vctx, concept, {
+      ...options,
+      showSafeGrid: false,
+    });
+
+    const ytWidth = 1280;
+    const ytHeight = 720;
+    const ytCanvas = document.createElement('canvas');
+    ytCanvas.width = ytWidth;
+    ytCanvas.height = ytHeight;
+    const ctx = ytCanvas.getContext('2d');
+    if (!ctx) {
+      reject(new Error('Não foi possível criar o canvas 16:9 do YouTube.'));
+      return;
+    }
+
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+
+    const isDark = options.theme === 'dark-hype';
+    const isBlueprint = options.theme === 'blueprint-pro';
+    const bgColor = isDark ? '#0E1015' : '#ECEBE6';
+    const inkPrimary = isDark ? '#FFFFFF' : '#111113';
+    const inkMuted = isDark ? '#A1A1AA' : '#52525B';
+    const accentColor = isDark ? '#FBBF24' : '#2563EB';
+
+    // Matching studio backdrop
+    ctx.fillStyle = bgColor;
+    ctx.fillRect(0, 0, ytWidth, ytHeight);
+
+    // Subtle studio architectural grid
+    ctx.save();
+    ctx.strokeStyle = isDark
+      ? 'rgba(255,255,255,0.055)'
+      : isBlueprint
+        ? 'rgba(37,99,235,0.095)'
+        : 'rgba(20,20,24,0.065)';
+    ctx.lineWidth = 1;
+    for (let x = 40; x < ytWidth; x += 40) {
+      ctx.beginPath();
+      ctx.moveTo(x, 0);
+      ctx.lineTo(x, ytHeight);
+      ctx.stroke();
+    }
+    for (let y = 40; y < ytHeight; y += 40) {
+      ctx.beginPath();
+      ctx.moveTo(0, y);
+      ctx.lineTo(ytWidth, y);
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    // Crop the 4:5 spoiler-free safe core (y: 285..1635 -> 1080x1350) and center it at full 720px height (576x720)
+    const srcY = 285;
+    const srcH = 1350;
+    const dstH = ytHeight;
+    const dstW = Math.round((CANVAS_WIDTH / srcH) * dstH); // 576px
+    const dstX = Math.round((ytWidth - dstW) / 2); // 352px
+
+    // Subtle elevation shadow behind the central 4:5 editorial cover plate
+    ctx.save();
+    ctx.shadowColor = isDark ? 'rgba(0,0,0,0.65)' : 'rgba(17,17,19,0.16)';
+    ctx.shadowBlur = 30;
+    ctx.fillStyle = bgColor;
+    ctx.fillRect(dstX, 0, dstW, dstH);
+    ctx.restore();
+
+    ctx.drawImage(verticalCanvas, 0, srcY, CANVAS_WIDTH, srcH, dstX, 0, dstW, dstH);
+
+    // Thin vertical framing dividers flanking the central cover
+    ctx.save();
+    ctx.strokeStyle = isDark ? 'rgba(255,255,255,0.14)' : 'rgba(17,17,19,0.14)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(dstX, 0);
+    ctx.lineTo(dstX, ytHeight);
+    ctx.moveTo(dstX + dstW, 0);
+    ctx.lineTo(dstX + dstW, ytHeight);
+    ctx.stroke();
+    ctx.restore();
+
+    // Left editorial wing (clean studio typography, zero spoilers)
+    const leftCenterX = dstX / 2;
+    ctx.save();
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = accentColor;
+    ctx.font = '700 18px "JetBrains Mono", monospace';
+    ctx.fillText('MANTO LAB', leftCenterX, 270);
+    ctx.fillStyle = inkPrimary;
+    ctx.font = '800 32px "Bricolage Grotesque", system-ui, sans-serif';
+    ctx.fillText('MOLDE 2D', leftCenterX, 322);
+    ctx.fillText('DO ZERO', leftCenterX, 362);
+    ctx.fillStyle = inkMuted;
+    ctx.font = '600 16px "JetBrains Mono", monospace';
+    ctx.fillText('SEM SPOILER', leftCenterX, 420);
+    ctx.restore();
+
+    // Right editorial wing
+    const rightCenterX = dstX + dstW + (ytWidth - (dstX + dstW)) / 2;
+    ctx.save();
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = accentColor;
+    ctx.font = '700 18px "JetBrains Mono", monospace';
+    ctx.fillText('BRASILEIRÃO', rightCenterX, 270);
+    ctx.fillStyle = inkPrimary;
+    ctx.font = '800 32px "Bricolage Grotesque", system-ui, sans-serif';
+    ctx.fillText('QUAL SUA', rightCenterX, 322);
+    ctx.fillText('NOTA?', rightCenterX, 362);
+    ctx.fillStyle = inkMuted;
+    ctx.font = '600 16px "JetBrains Mono", monospace';
+    ctx.fillText('RESULTADO NO FINAL', rightCenterX, 420);
+    ctx.restore();
+
+    // Corner crosshairs
+    const crossColor = isDark ? 'rgba(255,255,255,0.28)' : 'rgba(20,20,24,0.28)';
+    drawCrosshair(ctx, 48, 48, 12, crossColor);
+    drawCrosshair(ctx, ytWidth - 48, 48, 12, crossColor);
+    drawCrosshair(ctx, 48, ytHeight - 48, 12, crossColor);
+    drawCrosshair(ctx, ytWidth - 48, ytHeight - 48, 12, crossColor);
+
+    ytCanvas.toBlob(
+      (blob) => {
+        if (!blob) {
+          reject(new Error('Falha ao gerar miniatura 16:9 do YouTube.'));
+          return;
+        }
+        resolve(blob);
+      },
+      'image/jpeg',
+      quality
+    );
+  });
+}
+
+/**
  * Renders a compact data URL preview of the cover for UI thumbnails.
  */
 export function renderCoverPreviewDataUrl(

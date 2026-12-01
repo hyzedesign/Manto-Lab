@@ -25,7 +25,20 @@ import {
   downloadVideoCoverPng,
   renderCoverPreviewDataUrl,
   renderCoverToBlob,
+  renderYouTubeThumbnailToBlob,
 } from '../engine/coverRenderer';
+import {
+  PublishedPlatformKey,
+  PublishedPlatformRecord,
+} from '../engine/publishHistoryStore';
+
+export interface PublishCompletedPayload {
+  jobId: string;
+  title: string;
+  caption: string;
+  platforms: PublishedPlatformRecord[];
+  narrationOverride?: string | null;
+}
 
 export interface RecordedVideoAsset {
   blob: Blob;
@@ -119,6 +132,9 @@ interface SocialPublishPanelProps {
   onCoverThemeChange: (theme: CoverTheme) => void;
   coverRevealClub: boolean;
   coverHeadline: string;
+  externalDraft?: { id: string; title: string; caption: string } | null;
+  onPublishCompleted?: (payload: PublishCompletedPayload) => void;
+  onGoToHistory?: () => void;
 }
 
 export const SocialPublishPanel: React.FC<SocialPublishPanelProps> = ({
@@ -139,6 +155,9 @@ export const SocialPublishPanel: React.FC<SocialPublishPanelProps> = ({
   onCoverThemeChange,
   coverRevealClub,
   coverHeadline,
+  externalDraft,
+  onPublishCompleted,
+  onGoToHistory,
 }) => {
   const [status, setStatus] = useState<SocialStatusResponse | null>(null);
   const [loadingStatus, setLoadingStatus] = useState(true);
@@ -165,9 +184,11 @@ export const SocialPublishPanel: React.FC<SocialPublishPanelProps> = ({
 
   const [showDeployConfig, setShowDeployConfig] = useState(false);
   const [copiedField, setCopiedField] = useState<string | null>(null);
+  const [savedToHistoryNotice, setSavedToHistoryNotice] = useState(false);
   const videoFileInputRef = useRef<HTMLInputElement | null>(null);
   const publishingLockRef = useRef(false);
   const pollAbortRef = useRef<AbortController | null>(null);
+  const savedJobIdsRef = useRef<Set<string>>(new Set());
 
   useEffect(() => {
     return () => {
@@ -180,7 +201,17 @@ export const SocialPublishPanel: React.FC<SocialPublishPanelProps> = ({
     setPostCaption(`${concept.socialCaption}\n\n${concept.hashtags.join(' ')}`);
     setPublishResults(null);
     setPublishError(null);
+    setSavedToHistoryNotice(false);
   }, [concept.id, concept.clubName, concept.conceptTitle, concept.socialCaption, concept.hashtags]);
+
+  useEffect(() => {
+    if (!externalDraft) return;
+    setPostTitle(externalDraft.title);
+    setPostCaption(externalDraft.caption);
+    setPublishResults(null);
+    setPublishError(null);
+    setSavedToHistoryNotice(false);
+  }, [externalDraft]);
 
   // Live thumbnail of the Mistério Total cover that will be sent as Video Cover & Story
   const storyCoverPreview = useMemo(
@@ -458,6 +489,19 @@ export const SocialPublishPanel: React.FC<SocialPublishPanelProps> = ({
             0.92
           );
 
+      // Official 1280x720 (16:9 HD) YouTube thumbnail built from the exact spoiler-free cover safe core
+      const ytCoverBlob = platformsToSend.includes('youtube')
+        ? await renderYouTubeThumbnailToBlob(
+            concept,
+            {
+              theme: coverTheme,
+              revealClub: coverRevealClub,
+              customHeadline: coverHeadline,
+            },
+            0.9
+          )
+        : null;
+
       setPublishStage('Enviando arquivo MP4 ao servidor...');
       const form = new FormData();
       form.append(
@@ -467,6 +511,9 @@ export const SocialPublishPanel: React.FC<SocialPublishPanelProps> = ({
       );
       form.append('cover', videoCoverBlob, `capa-${concept.clubId}.jpg`);
       form.append('storyCover', storyCoverBlob, `story-misterio-total-${concept.clubId}.jpg`);
+      if (ytCoverBlob) {
+        form.append('ytCover', ytCoverBlob, `capa-youtube-16x9-${concept.clubId}.jpg`);
+      }
       form.append('platforms', JSON.stringify(platformsToSend));
       form.append('publishStory', publishStory ? 'true' : 'false');
       form.append('title', postTitle);
@@ -510,10 +557,49 @@ export const SocialPublishPanel: React.FC<SocialPublishPanelProps> = ({
         throw new Error(data.error || `Falha ao iniciar publicação (HTTP ${res.status}).`);
       }
 
+      const emitCompletedHistory = (
+        completedJobId: string,
+        finalResults: Record<string, PublishResultItem>
+      ) => {
+        if (!onPublishCompleted || savedJobIdsRef.current.has(completedJobId)) return;
+        const validKeys = new Set<PublishedPlatformKey>([
+          'youtube',
+          'facebook',
+          'instagram',
+          'instagramStory',
+          'facebookStory',
+        ]);
+        const platformsList: PublishedPlatformRecord[] = Object.entries(finalResults)
+          .filter(([k]) => validKeys.has(k as PublishedPlatformKey))
+          .map(([k, r]) => ({
+            platform: k as PublishedPlatformKey,
+            ok: Boolean(r.ok),
+            id: r.id,
+            url: r.url,
+            coverApplied: r.coverApplied,
+            note: r.note,
+            error: r.error,
+          }));
+        if (platformsList.some((p) => p.ok)) {
+          savedJobIdsRef.current.add(completedJobId);
+          setSavedToHistoryNotice(true);
+          onPublishCompleted({
+            jobId: completedJobId,
+            title: postTitle,
+            caption: postCaption,
+            platforms: platformsList,
+            narrationOverride: freshAudio,
+          });
+        }
+      };
+
       if (data.results) {
         setPublishResults((prev) =>
           overridePlatforms && prev ? { ...prev, ...data.results } : data.results!
         );
+        if (data.status === 'completed' && data.jobId) {
+          emitCompletedHistory(data.jobId, data.results);
+        }
       }
 
       // Poll lightweight status endpoint every 2.5s so Hostinger/Cloudflare proxies NEVER time out (504)!
@@ -560,6 +646,9 @@ export const SocialPublishPanel: React.FC<SocialPublishPanelProps> = ({
               );
             }
             if (pollData.status === 'completed') {
+              if (pollData.results) {
+                emitCompletedHistory(data.jobId, pollData.results);
+              }
               break;
             }
           } catch (pollErr) {
@@ -1297,6 +1386,20 @@ export const SocialPublishPanel: React.FC<SocialPublishPanelProps> = ({
                 </div>
               );
             })}
+            {savedToHistoryNotice && (
+              <div className="pt-2 mt-1 border-t border-[#E4E4E0] flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#15803D]">
+                <span>Registrado no Histórico com a narração para repostar quando quiser.</span>
+                {onGoToHistory && (
+                  <button
+                    type="button"
+                    onClick={onGoToHistory}
+                    className="font-semibold text-[#111113] underline underline-offset-2 hover:text-[#2563EB] cursor-pointer"
+                  >
+                    Abrir Histórico
+                  </button>
+                )}
+              </div>
+            )}
           </div>
         )}
       </div>

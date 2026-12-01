@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   BarChart3,
-  Layers,
+  History,
   Mic,
   PlaySquare,
   Send,
@@ -30,6 +30,7 @@ import { ConceptControls } from './components/ConceptControls';
 import { VideoStage } from './components/VideoStage';
 import { ReferencesAndArchive } from './components/ReferencesAndArchive';
 import {
+  PublishCompletedPayload,
   RecordedVideoAsset,
   SocialPublishPanel,
 } from './components/SocialPublishPanel';
@@ -39,11 +40,28 @@ import { CoverTheme } from './engine/coverRenderer';
 import { exportStudioVideoMp4 } from './engine/videoExporter';
 import { VIDEO_DURATION_SEC } from './engine/studioAudio';
 import {
+  deletePublishHistoryEntry,
+  listPublishHistory,
+  PublishedHistoryEntry,
+  savePublishHistoryEntry,
+} from './engine/publishHistoryStore';
+import {
   clearCustomClubCrest,
   ensureOfficialCrestLoaded,
   hasCustomClubCrest,
   setCustomClubCrest,
 } from './engine/crestRenderer';
+
+type AppPage = 'estudio' | 'roteiro' | 'publicar' | 'metricas' | 'historico';
+
+function parseHashToPage(hash: string): AppPage {
+  const clean = hash.replace(/^#\/?/, '').trim().toLowerCase();
+  if (clean === 'roteiro' || clean === 'voz') return 'roteiro';
+  if (clean === 'publicar') return 'publicar';
+  if (clean === 'metricas') return 'metricas';
+  if (clean === 'historico' || clean === 'acervo') return 'historico';
+  return 'estudio';
+}
 
 const ARCHIVE_STORAGE_KEY = 'manto-lab-archive-v2';
 
@@ -239,6 +257,12 @@ export default function App() {
   const [coverHeadline, setCoverHeadline] = useState<string>('');
 
   const [archive, setArchive] = useState<SavedConceptEntry[]>(() => loadSavedArchive());
+  const [publishHistory, setPublishHistory] = useState<PublishedHistoryEntry[]>([]);
+  const [repostDraft, setRepostDraft] = useState<{
+    id: string;
+    title: string;
+    caption: string;
+  } | null>(null);
   const [savedJustNow, setSavedJustNow] = useState(false);
   const [recordedVideo, setRecordedVideo] = useState<RecordedVideoAsset | null>(null);
   const [isRenderingVideo, setIsRenderingVideo] = useState(false);
@@ -247,27 +271,44 @@ export default function App() {
   const [renderError, setRenderError] = useState<string | null>(null);
   const renderAbortRef = useRef<AbortController | null>(null);
 
-  const [mobilePage, setMobilePage] = useState<
-    'preview' | 'editor' | 'roteiro' | 'publicar' | 'metricas' | 'acervo'
-  >('preview');
+  const [activePage, setActivePage] = useState<AppPage>(() =>
+    typeof window !== 'undefined' ? parseHashToPage(window.location.hash) : 'estudio'
+  );
+  const [mobileShowPreview, setMobileShowPreview] = useState<boolean>(false);
 
   const drawTimerRef = useRef<number | null>(null);
 
-  const handleSelectMobilePage = useCallback(
-    (page: 'preview' | 'editor' | 'roteiro' | 'publicar' | 'metricas' | 'acervo') => {
-      setMobilePage(page);
+  const navigateToPage = useCallback((page: AppPage, opts?: { mobilePreview?: boolean }) => {
+    setActivePage(page);
+    setMobileShowPreview(Boolean(opts?.mobilePreview));
+    if (typeof window !== 'undefined') {
+      const targetHash = `#/${page}`;
+      if (window.location.hash !== targetHash) {
+        window.history.pushState(null, '', targetHash);
+      }
       window.scrollTo({ top: 0, behavior: 'smooth' });
-    },
-    []
-  );
+    }
+  }, []);
+
+  useEffect(() => {
+    const onHashChange = () => {
+      setActivePage(parseHashToPage(window.location.hash));
+      setMobileShowPreview(false);
+      window.scrollTo({ top: 0, behavior: 'auto' });
+    };
+    window.addEventListener('hashchange', onHashChange);
+    return () => window.removeEventListener('hashchange', onHashChange);
+  }, []);
+
+  useEffect(() => {
+    void listPublishHistory().then((items) => {
+      setPublishHistory(items);
+    });
+  }, []);
 
   const goToPublishSection = useCallback(() => {
-    if (window.innerWidth < 1024) {
-      handleSelectMobilePage('publicar');
-    } else {
-      document.getElementById('publicar')?.scrollIntoView({ behavior: 'smooth' });
-    }
-  }, [handleSelectMobilePage]);
+    navigateToPage('publicar');
+  }, [navigateToPage]);
 
   useEffect(() => {
     ensureOfficialCrestLoaded(selectedClub.id);
@@ -388,6 +429,9 @@ export default function App() {
 
   const handleDrawRandom = useCallback(() => {
     if (isDrawing) return;
+    if (activePage === 'metricas' || activePage === 'historico') {
+      navigateToPage('estudio');
+    }
     const pool =
       divisionFilter === 'all'
         ? BRAZILIAN_CLUBS
@@ -402,6 +446,7 @@ export default function App() {
     setRecordedVideo(null);
     setRenderError(null);
     setCoverHeadline('');
+    setRepostDraft(null);
     let ticks = 0;
     const maxTicks = 12;
 
@@ -427,7 +472,7 @@ export default function App() {
         void generateConceptWithGemini(winner);
       }
     }, 85);
-  }, [divisionFilter, generateConceptWithGemini, isDrawing, selectedClub.id]);
+  }, [activePage, divisionFilter, generateConceptWithGemini, isDrawing, navigateToPage, selectedClub.id]);
 
   const handleGenerateNarration = useCallback(async (): Promise<string | null> => {
     setIsGeneratingNarration(true);
@@ -626,20 +671,23 @@ export default function App() {
     setTimeout(() => setSavedJustNow(false), 2000);
   }, [archive, concept, persistArchive]);
 
-  const handleLoadArchiveEntry = useCallback((entry: SavedConceptEntry) => {
-    const club = BRAZILIAN_CLUBS.find((c) => c.id === entry.concept.clubId);
-    if (club) {
-      setSelectedClub(club);
-    }
-    const migratedConcept = migrateLegacyConcept(entry.concept);
-    setConcept(migratedConcept);
-    setNarrationBase64(null);
-    setRecordedVideo(null);
-    setCoverHeadline('');
-    setCurrentTime(VIDEO_DURATION_SEC);
-    setMobilePage('preview');
-    window.scrollTo({ top: 0, behavior: 'smooth' });
-  }, []);
+  const handleLoadArchiveEntry = useCallback(
+    (entry: SavedConceptEntry) => {
+      const club = BRAZILIAN_CLUBS.find((c) => c.id === entry.concept.clubId);
+      if (club) {
+        setSelectedClub(club);
+      }
+      const migratedConcept = migrateLegacyConcept(entry.concept);
+      setConcept(migratedConcept);
+      setNarrationBase64(null);
+      setRecordedVideo(null);
+      setCoverHeadline('');
+      setRepostDraft(null);
+      setCurrentTime(VIDEO_DURATION_SEC);
+      navigateToPage('estudio');
+    },
+    [navigateToPage]
+  );
 
   const handleDeleteArchiveEntry = useCallback(
     (id: string) => {
@@ -648,55 +696,131 @@ export default function App() {
     [archive, persistArchive]
   );
 
+  const handlePublishCompleted = useCallback(
+    (payload: PublishCompletedPayload) => {
+      const now = Date.now();
+      const formattedDate = new Intl.DateTimeFormat('pt-BR', {
+        day: '2-digit',
+        month: 'short',
+        hour: '2-digit',
+        minute: '2-digit',
+      }).format(new Date(now));
+
+      const finalNarration =
+        payload.narrationOverride !== undefined ? payload.narrationOverride : narrationBase64;
+
+      const entry: PublishedHistoryEntry = {
+        id: payload.jobId || `pub-${concept.clubId}-${now}`,
+        publishedAt: now,
+        dateLabel: formattedDate,
+        clubId: concept.clubId,
+        clubName: concept.clubName,
+        division: concept.division,
+        concept,
+        previewDataUrl: createCompactPreviewDataUrl(concept),
+        coverTheme,
+        coverRevealClub,
+        coverHeadline,
+        title: payload.title,
+        caption: payload.caption,
+        narrationVoice,
+        narrationBase64: finalNarration || null,
+        platforms: payload.platforms,
+      };
+
+      void savePublishHistoryEntry(entry).then((updated) => {
+        setPublishHistory(updated);
+      });
+    },
+    [concept, coverHeadline, coverRevealClub, coverTheme, narrationBase64, narrationVoice]
+  );
+
+  const handleRestorePublishedEntry = useCallback(
+    (entry: PublishedHistoryEntry, destination: 'publicar' | 'estudio') => {
+      const club = BRAZILIAN_CLUBS.find((c) => c.id === entry.clubId);
+      if (club) {
+        setSelectedClub(club);
+      }
+      const migrated = migrateLegacyConcept(entry.concept);
+      setConcept(migrated);
+      setNarrationVoice(entry.narrationVoice || 'Charon');
+      setNarrationBase64(entry.narrationBase64 || null);
+      setNarrationEnabled(Boolean(entry.narrationBase64));
+      setNarrationError(null);
+      setCoverTheme(entry.coverTheme || 'studio-offwhite');
+      setCoverRevealClub(Boolean(entry.coverRevealClub));
+      setCoverHeadline(entry.coverHeadline || '');
+      setRecordedVideo(null);
+      setRenderError(null);
+      setCurrentTime(VIDEO_DURATION_SEC);
+      setRepostDraft({
+        id: `${entry.id}-${Date.now()}`,
+        title: entry.title,
+        caption: entry.caption,
+      });
+      navigateToPage(destination);
+    },
+    [navigateToPage]
+  );
+
+  const handleDeleteHistoryEntry = useCallback((id: string) => {
+    void deletePublishHistoryEntry(id).then((updated) => {
+      setPublishHistory(updated);
+    });
+  }, []);
+
+  const isWorkspacePage =
+    activePage === 'estudio' || activePage === 'roteiro' || activePage === 'publicar';
+
+  const navItems: Array<{ id: AppPage; label: string }> = [
+    { id: 'estudio', label: 'Estúdio' },
+    { id: 'roteiro', label: 'Roteiro' },
+    { id: 'publicar', label: 'Publicar' },
+    { id: 'metricas', label: 'Métricas' },
+    { id: 'historico', label: 'Histórico' },
+  ];
+
   return (
-    <div className="min-h-screen bg-[#F8F8F6] text-[#111113] overflow-x-hidden">
+    <div className="min-h-screen bg-[#F8F8F6] text-[#111113] overflow-x-hidden flex flex-col">
       {/* Strictly 3-zone Top Bar Contract (56px mobile, 64px desktop) */}
       <header className="sticky top-0 z-30 bg-[#F8F8F6]/92 backdrop-blur-md border-b border-[#E4E4E0]">
         <div className="max-w-[1360px] mx-auto px-4 sm:px-8 h-14 lg:h-16 flex items-center justify-between gap-4 lg:gap-8">
           <a
-            href="#estudio"
+            href="#/estudio"
             onClick={(e) => {
-              if (window.innerWidth < 1024) {
-                e.preventDefault();
-                handleSelectMobilePage('preview');
-              }
+              e.preventDefault();
+              navigateToPage('estudio');
             }}
             className="font-display text-lg font-bold tracking-tight text-[#111113] whitespace-nowrap shrink-0"
           >
             Manto Lab
           </a>
 
-          <nav className="hidden lg:flex items-center gap-7 text-sm font-medium text-[#52525B]">
-            <a
-              href="#estudio"
-              className="hover:text-[#111113] hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0"
-            >
-              Estúdio
-            </a>
-            <a
-              href="#roteiro"
-              className="hover:text-[#111113] hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0"
-            >
-              Roteiro
-            </a>
-            <a
-              href="#publicar"
-              className="hover:text-[#111113] hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0"
-            >
-              Publicar
-            </a>
-            <a
-              href="#metricas"
-              className="hover:text-[#111113] hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0"
-            >
-              Métricas
-            </a>
-            <a
-              href="#acervo"
-              className="hover:text-[#111113] hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0"
-            >
-              Acervo
-            </a>
+          <nav
+            aria-label="Navegação principal"
+            className="hidden lg:flex items-center gap-7 h-full text-sm font-medium"
+          >
+            {navItems.map((item) => {
+              const isActive = activePage === item.id;
+              return (
+                <a
+                  key={item.id}
+                  href={`#/${item.id}`}
+                  aria-current={isActive ? 'page' : undefined}
+                  onClick={(e) => {
+                    e.preventDefault();
+                    navigateToPage(item.id);
+                  }}
+                  className={`h-full inline-flex items-center border-b-2 transition-colors whitespace-nowrap shrink-0 ${
+                    isActive
+                      ? 'text-[#111113] font-semibold border-[#111113]'
+                      : 'text-[#52525B] border-transparent hover:text-[#111113]'
+                  }`}
+                >
+                  {item.label}
+                </a>
+              );
+            })}
           </nav>
 
           <button
@@ -710,13 +834,10 @@ export default function App() {
         </div>
       </header>
 
-      {/* Main Studio Workspace (focused mobile pages < lg, full 12-col studio >= lg) */}
-      <main
-        id="estudio"
-        className="max-w-[1360px] mx-auto px-4 sm:px-6 lg:px-8 pt-4 pb-24 lg:py-8 lg:pb-16"
-      >
-        {/* Mobile Quick Club Bar on Preview Page so user sees club info & jumps to Editor in 1 tap */}
-        {mobilePage === 'preview' && (
+      {/* Main Content — Dedicated Page Per Menu Item */}
+      <main className="flex-1 w-full max-w-[1360px] mx-auto px-4 sm:px-6 lg:px-8 pt-4 pb-24 lg:py-8 lg:pb-16">
+        {/* Mobile Quick Club Bar when viewing 9:16 Video Preview */}
+        {mobileShowPreview && isWorkspacePage && (
           <div className="lg:hidden mb-3.5 bg-white border border-[#E4E4E0] rounded-2xl px-3.5 py-3 flex items-center justify-between gap-3">
             <div className="flex items-center gap-3 min-w-0">
               <div
@@ -737,7 +858,7 @@ export default function App() {
             </div>
             <button
               type="button"
-              onClick={() => handleSelectMobilePage('editor')}
+              onClick={() => navigateToPage('estudio', { mobilePreview: false })}
               className="min-h-[38px] px-3 py-1.5 text-xs font-semibold text-[#111113] bg-[#F4F4F0] active:bg-[#E4E4E0] rounded-lg whitespace-nowrap shrink-0 cursor-pointer"
             >
               Editar
@@ -745,59 +866,63 @@ export default function App() {
           </div>
         )}
 
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 lg:gap-8 items-start">
-          {/* Desktop Left Column / Mobile Dedicated Pages (Estúdio, Voz, Publicar) */}
+        {/* Workspace Pages (Estúdio, Roteiro, Publicar) paired with sticky 9:16 VideoStage.
+            Kept mounted in DOM when hidden so active publish jobs & status polling NEVER abort on tab switch! */}
+        <div
+          className={
+            isWorkspacePage
+              ? 'grid grid-cols-1 lg:grid-cols-12 gap-5 lg:gap-8 items-start'
+              : 'hidden'
+          }
+        >
           <div
             className={`${
-              mobilePage === 'editor' || mobilePage === 'roteiro' || mobilePage === 'publicar'
-                ? 'flex'
-                : 'hidden'
-            } lg:flex lg:col-span-7 xl:col-span-8 flex-col gap-5 lg:gap-6`}
+              mobileShowPreview ? 'hidden lg:flex' : 'flex'
+            } lg:col-span-7 xl:col-span-8 flex-col gap-5 lg:gap-6`}
           >
-            {/* Club Draw Panel: visible on mobile 'editor' & always on desktop */}
-            <div className={mobilePage === 'editor' ? 'block' : 'hidden lg:block'}>
-              <ClubDrawPanel
-                selectedClub={selectedClub}
-                dailyClub={dailyClub}
-                dateLabel={dateLabel}
-                divisionFilter={divisionFilter}
-                onDivisionFilterChange={setDivisionFilter}
-                clubs={BRAZILIAN_CLUBS}
-                onSelectClub={handleSelectClub}
-                onDrawRandom={handleDrawRandom}
-                isDrawing={isDrawing}
-                onGenerateAiConcept={() =>
-                  void generateConceptWithGemini(selectedClub, undefined, concept.kitEdition)
-                }
-                isGeneratingConcept={isGeneratingConcept}
-              />
-            </div>
+            {/* PAGE 1: ESTÚDIO */}
+            {activePage === 'estudio' && (
+              <>
+                <ClubDrawPanel
+                  selectedClub={selectedClub}
+                  dailyClub={dailyClub}
+                  dateLabel={dateLabel}
+                  divisionFilter={divisionFilter}
+                  onDivisionFilterChange={setDivisionFilter}
+                  clubs={BRAZILIAN_CLUBS}
+                  onSelectClub={handleSelectClub}
+                  onDrawRandom={handleDrawRandom}
+                  isDrawing={isDrawing}
+                  onGenerateAiConcept={() =>
+                    void generateConceptWithGemini(selectedClub, undefined, concept.kitEdition)
+                  }
+                  isGeneratingConcept={isGeneratingConcept}
+                />
 
-            {/* Design Controls: visible on mobile 'editor' & always on desktop */}
-            <div className={mobilePage === 'editor' ? 'block' : 'hidden lg:block'}>
-              <ConceptControls
-                concept={concept}
-                onUpdateConcept={handleUpdateConcept}
-                onUpdatePalette={handleUpdatePalette}
-                onApplyKitEdition={handleApplyKitEdition}
-                onUploadCustomCrest={(url) => void handleUploadCustomCrest(url)}
-                onResetCustomCrest={handleResetCustomCrest}
-                hasCustomCrest={hasCustomClubCrest(selectedClub.id)}
-                narrationVoice={narrationVoice}
-                onNarrationVoiceChange={setNarrationVoice}
-                onGenerateNarration={() => void handleGenerateNarration()}
-                isGeneratingNarration={isGeneratingNarration}
-                narrationReady={Boolean(narrationBase64)}
-                narrationError={narrationError}
-                conceptError={conceptError}
-                onSaveToArchive={handleSaveToArchive}
-                savedJustNow={savedJustNow}
-                viewSection="design"
-              />
-            </div>
+                <ConceptControls
+                  concept={concept}
+                  onUpdateConcept={handleUpdateConcept}
+                  onUpdatePalette={handleUpdatePalette}
+                  onApplyKitEdition={handleApplyKitEdition}
+                  onUploadCustomCrest={(url) => void handleUploadCustomCrest(url)}
+                  onResetCustomCrest={handleResetCustomCrest}
+                  hasCustomCrest={hasCustomClubCrest(selectedClub.id)}
+                  narrationVoice={narrationVoice}
+                  onNarrationVoiceChange={setNarrationVoice}
+                  onGenerateNarration={() => void handleGenerateNarration()}
+                  isGeneratingNarration={isGeneratingNarration}
+                  narrationReady={Boolean(narrationBase64)}
+                  narrationError={narrationError}
+                  conceptError={conceptError}
+                  onSaveToArchive={handleSaveToArchive}
+                  savedJustNow={savedJustNow}
+                  viewSection="design"
+                />
+              </>
+            )}
 
-            {/* Narration & Script Page: visible on mobile 'roteiro' & always on desktop */}
-            <div className={mobilePage === 'roteiro' ? 'block' : 'hidden lg:block'}>
+            {/* PAGE 2: ROTEIRO & NARRAÇÃO */}
+            {activePage === 'roteiro' && (
               <ConceptControls
                 concept={concept}
                 onUpdateConcept={handleUpdateConcept}
@@ -817,10 +942,10 @@ export default function App() {
                 savedJustNow={savedJustNow}
                 viewSection="script"
               />
-            </div>
+            )}
 
-            {/* Direct Social Publish Page: visible on mobile 'publicar' & always on desktop */}
-            <div className={mobilePage === 'publicar' ? 'block' : 'hidden lg:block'}>
+            {/* PAGE 3: PUBLICAR (kept mounted to preserve in-flight background publish polling) */}
+            <div className={activePage === 'publicar' ? 'block' : 'hidden'}>
               <SocialPublishPanel
                 concept={concept}
                 recordedVideo={recordedVideo}
@@ -839,14 +964,17 @@ export default function App() {
                 onCoverThemeChange={setCoverTheme}
                 coverRevealClub={coverRevealClub}
                 coverHeadline={coverHeadline}
+                externalDraft={repostDraft}
+                onPublishCompleted={handlePublishCompleted}
+                onGoToHistory={() => navigateToPage('historico')}
               />
             </div>
           </div>
 
-          {/* 9:16 VideoStage — Always mounted */}
+          {/* 9:16 VideoStage — Sticky preview alongside Estúdio, Roteiro & Publicar */}
           <aside
             className={`${
-              mobilePage === 'preview' ? 'block' : 'hidden'
+              mobileShowPreview ? 'block' : 'hidden'
             } lg:block lg:col-span-5 xl:col-span-4 lg:sticky lg:top-24`}
           >
             <VideoStage
@@ -877,22 +1005,26 @@ export default function App() {
           </aside>
         </div>
 
-        {/* Metrics Page (3 Instagram-mobile-profile-style cards): visible on mobile 'metricas' & always on desktop */}
-        <div className={mobilePage === 'metricas' ? 'block' : 'hidden lg:block'}>
+        {/* PAGE 4: MÉTRICAS (Full-width dedicated page) */}
+        {activePage === 'metricas' && (
           <MetricsDashboard onGoToPublish={goToPublishSection} />
-        </div>
+        )}
 
-        {/* Archive Page (Referências de Modelagem hidden as requested): visible on mobile 'acervo' & always on desktop */}
-        <div className={mobilePage === 'acervo' ? 'block' : 'hidden lg:block'}>
+        {/* PAGE 5: HISTÓRICO & ACERVO (Full-width dedicated page) */}
+        {activePage === 'historico' && (
           <ReferencesAndArchive
+            publishHistory={publishHistory}
+            onRepostHistoryEntry={(entry) => handleRestorePublishedEntry(entry, 'publicar')}
+            onEditHistoryEntry={(entry) => handleRestorePublishedEntry(entry, 'estudio')}
+            onDeleteHistoryEntry={handleDeleteHistoryEntry}
             archive={archive}
             onLoadArchiveEntry={handleLoadArchiveEntry}
             onDeleteArchiveEntry={handleDeleteArchiveEntry}
           />
-        </div>
+        )}
       </main>
 
-      <footer className="hidden lg:block border-t border-[#E4E4E0] py-8 mt-8">
+      <footer className="hidden lg:block border-t border-[#E4E4E0] py-8 mt-auto">
         <div className="max-w-[1360px] mx-auto px-5 sm:px-8 flex flex-wrap items-center justify-between gap-4 text-xs text-[#6B6B72]">
           <span>
             Manto Lab · Estúdio de Conceitos 2D para Clubes Brasileiros (Série A, Série B e Série C)
@@ -901,7 +1033,7 @@ export default function App() {
         </div>
       </footer>
 
-      {/* Fixed Mobile Bottom Navigation Bar (Thumb-Zone Ergonomics, <= 15% total sticky height) */}
+      {/* Fixed Mobile Bottom Navigation Bar (Thumb-Zone Ergonomics) */}
       <nav
         aria-label="Navegação principal mobile"
         className="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-[#E4E4E0] pb-safe"
@@ -910,19 +1042,30 @@ export default function App() {
           {(
             [
               { id: 'preview', label: 'Prévia', icon: PlaySquare },
-              { id: 'editor', label: 'Estúdio', icon: SlidersHorizontal },
+              { id: 'estudio', label: 'Estúdio', icon: SlidersHorizontal },
               { id: 'roteiro', label: 'Voz', icon: Mic },
               { id: 'publicar', label: 'Publicar', icon: Send },
               { id: 'metricas', label: 'Métricas', icon: BarChart3 },
-              { id: 'acervo', label: 'Acervo', icon: Layers },
+              { id: 'historico', label: 'Histórico', icon: History },
             ] as const
           ).map(({ id, label, icon: Icon }) => {
-            const active = mobilePage === id;
+            const active =
+              id === 'preview'
+                ? mobileShowPreview && isWorkspacePage
+                : !mobileShowPreview && activePage === id;
             return (
               <button
                 key={id}
                 type="button"
-                onClick={() => handleSelectMobilePage(id)}
+                onClick={() => {
+                  if (id === 'preview') {
+                    navigateToPage(isWorkspacePage ? activePage : 'estudio', {
+                      mobilePreview: true,
+                    });
+                  } else {
+                    navigateToPage(id, { mobilePreview: false });
+                  }
+                }}
                 className={`min-h-[48px] flex flex-col items-center justify-center gap-1 rounded-xl transition-colors cursor-pointer ${
                   active ? 'text-[#2563EB]' : 'text-[#6B6B72] hover:text-[#111113]'
                 }`}
