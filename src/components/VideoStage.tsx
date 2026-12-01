@@ -1,15 +1,19 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  BookmarkPlus,
+  CheckCircle2,
   Download,
   Eye,
   EyeOff,
   Film,
   Image as ImageIcon,
   LayoutGrid,
+  Loader2,
   Pause,
   Play,
   RotateCcw,
   Send,
+  Shuffle,
   Square,
   Volume2,
   VolumeX,
@@ -61,6 +65,14 @@ interface VideoStageProps {
   onRenderVideo: (opts?: { autoDownload?: boolean }) => Promise<RecordedVideoAsset | null>;
   onCancelRender: () => void;
   onGoToPublish?: () => void;
+  onSaveRenderedToQueue?: () => Promise<boolean>;
+  isSavingToQueue?: boolean;
+  queueSaveStage?: string | null;
+  queueSaveError?: string | null;
+  savedQueueNotice?: string | null;
+  readyQueueCount?: number;
+  onGoToQueue?: () => void;
+  onDrawNextClub?: () => void;
 }
 
 function formatClock(sec: number, maxSec: number = VIDEO_DURATION_SEC): string {
@@ -94,6 +106,14 @@ export const VideoStage: React.FC<VideoStageProps> = ({
   onRenderVideo,
   onCancelRender,
   onGoToPublish,
+  onSaveRenderedToQueue,
+  isSavingToQueue = false,
+  queueSaveStage = null,
+  queueSaveError = null,
+  savedQueueNotice = null,
+  readyQueueCount = 0,
+  onGoToQueue,
+  onDrawNextClub,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const rafRef = useRef<number | null>(null);
@@ -651,7 +671,7 @@ export const VideoStage: React.FC<VideoStageProps> = ({
             </button>
           </div>
 
-          {/* Primary Deterministic MP4 Render & Direct Publish Actions */}
+          {/* Primary Deterministic MP4 Render & Direct Publish / Queue Actions */}
           <div className="pt-1 flex flex-col gap-2">
             {isRenderingVideo ? (
               <button
@@ -663,19 +683,79 @@ export const VideoStage: React.FC<VideoStageProps> = ({
                 Cancelar renderização ({renderProgress}%)
               </button>
             ) : (
-              <button
-                type="button"
-                onClick={() => void handleRenderClick()}
-                className="w-full min-h-[48px] inline-flex items-center justify-center gap-2 px-4 py-3 text-sm font-semibold text-white bg-[#2563EB] hover:bg-[#1D4ED8] active:scale-[0.99] rounded-xl transition-all cursor-pointer"
-              >
-                <Film className="w-4 h-4" />
-                {videoMatchesCurrentClub
-                  ? `Renderizar MP4 Novamente (${effectiveDurationSec.toFixed(1)}s)`
-                  : `Renderizar Vídeo MP4 (${effectiveDurationSec.toFixed(1)}s)`}
-              </button>
+              <>
+                <button
+                  type="button"
+                  disabled={isSavingToQueue}
+                  onClick={() => void handleRenderClick()}
+                  className="w-full min-h-[46px] inline-flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-semibold text-white bg-[#2563EB] hover:bg-[#1D4ED8] active:scale-[0.99] rounded-xl transition-all cursor-pointer disabled:opacity-50"
+                >
+                  <Film className="w-4 h-4" />
+                  {videoMatchesCurrentClub
+                    ? `Renderizar MP4 Novamente (${effectiveDurationSec.toFixed(1)}s)`
+                    : `Renderizar Vídeo MP4 (${effectiveDurationSec.toFixed(1)}s)`}
+                </button>
+
+                {onSaveRenderedToQueue && (
+                  <button
+                    type="button"
+                    disabled={isSavingToQueue}
+                    onClick={() => {
+                      if (isPlaying) stopPlayback();
+                      setStageMode('video');
+                      void onSaveRenderedToQueue();
+                    }}
+                    className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-semibold text-[#111113] bg-[#F4F4F0] hover:bg-[#EAEAE4] border border-[#DFDFD8] active:scale-[0.99] rounded-xl transition-all cursor-pointer disabled:opacity-60"
+                  >
+                    {isSavingToQueue ? (
+                      <>
+                        <Loader2 className="w-3.5 h-3.5 animate-spin text-[#2563EB]" />
+                        {queueSaveStage || 'Preparando e salvando na fila...'}
+                      </>
+                    ) : (
+                      <>
+                        <BookmarkPlus className="w-3.5 h-3.5 text-[#2563EB]" />
+                        {videoMatchesCurrentClub
+                          ? 'Salvar Vídeo Pronto p/ Postar Depois'
+                          : 'Gerar Voz, Renderizar e Salvar p/ Depois'}
+                      </>
+                    )}
+                  </button>
+                )}
+              </>
             )}
 
-            {videoMatchesCurrentClub && recordedVideo && !isRenderingVideo && (
+            {savedQueueNotice && !isRenderingVideo && !isSavingToQueue && (
+              <div className="flex flex-col gap-2 bg-[#EFF6FF] border border-[#BFDBFE] rounded-xl p-3">
+                <p className="text-xs font-medium text-[#1D4ED8] flex items-start gap-1.5">
+                  <CheckCircle2 className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                  <span>{savedQueueNotice}</span>
+                </p>
+                <div className="grid grid-cols-2 gap-2">
+                  {onDrawNextClub && (
+                    <button
+                      type="button"
+                      onClick={onDrawNextClub}
+                      className="min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-[#111113] hover:bg-[#27272A] rounded-lg transition-colors cursor-pointer"
+                    >
+                      <Shuffle className="w-3.5 h-3.5" />
+                      Próximo Time
+                    </button>
+                  )}
+                  {onGoToQueue && (
+                    <button
+                      type="button"
+                      onClick={onGoToQueue}
+                      className="min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-[#111113] bg-white border border-[#BFDBFE] hover:bg-[#F8FAFC] rounded-lg transition-colors cursor-pointer tabular-nums"
+                    >
+                      Ver Fila ({readyQueueCount})
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {videoMatchesCurrentClub && recordedVideo && !isRenderingVideo && !savedQueueNotice && (
               <div className="flex flex-col gap-2 bg-[#F0FDF4] border border-[#BBF7D0] rounded-xl p-3">
                 <p className="text-xs font-medium text-[#15803D]">
                   MP4 pronto ({(recordedVideo.blob.size / (1024 * 1024)).toFixed(1)} MB) e anexado ao painel de publicação.
@@ -703,7 +783,9 @@ export const VideoStage: React.FC<VideoStageProps> = ({
               </div>
             )}
 
-            {renderError && <p className="text-xs text-[#B91C1C]">{renderError}</p>}
+            {(renderError || queueSaveError) && (
+              <p className="text-xs text-[#B91C1C]">{queueSaveError || renderError}</p>
+            )}
           </div>
         </>
       )}

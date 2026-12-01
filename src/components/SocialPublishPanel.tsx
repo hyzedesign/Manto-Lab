@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  BookmarkPlus,
   Check,
   CheckCircle2,
   ChevronDown,
@@ -38,6 +39,7 @@ export interface PublishCompletedPayload {
   caption: string;
   platforms: PublishedPlatformRecord[];
   narrationOverride?: string | null;
+  videoAsset?: RecordedVideoAsset | null;
 }
 
 export interface RecordedVideoAsset {
@@ -135,6 +137,10 @@ interface SocialPublishPanelProps {
   externalDraft?: { id: string; title: string; caption: string } | null;
   onPublishCompleted?: (payload: PublishCompletedPayload) => void;
   onGoToHistory?: () => void;
+  onSaveRenderedToQueue?: (draft?: { title?: string; caption?: string }) => Promise<boolean>;
+  isSavingToQueue?: boolean;
+  queueSaveStage?: string | null;
+  savedQueueNotice?: string | null;
 }
 
 export const SocialPublishPanel: React.FC<SocialPublishPanelProps> = ({
@@ -158,6 +164,10 @@ export const SocialPublishPanel: React.FC<SocialPublishPanelProps> = ({
   externalDraft,
   onPublishCompleted,
   onGoToHistory,
+  onSaveRenderedToQueue,
+  isSavingToQueue = false,
+  queueSaveStage = null,
+  savedQueueNotice = null,
 }) => {
   const [status, setStatus] = useState<SocialStatusResponse | null>(null);
   const [loadingStatus, setLoadingStatus] = useState(true);
@@ -589,6 +599,7 @@ export const SocialPublishPanel: React.FC<SocialPublishPanelProps> = ({
             caption: postCaption,
             platforms: platformsList,
             narrationOverride: freshAudio,
+            videoAsset,
           });
         }
       };
@@ -1248,9 +1259,9 @@ export const SocialPublishPanel: React.FC<SocialPublishPanelProps> = ({
           />
         </label>
 
-        {/* Publish Button */}
+        {/* Publish & Save-for-Later Actions */}
         <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center justify-between gap-3">
-          <p className="text-[11px] text-[#6B6B72]">
+          <p className="text-[11px] text-[#6B6B72] flex-1 min-w-[200px]">
             {anyConnected
               ? targetPlatforms.length > 0
                 ? `Destino: ${targetPlatforms
@@ -1263,27 +1274,70 @@ export const SocialPublishPanel: React.FC<SocialPublishPanelProps> = ({
                     )
                     .join(' + ')}${metaStoryEnabled ? ' + Story (Mistério Total)' : ''}`
                 : 'Marque ao menos uma rede conectada acima.'
-              : 'Conecte YouTube ou Facebook/Instagram acima para liberar o envio direto.'}
+              : 'Conecte YouTube ou Facebook/Instagram acima para liberar o envio direto — ou salve o vídeo renderizado na fila para postar depois.'}
           </p>
 
-          <button
-            type="button"
-            disabled={isPublishing || isRenderingVideo || isPreparingAll || targetPlatforms.length === 0}
-            onClick={() => void handlePublish()}
-            className="w-full sm:w-auto min-h-[48px] sm:min-h-0 inline-flex items-center justify-center gap-2 px-5 py-2.5 text-sm sm:text-xs font-semibold text-white bg-[#2563EB] hover:bg-[#1D4ED8] active:scale-[0.98] rounded-xl transition-all whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
-          >
-            {isPublishing ? (
-              <Loader2 className="w-3.5 h-3.5 animate-spin" />
-            ) : (
-              <Send className="w-3.5 h-3.5" />
+          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 w-full sm:w-auto">
+            {onSaveRenderedToQueue && (
+              <button
+                type="button"
+                disabled={isPublishing || isRenderingVideo || isPreparingAll || isSavingToQueue}
+                onClick={() =>
+                  void onSaveRenderedToQueue({ title: postTitle, caption: postCaption })
+                }
+                className="w-full sm:w-auto min-h-[46px] sm:min-h-0 inline-flex items-center justify-center gap-1.5 px-4 py-2.5 text-sm sm:text-xs font-semibold text-[#111113] bg-[#F4F4F0] hover:bg-[#EAEAE4] border border-[#DFDFD8] active:scale-[0.98] rounded-xl transition-all whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
+              >
+                {isSavingToQueue ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin text-[#2563EB]" />
+                ) : (
+                  <BookmarkPlus className="w-3.5 h-3.5 text-[#2563EB]" />
+                )}
+                {isSavingToQueue
+                  ? queueSaveStage || 'Salvando na fila...'
+                  : 'Salvar p/ Postar Depois'}
+              </button>
             )}
-            {isPublishing
-              ? publishStage || 'Publicando nas redes...'
-              : videoMatchesConcept
-                ? 'Publicar Agora no Painel'
-                : 'Renderizar MP4 e Publicar'}
-          </button>
+
+            <button
+              type="button"
+              disabled={
+                isPublishing ||
+                isRenderingVideo ||
+                isPreparingAll ||
+                isSavingToQueue ||
+                targetPlatforms.length === 0
+              }
+              onClick={() => void handlePublish()}
+              className="w-full sm:w-auto min-h-[48px] sm:min-h-0 inline-flex items-center justify-center gap-2 px-5 py-2.5 text-sm sm:text-xs font-semibold text-white bg-[#2563EB] hover:bg-[#1D4ED8] active:scale-[0.98] rounded-xl transition-all whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
+            >
+              {isPublishing ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <Send className="w-3.5 h-3.5" />
+              )}
+              {isPublishing
+                ? publishStage || 'Publicando nas redes...'
+                : videoMatchesConcept
+                  ? 'Publicar Agora no Painel'
+                  : 'Renderizar MP4 e Publicar'}
+            </button>
+          </div>
         </div>
+
+        {savedQueueNotice && !isPublishing && !isSavingToQueue && (
+          <div className="text-xs text-[#1D4ED8] bg-[#EFF6FF] border border-[#BFDBFE] rounded-xl px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2">
+            <span className="font-medium">{savedQueueNotice}</span>
+            {onGoToHistory && (
+              <button
+                type="button"
+                onClick={onGoToHistory}
+                className="font-semibold text-[#111113] underline underline-offset-2 hover:text-[#2563EB] cursor-pointer"
+              >
+                Abrir Fila de Vídeos
+              </button>
+            )}
+          </div>
+        )}
 
         {publishError && (
           <div className="text-xs text-[#B91C1C] bg-[#FEF2F2] border border-[#FECACA] rounded-lg px-3.5 py-2.5 break-words [overflow-wrap:anywhere]">

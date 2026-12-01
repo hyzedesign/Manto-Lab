@@ -30,7 +30,7 @@ import { getProTemplateMeta, isProTemplate } from './engine/proTemplates';
 import { ClubDrawPanel } from './components/ClubDrawPanel';
 import { ConceptControls } from './components/ConceptControls';
 import { VideoStage } from './components/VideoStage';
-import { ReferencesAndArchive } from './components/ReferencesAndArchive';
+import { ArchiveTabId, ReferencesAndArchive } from './components/ReferencesAndArchive';
 import {
   PublishCompletedPayload,
   RecordedVideoAsset,
@@ -43,6 +43,7 @@ import { exportStudioVideoMp4 } from './engine/videoExporter';
 import { VIDEO_DURATION_SEC } from './engine/studioAudio';
 import {
   deletePublishHistoryEntry,
+  getHistoryVideoBlob,
   listPublishHistory,
   PublishedHistoryEntry,
   savePublishHistoryEntry,
@@ -279,6 +280,14 @@ export default function App() {
     title: string;
     caption: string;
   } | null>(null);
+  const [activeQueuedEntryId, setActiveQueuedEntryId] = useState<string | null>(null);
+  const [isSavingToQueue, setIsSavingToQueue] = useState(false);
+  const [queueSaveStage, setQueueSaveStage] = useState<string | null>(null);
+  const [queueSaveError, setQueueSaveError] = useState<string | null>(null);
+  const [savedQueueNotice, setSavedQueueNotice] = useState<string | null>(null);
+  const [historyPreferredTab, setHistoryPreferredTab] = useState<ArchiveTabId | undefined>(
+    undefined
+  );
   const [savedJustNow, setSavedJustNow] = useState(false);
   const [recordedVideo, setRecordedVideo] = useState<RecordedVideoAsset | null>(null);
   const [isRenderingVideo, setIsRenderingVideo] = useState(false);
@@ -286,6 +295,7 @@ export default function App() {
   const [renderStageLabel, setRenderStageLabel] = useState('');
   const [renderError, setRenderError] = useState<string | null>(null);
   const renderAbortRef = useRef<AbortController | null>(null);
+  const restoreTokenRef = useRef<number>(0);
 
   const [activePage, setActivePage] = useState<AppPage>(() =>
     typeof window !== 'undefined' ? parseHashToPage(window.location.hash) : 'estudio'
@@ -293,6 +303,11 @@ export default function App() {
   const [mobileShowPreview, setMobileShowPreview] = useState<boolean>(false);
 
   const drawTimerRef = useRef<number | null>(null);
+
+  const readyQueueCount = useMemo(
+    () => publishHistory.filter((item) => item.status === 'ready').length,
+    [publishHistory]
+  );
 
   const navigateToPage = useCallback((page: AppPage, opts?: { mobilePreview?: boolean }) => {
     setActivePage(page);
@@ -356,6 +371,9 @@ export default function App() {
       setNarrationError(null);
       setRecordedVideo(null);
       setRenderError(null);
+      setActiveQueuedEntryId(null);
+      setSavedQueueNotice(null);
+      setQueueSaveError(null);
 
       try {
         const lockedTemplateId = !reference && isProTemplate(concept.templateId)
@@ -467,6 +485,10 @@ export default function App() {
     setRenderError(null);
     setConceptError(null);
     setNarrationError(null);
+    setActiveQueuedEntryId(null);
+    setSavedQueueNotice(null);
+    setQueueSaveError(null);
+    setRepostDraft(null);
     setCoverHeadline('');
     setCurrentTime(VIDEO_DURATION_SEC);
   }, []);
@@ -489,6 +511,9 @@ export default function App() {
     setConceptError(null);
     setRecordedVideo(null);
     setRenderError(null);
+    setActiveQueuedEntryId(null);
+    setSavedQueueNotice(null);
+    setQueueSaveError(null);
     setCoverHeadline('');
     setRepostDraft(null);
     let ticks = 0;
@@ -537,6 +562,7 @@ export default function App() {
       setNarrationBase64(data.audioBase64);
       setNarrationEnabled(true);
       setRecordedVideo(null);
+      setSavedQueueNotice(null);
       return data.audioBase64;
     } catch (err) {
       setNarrationError(
@@ -647,6 +673,14 @@ export default function App() {
 
   const handleUpdateConcept = useCallback((patch: Partial<JerseyConcept>) => {
     setConcept((prev) => ({ ...prev, ...patch }));
+    const affectsVideo = Object.keys(patch).some(
+      (k) => k !== 'socialCaption' && k !== 'hashtags'
+    );
+    if (affectsVideo) {
+      setRecordedVideo(null);
+    }
+    setSavedQueueNotice(null);
+    setQueueSaveError(null);
   }, []);
 
   const handleUpdatePalette = useCallback(
@@ -655,6 +689,9 @@ export default function App() {
         ...prev,
         palette: { ...prev.palette, [key]: value },
       }));
+      setRecordedVideo(null);
+      setSavedQueueNotice(null);
+      setQueueSaveError(null);
     },
     []
   );
@@ -678,6 +715,9 @@ export default function App() {
                   ? `${selectedClub.name} Próxima Era`
                   : `Manto ${selectedClub.nickname}`,
       }));
+      setRecordedVideo(null);
+      setSavedQueueNotice(null);
+      setQueueSaveError(null);
     },
     [selectedClub]
   );
@@ -687,6 +727,8 @@ export default function App() {
       try {
         await setCustomClubCrest(selectedClub.id, dataUrl);
         setCrestVersion((v) => v + 1);
+        setRecordedVideo(null);
+        setSavedQueueNotice(null);
       } catch (err) {
         setConceptError(
           err instanceof Error ? err.message : 'Erro ao carregar imagem do escudo.'
@@ -699,6 +741,8 @@ export default function App() {
   const handleResetCustomCrest = useCallback(() => {
     clearCustomClubCrest(selectedClub.id);
     setCrestVersion((v) => v + 1);
+    setRecordedVideo(null);
+    setSavedQueueNotice(null);
   }, [selectedClub.id]);
 
   const handleSaveToArchive = useCallback(() => {
@@ -725,6 +769,9 @@ export default function App() {
       setConcept(migratedConcept);
       setNarrationBase64(null);
       setRecordedVideo(null);
+      setActiveQueuedEntryId(null);
+      setSavedQueueNotice(null);
+      setQueueSaveError(null);
       setCoverHeadline('');
       setRepostDraft(null);
       setCurrentTime(VIDEO_DURATION_SEC);
@@ -740,6 +787,130 @@ export default function App() {
     [archive, persistArchive]
   );
 
+  const handleSaveRenderedToQueue = useCallback(
+    async (draft?: { title?: string; caption?: string }): Promise<boolean> => {
+      if (isSavingToQueue || isRenderingVideo) return false;
+      setIsSavingToQueue(true);
+      setQueueSaveError(null);
+      setSavedQueueNotice(null);
+
+      try {
+        let freshAudio: string | null | undefined = undefined;
+        let finalNarration = narrationBase64;
+
+        if (narrationEnabled && !narrationBase64) {
+          setQueueSaveStage('Gerando narração IA...');
+          freshAudio = await handleGenerateNarration();
+          if (!freshAudio) {
+            setQueueSaveError(
+              'Não foi possível gerar a narração antes de salvar na fila. Verifique a voz e tente novamente.'
+            );
+            return false;
+          }
+          finalNarration = freshAudio;
+        }
+
+        const hasFreshMatchingVideo = Boolean(
+          !freshAudio &&
+            recordedVideo &&
+            recordedVideo.clubId === concept.clubId &&
+            (!narrationEnabled || recordedVideo.hasNarration !== false)
+        );
+
+        let videoAsset: RecordedVideoAsset | null = hasFreshMatchingVideo ? recordedVideo : null;
+
+        if (!videoAsset) {
+          setQueueSaveStage('Renderizando vídeo MP4 1080×1920...');
+          videoAsset = await handleRenderVideo({
+            autoDownload: false,
+            narrationOverride: freshAudio,
+          });
+          if (!videoAsset) {
+            return false;
+          }
+        }
+
+        setQueueSaveStage('Salvando vídeo MP4 e narração na fila...');
+        const now = Date.now();
+        const formattedDate = new Intl.DateTimeFormat('pt-BR', {
+          day: '2-digit',
+          month: 'short',
+          hour: '2-digit',
+          minute: '2-digit',
+        }).format(new Date(now));
+
+        const resolvedTitle =
+          draft?.title?.trim() ||
+          `${concept.clubName} — ${concept.conceptTitle} #Shorts`.slice(0, 100);
+        const resolvedCaption =
+          draft?.caption?.trim() || `${concept.socialCaption}\n\n${concept.hashtags.join(' ')}`;
+
+        const entryId = activeQueuedEntryId || `ready-${concept.clubId}-${now}`;
+        const entry: PublishedHistoryEntry = {
+          id: entryId,
+          status: 'ready',
+          publishedAt: now,
+          queuedAt: now,
+          dateLabel: formattedDate,
+          clubId: concept.clubId,
+          clubName: concept.clubName,
+          division: concept.division,
+          concept,
+          previewDataUrl: createCompactPreviewDataUrl(concept),
+          coverTheme,
+          coverRevealClub,
+          coverHeadline,
+          title: resolvedTitle,
+          caption: resolvedCaption,
+          narrationVoice,
+          narrationBase64: finalNarration || null,
+          platforms: [],
+          hasRenderedVideo: true,
+          videoExt: videoAsset.ext,
+          videoMimeType: videoAsset.mimeType,
+          videoSizeBytes: videoAsset.blob.size,
+          videoHasNarration: Boolean(videoAsset.hasNarration ?? finalNarration),
+        };
+
+        const updated = await savePublishHistoryEntry(entry, videoAsset.blob);
+        setPublishHistory(updated);
+        setActiveQueuedEntryId(entry.id);
+
+        const nextReadyCount = updated.filter((item) => item.status === 'ready').length;
+        const sizeMb = (videoAsset.blob.size / (1024 * 1024)).toFixed(1);
+        setSavedQueueNotice(
+          `${concept.clubName} salvo na fila (MP4 ${sizeMb} MB${finalNarration ? ' + narração' : ''}) · ${nextReadyCount} pronto${nextReadyCount === 1 ? '' : 's'} p/ postar.`
+        );
+        return true;
+      } catch (err) {
+        setQueueSaveError(
+          err instanceof Error
+            ? err.message
+            : 'Não foi possível salvar o vídeo renderizado na fila.'
+        );
+        return false;
+      } finally {
+        setIsSavingToQueue(false);
+        setQueueSaveStage(null);
+      }
+    },
+    [
+      activeQueuedEntryId,
+      concept,
+      coverHeadline,
+      coverRevealClub,
+      coverTheme,
+      handleGenerateNarration,
+      handleRenderVideo,
+      isRenderingVideo,
+      isSavingToQueue,
+      narrationBase64,
+      narrationEnabled,
+      narrationVoice,
+      recordedVideo,
+    ]
+  );
+
   const handlePublishCompleted = useCallback(
     (payload: PublishCompletedPayload) => {
       const now = Date.now();
@@ -752,9 +923,12 @@ export default function App() {
 
       const finalNarration =
         payload.narrationOverride !== undefined ? payload.narrationOverride : narrationBase64;
+      const finalVideo = payload.videoAsset ?? recordedVideo;
 
+      const entryId = activeQueuedEntryId || payload.jobId || `pub-${concept.clubId}-${now}`;
       const entry: PublishedHistoryEntry = {
-        id: payload.jobId || `pub-${concept.clubId}-${now}`,
+        id: entryId,
+        status: 'published',
         publishedAt: now,
         dateLabel: formattedDate,
         clubId: concept.clubId,
@@ -770,17 +944,46 @@ export default function App() {
         narrationVoice,
         narrationBase64: finalNarration || null,
         platforms: payload.platforms,
+        hasRenderedVideo: Boolean(finalVideo?.blob),
+        videoExt: finalVideo?.ext,
+        videoMimeType: finalVideo?.mimeType,
+        videoSizeBytes: finalVideo?.blob?.size,
+        videoHasNarration: Boolean(finalVideo?.hasNarration ?? finalNarration),
       };
 
-      void savePublishHistoryEntry(entry).then((updated) => {
-        setPublishHistory(updated);
-      });
+      void savePublishHistoryEntry(entry, finalVideo?.blob ?? null)
+        .then((updated) => {
+          setPublishHistory(updated);
+          if (activeQueuedEntryId) {
+            setActiveQueuedEntryId(null);
+          }
+          setSavedQueueNotice(null);
+        })
+        .catch(() => {
+          // Fallback: save metadata without video blob if browser quota is tight
+          void savePublishHistoryEntry({ ...entry, hasRenderedVideo: false }).then((updated) => {
+            setPublishHistory(updated);
+            if (activeQueuedEntryId) {
+              setActiveQueuedEntryId(null);
+            }
+          });
+        });
     },
-    [concept, coverHeadline, coverRevealClub, coverTheme, narrationBase64, narrationVoice]
+    [
+      activeQueuedEntryId,
+      concept,
+      coverHeadline,
+      coverRevealClub,
+      coverTheme,
+      narrationBase64,
+      narrationVoice,
+      recordedVideo,
+    ]
   );
 
   const handleRestorePublishedEntry = useCallback(
-    (entry: PublishedHistoryEntry, destination: 'publicar' | 'estudio') => {
+    async (entry: PublishedHistoryEntry, destination: 'publicar' | 'estudio') => {
+      const token = ++restoreTokenRef.current;
       const club = BRAZILIAN_CLUBS.find((c) => c.id === entry.clubId);
       if (club) {
         setSelectedClub(club);
@@ -796,6 +999,9 @@ export default function App() {
       setCoverHeadline(entry.coverHeadline || '');
       setRecordedVideo(null);
       setRenderError(null);
+      setSavedQueueNotice(null);
+      setQueueSaveError(null);
+      setActiveQueuedEntryId(entry.status === 'ready' ? entry.id : null);
       setCurrentTime(VIDEO_DURATION_SEC);
       setRepostDraft({
         id: `${entry.id}-${Date.now()}`,
@@ -803,15 +1009,44 @@ export default function App() {
         caption: entry.caption,
       });
       navigateToPage(destination);
+
+      if (entry.hasRenderedVideo) {
+        const savedBlob = await getHistoryVideoBlob(entry.id);
+        if (savedBlob && restoreTokenRef.current === token) {
+          setRecordedVideo({
+            blob: savedBlob,
+            ext: entry.videoExt || 'mp4',
+            mimeType: entry.videoMimeType || savedBlob.type || 'video/mp4',
+            clubId: entry.clubId,
+            clubName: entry.clubName,
+            createdAt: entry.publishedAt,
+            hasNarration: entry.videoHasNarration ?? Boolean(entry.narrationBase64),
+          });
+        }
+      }
     },
     [navigateToPage]
   );
 
-  const handleDeleteHistoryEntry = useCallback((id: string) => {
-    void deletePublishHistoryEntry(id).then((updated) => {
-      setPublishHistory(updated);
-    });
-  }, []);
+  const handleDeleteHistoryEntry = useCallback(
+    (id: string) => {
+      if (activeQueuedEntryId === id) {
+        setActiveQueuedEntryId(null);
+      }
+      void deletePublishHistoryEntry(id).then((updated) => {
+        setPublishHistory(updated);
+      });
+    },
+    [activeQueuedEntryId]
+  );
+
+  const openHistoryTab = useCallback(
+    (tab?: ArchiveTabId) => {
+      setHistoryPreferredTab(tab);
+      navigateToPage('historico');
+    },
+    [navigateToPage]
+  );
 
   const isWorkspacePage =
     activePage === 'estudio' || activePage === 'roteiro' || activePage === 'publicar';
@@ -821,7 +1056,10 @@ export default function App() {
     { id: 'roteiro', label: 'Roteiro' },
     { id: 'publicar', label: 'Publicar' },
     { id: 'metricas', label: 'Métricas' },
-    { id: 'historico', label: 'Histórico' },
+    {
+      id: 'historico',
+      label: readyQueueCount > 0 ? `Histórico (${readyQueueCount})` : 'Histórico',
+    },
   ];
 
   return (
@@ -1010,7 +1248,11 @@ export default function App() {
                 coverHeadline={coverHeadline}
                 externalDraft={repostDraft}
                 onPublishCompleted={handlePublishCompleted}
-                onGoToHistory={() => navigateToPage('historico')}
+                onGoToHistory={() => openHistoryTab(readyQueueCount > 0 ? 'ready' : 'published')}
+                onSaveRenderedToQueue={handleSaveRenderedToQueue}
+                isSavingToQueue={isSavingToQueue}
+                queueSaveStage={queueSaveStage}
+                savedQueueNotice={savedQueueNotice}
               />
             </div>
           </div>
@@ -1045,6 +1287,14 @@ export default function App() {
               onRenderVideo={handleRenderVideo}
               onCancelRender={handleCancelRender}
               onGoToPublish={goToPublishSection}
+              onSaveRenderedToQueue={() => handleSaveRenderedToQueue()}
+              isSavingToQueue={isSavingToQueue}
+              queueSaveStage={queueSaveStage}
+              queueSaveError={queueSaveError}
+              savedQueueNotice={savedQueueNotice}
+              readyQueueCount={readyQueueCount}
+              onGoToQueue={() => openHistoryTab('ready')}
+              onDrawNextClub={handleDrawRandom}
             />
           </aside>
         </div>
@@ -1058,12 +1308,14 @@ export default function App() {
         {activePage === 'historico' && (
           <ReferencesAndArchive
             publishHistory={publishHistory}
-            onRepostHistoryEntry={(entry) => handleRestorePublishedEntry(entry, 'publicar')}
-            onEditHistoryEntry={(entry) => handleRestorePublishedEntry(entry, 'estudio')}
+            onRepostHistoryEntry={(entry) => void handleRestorePublishedEntry(entry, 'publicar')}
+            onEditHistoryEntry={(entry) => void handleRestorePublishedEntry(entry, 'estudio')}
             onDeleteHistoryEntry={handleDeleteHistoryEntry}
             archive={archive}
             onLoadArchiveEntry={handleLoadArchiveEntry}
             onDeleteArchiveEntry={handleDeleteArchiveEntry}
+            initialTab={historyPreferredTab}
+            onGoToStudio={() => navigateToPage('estudio')}
           />
         )}
       </main>
