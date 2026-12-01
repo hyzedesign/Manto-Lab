@@ -16,27 +16,138 @@ export function computeSyncedVideoDuration(
   return Math.max(MIN_SYNCED_DURATION_SEC, Math.min(MAX_SYNCED_DURATION_SEC, target));
 }
 
-export async function decodeNarrationDurationSec(base64: string): Promise<number | null> {
-  try {
-    const binaryString = atob(base64);
-    const bytes = new Uint8Array(binaryString.length);
-    for (let i = 0; i < binaryString.length; i++) {
-      bytes[i] = binaryString.charCodeAt(i);
+function base64ToUint8Array(base64: string): Uint8Array {
+  const clean = base64.includes(',') ? base64.slice(base64.indexOf(',') + 1) : base64;
+  const binaryString = atob(clean);
+  const bytes = new Uint8Array(binaryString.length);
+  for (let i = 0; i < binaryString.length; i++) {
+    bytes[i] = binaryString.charCodeAt(i);
+  }
+  return bytes;
+}
+
+interface ParsedWavPcm {
+  sampleRate: number;
+  numChannels: number;
+  bitsPerSample: number;
+  dataOffset: number;
+  dataSize: number;
+}
+
+function parseWavPcmHeader(bytes: Uint8Array): ParsedWavPcm | null {
+  if (bytes.length < 44) return null;
+  if (
+    bytes[0] !== 0x52 || // R
+    bytes[1] !== 0x49 || // I
+    bytes[2] !== 0x46 || // F
+    bytes[3] !== 0x46 || // F
+    bytes[8] !== 0x57 || // W
+    bytes[9] !== 0x41 || // A
+    bytes[10] !== 0x56 || // V
+    bytes[11] !== 0x45 // E
+  ) {
+    return null;
+  }
+
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  let audioFormat = 1;
+  let numChannels = 1;
+  let sampleRate = 24000;
+  let bitsPerSample = 16;
+  let dataOffset = -1;
+  let dataSize = 0;
+
+  let offset = 12;
+  while (offset + 8 <= bytes.length) {
+    const chunkId = String.fromCharCode(
+      bytes[offset],
+      bytes[offset + 1],
+      bytes[offset + 2],
+      bytes[offset + 3]
+    );
+    const chunkSize = view.getUint32(offset + 4, true);
+    const bodyStart = offset + 8;
+
+    if (chunkId === 'fmt ' && bodyStart + 16 <= bytes.length) {
+      audioFormat = view.getUint16(bodyStart, true);
+      numChannels = Math.max(1, view.getUint16(bodyStart + 2, true));
+      sampleRate = view.getUint32(bodyStart + 4, true) || 24000;
+      bitsPerSample = view.getUint16(bodyStart + 14, true) || 16;
+    } else if (chunkId === 'data') {
+      dataOffset = bodyStart;
+      dataSize = Math.min(chunkSize, bytes.length - bodyStart);
+      break;
     }
 
-    // Fast exact WAV RIFF header parser (avoids creating an AudioContext when standard WAV)
-    if (
-      bytes.length > 44 &&
-      bytes[0] === 0x52 &&
-      bytes[1] === 0x49 &&
-      bytes[2] === 0x46 &&
-      bytes[3] === 0x46
-    ) {
-      const view = new DataView(bytes.buffer);
-      const byteRate = view.getUint32(28, true);
-      const dataSize = view.getUint32(40, true);
-      if (byteRate > 0 && dataSize > 0) {
-        return dataSize / byteRate;
+    // Chunks are word-aligned (even byte boundary)
+    offset = bodyStart + chunkSize + (chunkSize % 2);
+  }
+
+  if (audioFormat !== 1 || bitsPerSample !== 16 || dataOffset < 0 || dataSize < 2) {
+    return null;
+  }
+  return { sampleRate, numChannels, bitsPerSample, dataOffset, dataSize };
+}
+
+/**
+ * Deterministically decodes narration audio (WAV PCM, raw L16 PCM, or compressed audio)
+ * into an AudioBuffer that works reliably inside BOTH AudioContext and OfflineAudioContext
+ * across Opera GX, Chrome, Edge, and Safari (including 24kHz Gemini TTS output).
+ */
+async function decodeNarrationToAudioBuffer(
+  ctx: BaseAudioContext,
+  base64: string
+): Promise<AudioBuffer> {
+  const bytes = base64ToUint8Array(base64);
+
+  // Fast, 100% deterministic PCM WAV decode (immune to OfflineAudioContext 24kHz decodeAudioData bugs!)
+  const wav = parseWavPcmHeader(bytes);
+  if (wav) {
+    const bytesPerFrame = wav.numChannels * 2;
+    const numFrames = Math.floor(wav.dataSize / bytesPerFrame);
+    if (numFrames > 0) {
+      const audioBuf = ctx.createBuffer(wav.numChannels, numFrames, wav.sampleRate);
+      const view = new DataView(bytes.buffer, bytes.byteOffset + wav.dataOffset, numFrames * bytesPerFrame);
+      for (let ch = 0; ch < wav.numChannels; ch++) {
+        const channelData = audioBuf.getChannelData(ch);
+        for (let i = 0; i < numFrames; i++) {
+          const sample = view.getInt16((i * wav.numChannels + ch) * 2, true);
+          channelData[i] = sample / 32768;
+        }
+      }
+      return audioBuf;
+    }
+  }
+
+  // Standard Web Audio decode for MP3/OGG/AAC/non-16-bit WAV
+  try {
+    const ab = new ArrayBuffer(bytes.byteLength);
+    new Uint8Array(ab).set(bytes);
+    return await ctx.decodeAudioData(ab);
+  } catch {
+    // Raw 24kHz 16-bit LE mono PCM fallback (if Gemini returned headerless L16 PCM)
+    const numFrames = Math.floor(bytes.length / 2);
+    if (numFrames < 100) {
+      throw new Error('Áudio de narração vazio ou corrompido.');
+    }
+    const audioBuf = ctx.createBuffer(1, numFrames, 24000);
+    const channelData = audioBuf.getChannelData(0);
+    const view = new DataView(bytes.buffer, bytes.byteOffset, numFrames * 2);
+    for (let i = 0; i < numFrames; i++) {
+      channelData[i] = view.getInt16(i * 2, true) / 32768;
+    }
+    return audioBuf;
+  }
+}
+
+export async function decodeNarrationDurationSec(base64: string): Promise<number | null> {
+  try {
+    const bytes = base64ToUint8Array(base64);
+    const wav = parseWavPcmHeader(bytes);
+    if (wav) {
+      const byteRate = wav.sampleRate * wav.numChannels * (wav.bitsPerSample / 8);
+      if (byteRate > 0 && wav.dataSize > 0) {
+        return wav.dataSize / byteRate;
       }
     }
 
@@ -46,7 +157,7 @@ export async function decodeNarrationDurationSec(base64: string): Promise<number
       (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
     const ctx = new AudioCtx();
     try {
-      const decoded = await ctx.decodeAudioData(bytes.buffer.slice(0));
+      const decoded = await decodeNarrationToAudioBuffer(ctx, base64);
       return decoded.duration;
     } finally {
       ctx.close().catch(() => undefined);
@@ -287,50 +398,56 @@ export async function renderStudioAudioBuffer(options: {
   }
 
   if (narrationEnabled && narrationBase64) {
-    try {
-      const binaryString = atob(narrationBase64);
-      const bytes = new Uint8Array(binaryString.length);
-      for (let i = 0; i < binaryString.length; i++) {
-        bytes[i] = binaryString.charCodeAt(i);
-      }
-      const decoded = await offline.decodeAudioData(bytes.buffer.slice(0));
-      const narrationSource = offline.createBufferSource();
-      narrationSource.buffer = decoded;
-      narrationSource.playbackRate.value = 1.0;
+    const decoded = await decodeNarrationToAudioBuffer(offline, narrationBase64);
+    const narrationSource = offline.createBufferSource();
+    narrationSource.buffer = decoded;
+    narrationSource.playbackRate.value = 1.0;
 
-      const highPass = offline.createBiquadFilter();
-      highPass.type = 'highpass';
-      highPass.frequency.value = 78;
+    const highPass = offline.createBiquadFilter();
+    highPass.type = 'highpass';
+    highPass.frequency.value = 78;
 
-      const presenceEq = offline.createBiquadFilter();
-      presenceEq.type = 'peaking';
-      presenceEq.frequency.value = 3300;
-      presenceEq.Q.value = 1.1;
-      presenceEq.gain.value = 2.2;
+    const presenceEq = offline.createBiquadFilter();
+    presenceEq.type = 'peaking';
+    presenceEq.frequency.value = 3300;
+    presenceEq.Q.value = 1.1;
+    presenceEq.gain.value = 2.2;
 
-      const compressor = offline.createDynamicsCompressor();
-      compressor.threshold.value = -16;
-      compressor.knee.value = 12;
-      compressor.ratio.value = 3;
-      compressor.attack.value = 0.008;
-      compressor.release.value = 0.14;
+    const compressor = offline.createDynamicsCompressor();
+    compressor.threshold.value = -16;
+    compressor.knee.value = 12;
+    compressor.ratio.value = 3;
+    compressor.attack.value = 0.008;
+    compressor.release.value = 0.14;
 
-      const voiceGain = offline.createGain();
-      voiceGain.gain.value = 1.08;
+    const voiceGain = offline.createGain();
+    voiceGain.gain.value = 1.08;
 
-      narrationSource.connect(highPass);
-      highPass.connect(presenceEq);
-      presenceEq.connect(compressor);
-      compressor.connect(voiceGain);
-      voiceGain.connect(masterGain);
+    narrationSource.connect(highPass);
+    highPass.connect(presenceEq);
+    presenceEq.connect(compressor);
+    compressor.connect(voiceGain);
+    voiceGain.connect(masterGain);
 
-      narrationSource.start(leadOffsetSec + 0.12);
-    } catch (err) {
-      console.warn('Could not decode narration for offline MP4 render:', err);
+    narrationSource.start(leadOffsetSec + 0.12);
+  }
+
+  const rendered = await offline.startRendering();
+
+  // Safety verification: when narration was requested, verify the rendered buffer is NOT silent!
+  if (narrationEnabled && narrationBase64) {
+    const ch0 = rendered.getChannelData(0);
+    let peak = 0;
+    for (let i = 0; i < ch0.length; i += 64) {
+      const v = Math.abs(ch0[i]);
+      if (v > peak) peak = v;
+    }
+    if (peak < 0.001) {
+      throw new Error('A faixa de narração ficou silenciosa durante a mixagem. Regere a voz e tente novamente.');
     }
   }
 
-  return await offline.startRendering();
+  return rendered;
 }
 
 export async function startStudioAudioEngine(options: {
@@ -401,12 +518,7 @@ export async function startStudioAudioEngine(options: {
   let narrationSource: AudioBufferSourceNode | null = null;
   if (narrationEnabled && narrationBase64) {
     try {
-      const binaryString = atob(narrationBase64);
-      const bytes = new Uint8Array(binaryString.length);
-      for (let i = 0; i < binaryString.length; i++) {
-        bytes[i] = binaryString.charCodeAt(i);
-      }
-      const decoded = await ctx.decodeAudioData(bytes.buffer.slice(0));
+      const decoded = await decodeNarrationToAudioBuffer(ctx, narrationBase64);
       narrationSource = ctx.createBufferSource();
       narrationSource.buffer = decoded;
       // Strict 1.0x playbackRate: never speed up or slow down the voice; video timeline syncs to it!

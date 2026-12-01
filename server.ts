@@ -559,14 +559,55 @@ REGRAS OBRIGATÓRIAS DE DESIGN FUTEBOLÍSTICO:
         }
       }
 
-      const base64Audio = response.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
-      if (!base64Audio) {
+      const inlineData = response.candidates?.[0]?.content?.parts?.[0]?.inlineData;
+      const rawBase64Audio = inlineData?.data;
+      if (!rawBase64Audio) {
         res.status(502).json({ error: 'Não foi possível sintetizar o áudio da narração.' });
         return;
       }
 
+      let finalAudioBuffer = Buffer.from(rawBase64Audio, 'base64');
+      const inlineMime = (inlineData?.mimeType || '').toLowerCase();
+      const hasRiffHeader =
+        finalAudioBuffer.length >= 12 &&
+        finalAudioBuffer.subarray(0, 4).toString('ascii') === 'RIFF' &&
+        finalAudioBuffer.subarray(8, 12).toString('ascii') === 'WAVE';
+
+      // Gemini TTS frequently returns raw 16-bit signed LE PCM (audio/L16;codec=pcm;rate=24000) without a WAV header.
+      // Wrap it into a standard 44-byte RIFF/WAVE header so Web Audio API & OfflineAudioContext decode it cleanly everywhere.
+      if (
+        !hasRiffHeader &&
+        !inlineMime.includes('mpeg') &&
+        !inlineMime.includes('mp3') &&
+        !inlineMime.includes('ogg') &&
+        !inlineMime.includes('mp4')
+      ) {
+        const rateMatch = /rate=(\d+)/i.exec(inlineMime);
+        const sampleRate = rateMatch ? Number.parseInt(rateMatch[1], 10) || 24000 : 24000;
+        const numChannels = 1;
+        const bitsPerSample = 16;
+        const byteRate = sampleRate * numChannels * (bitsPerSample / 8);
+        const blockAlign = numChannels * (bitsPerSample / 8);
+        const dataSize = finalAudioBuffer.length;
+        const wavHeader = Buffer.alloc(44);
+        wavHeader.write('RIFF', 0, 'ascii');
+        wavHeader.writeUInt32LE(36 + dataSize, 4);
+        wavHeader.write('WAVE', 8, 'ascii');
+        wavHeader.write('fmt ', 12, 'ascii');
+        wavHeader.writeUInt32LE(16, 16);
+        wavHeader.writeUInt16LE(1, 20); // PCM
+        wavHeader.writeUInt16LE(numChannels, 22);
+        wavHeader.writeUInt32LE(sampleRate, 24);
+        wavHeader.writeUInt32LE(byteRate, 28);
+        wavHeader.writeUInt16LE(blockAlign, 32);
+        wavHeader.writeUInt16LE(bitsPerSample, 34);
+        wavHeader.write('data', 36, 'ascii');
+        wavHeader.writeUInt32LE(dataSize, 40);
+        finalAudioBuffer = Buffer.concat([wavHeader, finalAudioBuffer]);
+      }
+
       res.json({
-        audioBase64: base64Audio,
+        audioBase64: finalAudioBuffer.toString('base64'),
         mimeType: 'audio/wav',
       });
     } catch (error: unknown) {

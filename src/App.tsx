@@ -486,11 +486,14 @@ export default function App() {
       try {
         const activeAudio =
           opts?.narrationOverride !== undefined ? opts.narrationOverride : narrationBase64;
+        const shouldIncludeNarration = Boolean(
+          activeAudio && (opts?.narrationOverride ? true : narrationEnabled)
+        );
 
         const exported = await exportStudioVideoMp4({
           concept,
           narrationBase64: activeAudio,
-          narrationEnabled: narrationEnabled && Boolean(activeAudio),
+          narrationEnabled: shouldIncludeNarration,
           sfxEnabled,
           coverOptions: {
             theme: coverTheme,
@@ -512,6 +515,7 @@ export default function App() {
           clubId: concept.clubId,
           clubName: concept.clubName,
           createdAt: Date.now(),
+          hasNarration: exported.hasNarration,
         };
         setRecordedVideo(asset);
 

@@ -34,6 +34,7 @@ export interface RecordedVideoAsset {
   clubId: string;
   clubName: string;
   createdAt: number;
+  hasNarration?: boolean;
 }
 
 interface SocialStatusResponse {
@@ -404,11 +405,26 @@ export const SocialPublishPanel: React.FC<SocialPublishPanelProps> = ({
 
     try {
       let videoAsset = videoMatchesConcept ? recordedVideo : null;
+      let freshAudio: string | null | undefined = undefined;
 
-      // If no rendered video for the current draw yet, render it automatically right now!
-      if (!videoAsset) {
-        setPublishStage('Renderizando vídeo MP4 1080×1920...');
-        videoAsset = await onRenderVideo({ autoDownload: false });
+      // Guarantee narration is generated before publishing if not ready yet
+      if (!narrationReady) {
+        setPublishStage('Gerando narração sincronizada...');
+        freshAudio = await onGenerateNarration();
+        if (!freshAudio) {
+          throw new Error(
+            'Não foi possível gerar a narração antes de publicar. Tente clicar em "Gerar Voz" e tente novamente.'
+          );
+        }
+      }
+
+      // Render (or re-render) MP4 with narration guaranteed embedded before uploading
+      if (!videoAsset || videoAsset.hasNarration === false || freshAudio) {
+        setPublishStage('Renderizando vídeo MP4 com narração...');
+        videoAsset = await onRenderVideo({
+          autoDownload: false,
+          narrationOverride: freshAudio,
+        });
         if (!videoAsset) {
           throw new Error('Renderização do vídeo cancelada ou indisponível.');
         }
@@ -944,7 +960,7 @@ export const SocialPublishPanel: React.FC<SocialPublishPanelProps> = ({
                     {isRenderingVideo
                       ? `${renderStageLabel || 'Renderizando...'} (${renderProgress}%)`
                       : videoMatchesConcept && recordedVideo
-                        ? `Pronto · .${recordedVideo.ext} · ${(recordedVideo.blob.size / (1024 * 1024)).toFixed(1)} MB`
+                        ? `Pronto · .${recordedVideo.ext} · ${(recordedVideo.blob.size / (1024 * 1024)).toFixed(1)} MB${recordedVideo.hasNarration ? ' · Com narração' : recordedVideo.hasNarration === false ? ' · Sem narração' : ''}`
                         : 'Aguardando renderização'}
                   </p>
                 </div>

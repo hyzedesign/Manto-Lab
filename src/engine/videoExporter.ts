@@ -16,6 +16,7 @@ export interface ExportedVideoResult {
   mimeType: string;
   durationSec: number;
   encoder: 'webcodecs-mp4' | 'mediarecorder';
+  hasNarration: boolean;
 }
 
 export interface StudioExportOptions {
@@ -246,6 +247,8 @@ async function exportWithWebCodecsMp4(
   }
 
   const target = new ArrayBufferTarget();
+  // Always mux the exact 48kHz stereo WAV audio track on the server via FFmpeg AAC-LC (`-c:a aac`)
+  // instead of browser WebCodecs AudioEncoder (which drops/corrupts AAC on Opera GX & Windows).
   const muxer = new Muxer({
     target,
     video: {
@@ -253,15 +256,6 @@ async function exportWithWebCodecsMp4(
       width: CANVAS_WIDTH,
       height: CANVAS_HEIGHT,
     },
-    ...(audioConfig && renderedAudio
-      ? {
-          audio: {
-            codec: 'aac',
-            sampleRate: AUDIO_SAMPLE_RATE,
-            numberOfChannels: AUDIO_CHANNELS,
-          },
-        }
-      : {}),
     fastStart: 'in-memory',
     firstTimestampBehavior: 'offset',
   });
@@ -278,57 +272,7 @@ async function exportWithWebCodecsMp4(
   });
   videoEncoder.configure(videoConfig);
 
-  let audioEncoder: AudioEncoder | null = null;
-  if (audioConfig && renderedAudio) {
-    audioEncoder = new AudioEncoder({
-      output: (chunk, meta) => {
-        muxer.addAudioChunk(chunk, meta);
-      },
-      error: (err) => {
-        encoderError = err instanceof Error ? err : new Error(String(err));
-      },
-    });
-    audioEncoder.configure(audioConfig);
-
-    // Encode stereo planar float32 PCM audio chunks cleanly in 4096-sample packets
-    onProgress?.(6, 'Codificando áudio AAC...');
-    const left = renderedAudio.getChannelData(0);
-    const right =
-      renderedAudio.numberOfChannels > 1 ? renderedAudio.getChannelData(1) : left;
-    const totalSamples = renderedAudio.length;
-    const chunkSamples = 4096;
-
-    for (let offset = 0; offset < totalSamples; offset += chunkSamples) {
-      if (signal?.aborted) {
-        audioEncoder.close();
-        videoEncoder.close();
-        throw new DOMException('Exportação cancelada.', 'AbortError');
-      }
-      if (encoderError) throw encoderError;
-
-      while (audioEncoder.encodeQueueSize >= 8) {
-        await sleep(5);
-      }
-
-      const frameCount = Math.min(chunkSamples, totalSamples - offset);
-      const planar = new Float32Array(frameCount * AUDIO_CHANNELS);
-      planar.set(left.subarray(offset, offset + frameCount), 0);
-      planar.set(right.subarray(offset, offset + frameCount), frameCount);
-
-      const audioData = new AudioData({
-        format: 'f32-planar',
-        sampleRate: AUDIO_SAMPLE_RATE,
-        numberOfFrames: frameCount,
-        numberOfChannels: AUDIO_CHANNELS,
-        timestamp: Math.round((offset / AUDIO_SAMPLE_RATE) * 1_000_000),
-        data: planar,
-      });
-      audioEncoder.encode(audioData);
-      audioData.close();
-    }
-
-    await audioEncoder.flush();
-  }
+  void audioConfig;
 
   // Dedicated offscreen 1080x1920 canvas (never affected by React re-renders or mobile tab switches)
   const offscreen = document.createElement('canvas');
@@ -337,7 +281,6 @@ async function exportWithWebCodecsMp4(
   const ctx = offscreen.getContext('2d', { alpha: false });
   if (!ctx) {
     videoEncoder.close();
-    audioEncoder?.close();
     throw new Error('Não foi possível inicializar o canvas 1080×1920 de renderização.');
   }
 
@@ -406,11 +349,6 @@ async function exportWithWebCodecsMp4(
     } catch {
       // Ignore close error
     }
-    try {
-      if (audioEncoder && audioEncoder.state !== 'closed') audioEncoder.close();
-    } catch {
-      // Ignore close error
-    }
   }
 
   muxer.finalize();
@@ -419,33 +357,21 @@ async function exportWithWebCodecsMp4(
     throw new Error('O arquivo MP4 gerado ficou incompleto.');
   }
 
-  // On iOS Safari (audioConfig === null), mux the rendered 48kHz stereo WAV audio + H.264 video
-  // on the server with FFmpeg into a 100% YouTube/Facebook/Instagram-certified MP4.
-  // On Desktop/Android (audioConfig !== null), also certify via FFmpeg so every platform accepts it cleanly.
-  const audioWavBlob = !audioConfig && renderedAudio ? encodeAudioBufferToWavBlob(renderedAudio) : null;
-  let finalBlob = rawBlob;
+  // ALWAYS mux our rendered 48kHz stereo WAV audio (narration + foley) with the H.264 video
+  // on the server via FFmpeg into a 100% YouTube/Facebook/Instagram-certified H.264 + AAC-LC MP4!
+  const audioWavBlob = encodeAudioBufferToWavBlob(renderedAudio);
 
-  onProgress?.(98, audioWavBlob ? 'Finalizando áudio AAC e vídeo MP4...' : 'Padronizando MP4 para redes sociais...');
-  try {
-    finalBlob = await finalizeVideoOnServer(rawBlob, 'mp4', audioWavBlob, signal);
-  } catch (err) {
-    if (err instanceof DOMException && err.name === 'AbortError') {
-      throw err;
-    }
-    if (audioWavBlob) {
-      // Without server muxing on iOS Safari, the raw MP4 has no audio track — surface the real error
-      throw err;
-    }
-    console.warn('[videoExporter] Server finalize skipped, using local WebCodecs MP4:', err);
-  }
+  onProgress?.(98, 'Mixando narração AAC-LC no MP4...');
+  const finalBlob = await finalizeVideoOnServer(rawBlob, 'mp4', audioWavBlob, signal);
 
-  onProgress?.(100, 'Vídeo MP4 pronto!');
+  onProgress?.(100, 'Vídeo MP4 com áudio pronto!');
   return {
     blob: finalBlob,
     ext: 'mp4',
     mimeType: 'video/mp4',
     durationSec: totalDurationSec,
     encoder: 'webcodecs-mp4',
+    hasNarration: Boolean(narrationEnabled && narrationBase64),
   };
 }
 
@@ -599,6 +525,7 @@ async function exportWithMediaRecorderFallback(
         mimeType: actualMime,
         durationSec: videoDurationSec,
         encoder: 'mediarecorder',
+        hasNarration: Boolean(narrationEnabled && narrationBase64),
       });
     };
 
@@ -649,6 +576,7 @@ async function exportWithMediaRecorderFallback(
       mimeType: 'video/mp4',
       durationSec: videoDurationSec,
       encoder: 'mediarecorder',
+      hasNarration: Boolean(narrationEnabled && narrationBase64),
     };
   } catch (err) {
     if (err instanceof DOMException && err.name === 'AbortError') {
