@@ -55,13 +55,13 @@ async function findSupportedH264Config(): Promise<VideoEncoderConfig | null> {
     return null;
   }
 
-  // H.264 Level 4.2 / 5.0 profiles strictly compliant with 1080x1920@30fps Instagram/YouTube/Facebook specs
+  // H.264 Main/High Level 4.2 profiles strictly compliant with 1080x1920@30fps Instagram/YouTube/Facebook specs
   const codecCandidates = [
+    'avc1.4D002A', // Main Profile Level 4.2 (most universal for Meta Reels & YouTube)
     'avc1.64002A', // High Profile Level 4.2
-    'avc1.4D002A', // Main Profile Level 4.2
     'avc1.42002A', // Baseline Profile Level 4.2
-    'avc1.640032', // High Profile Level 5.0
     'avc1.4D402A', // Main Constrained Level 4.2
+    'avc1.640032', // High Profile Level 5.0
   ];
 
   const accelModes: HardwareAcceleration[] = ['no-preference', 'prefer-software'];
@@ -72,7 +72,7 @@ async function findSupportedH264Config(): Promise<VideoEncoderConfig | null> {
         codec,
         width: CANVAS_WIDTH,
         height: CANVAS_HEIGHT,
-        bitrate: 6_500_000,
+        bitrate: 4_500_000,
         framerate: EXPORT_FPS,
         hardwareAcceleration,
         avc: { format: 'avc' },
