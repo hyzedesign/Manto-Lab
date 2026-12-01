@@ -404,6 +404,11 @@ function getOrCreateSession(req: Request, res: Response, createIfMissing = true)
   const existingId = verifySignedSessionCookie(cookies[SESSION_COOKIE_NAME]);
   const now = Date.now();
 
+  if (existingId && !memoryVault.sessions[existingId]) {
+    // Multi-worker sync: another Node worker may have updated the encrypted disk vault
+    loadVaultFromDisk();
+  }
+
   if (existingId && memoryVault.sessions[existingId]) {
     const rec = memoryVault.sessions[existingId];
     if (rec.expiresAt > now) {
@@ -647,9 +652,37 @@ interface TempMediaEntry {
   expiresAt: number;
 }
 
+const RUNTIME_SHARED_DIR = path.join(os.tmpdir(), 'manto-lab-runtime');
 const tempMediaStore = new Map<string, TempMediaEntry>();
 const TEMP_MEDIA_TTL_MS = 20 * 60 * 1000; // 20 minutes
 const MAX_TEMP_MEDIA_BYTES = 200 * 1024 * 1024; // 200 MB cap across cached covers/videos
+
+function ensureRuntimeSharedDir(): void {
+  try {
+    if (!fs.existsSync(RUNTIME_SHARED_DIR)) {
+      fs.mkdirSync(RUNTIME_SHARED_DIR, { recursive: true, mode: 0o700 });
+    }
+  } catch {
+    // Ignore if unavailable; RAM cache remains active
+  }
+}
+
+function safeUnlinkFile(filePath: string): void {
+  try {
+    if (fs.existsSync(filePath)) {
+      fs.unlinkSync(filePath);
+    }
+  } catch {
+    // Ignore cleanup errors
+  }
+}
+
+function atomicWriteJson(filePath: string, data: unknown): void {
+  ensureRuntimeSharedDir();
+  const tmpPath = `${filePath}.${crypto.randomBytes(6).toString('hex')}.tmp`;
+  fs.writeFileSync(tmpPath, JSON.stringify(data), { encoding: 'utf8', mode: 0o600 });
+  fs.renameSync(tmpPath, filePath);
+}
 
 function pruneTempMediaStore(incomingBytes = 0): void {
   const now = Date.now();
@@ -657,6 +690,8 @@ function pruneTempMediaStore(incomingBytes = 0): void {
   for (const [k, v] of tempMediaStore.entries()) {
     if (v.expiresAt <= now) {
       tempMediaStore.delete(k);
+      safeUnlinkFile(path.join(RUNTIME_SHARED_DIR, `media-${k}.${v.ext}`));
+      safeUnlinkFile(path.join(RUNTIME_SHARED_DIR, `media-${k}.json`));
     } else {
       totalBytes += v.buffer.length;
     }
@@ -670,8 +705,36 @@ function pruneTempMediaStore(incomingBytes = 0): void {
     const removed = tempMediaStore.get(firstKey);
     if (removed) {
       totalBytes -= removed.buffer.length;
+      safeUnlinkFile(path.join(RUNTIME_SHARED_DIR, `media-${firstKey}.${removed.ext}`));
+      safeUnlinkFile(path.join(RUNTIME_SHARED_DIR, `media-${firstKey}.json`));
     }
     tempMediaStore.delete(firstKey);
+  }
+  // Best-effort cleanup of expired media files created by other worker processes
+  try {
+    if (fs.existsSync(RUNTIME_SHARED_DIR)) {
+      for (const name of fs.readdirSync(RUNTIME_SHARED_DIR)) {
+        const m = /^media-([a-f0-9]{48})\.json$/i.exec(name);
+        if (!m) continue;
+        const metaPath = path.join(RUNTIME_SHARED_DIR, name);
+        try {
+          const meta = JSON.parse(fs.readFileSync(metaPath, 'utf8')) as {
+            ext?: 'jpg' | 'mp4';
+            expiresAt?: number;
+          };
+          if (!meta.expiresAt || meta.expiresAt <= now) {
+            safeUnlinkFile(metaPath);
+            if (meta.ext === 'jpg' || meta.ext === 'mp4') {
+              safeUnlinkFile(path.join(RUNTIME_SHARED_DIR, `media-${m[1]}.${meta.ext}`));
+            }
+          }
+        } catch {
+          safeUnlinkFile(metaPath);
+        }
+      }
+    }
+  } catch {
+    // Ignore directory scan errors
   }
 }
 
@@ -687,13 +750,65 @@ function storeTempMedia(
   }
   pruneTempMediaStore(buffer.length);
   const token = crypto.randomBytes(24).toString('hex');
+  const safeMime = mimeType || (ext === 'mp4' ? 'video/mp4' : 'image/jpeg');
+  const expiresAt = Date.now() + TEMP_MEDIA_TTL_MS;
   tempMediaStore.set(token, {
     buffer,
-    mimeType: mimeType || (ext === 'mp4' ? 'video/mp4' : 'image/jpeg'),
+    mimeType: safeMime,
     ext,
-    expiresAt: Date.now() + TEMP_MEDIA_TTL_MS,
+    expiresAt,
   });
+  // Persist to shared temp directory so multi-worker Hostinger instances all serve the same file
+  try {
+    ensureRuntimeSharedDir();
+    const binPath = path.join(RUNTIME_SHARED_DIR, `media-${token}.${ext}`);
+    const metaPath = path.join(RUNTIME_SHARED_DIR, `media-${token}.json`);
+    fs.writeFileSync(binPath, buffer, { mode: 0o600 });
+    atomicWriteJson(metaPath, { mimeType: safeMime, ext, expiresAt });
+  } catch (err) {
+    console.warn('[socialService] Could not mirror temp media to disk:', err);
+  }
   return `${baseUrl}/api/social/temp-media/${token}.${ext}`;
+}
+
+function readTempMedia(token: string, ext: 'jpg' | 'mp4'): TempMediaEntry | null {
+  if (!/^[a-f0-9]{48}$/i.test(token)) return null;
+  const safeToken = token.toLowerCase();
+  const now = Date.now();
+  const mem = tempMediaStore.get(safeToken);
+  if (mem) {
+    if (mem.ext === ext && mem.expiresAt > now) {
+      return mem;
+    }
+    if (mem.expiresAt <= now) {
+      tempMediaStore.delete(safeToken);
+    }
+  }
+  // Disk fallback for multi-worker Node.js deployments (e.g. Hostinger LiteSpeed/Passenger)
+  try {
+    const metaPath = path.join(RUNTIME_SHARED_DIR, `media-${safeToken}.json`);
+    const binPath = path.join(RUNTIME_SHARED_DIR, `media-${safeToken}.${ext}`);
+    if (!fs.existsSync(metaPath) || !fs.existsSync(binPath)) return null;
+    const meta = JSON.parse(fs.readFileSync(metaPath, 'utf8')) as {
+      mimeType?: string;
+      ext?: 'jpg' | 'mp4';
+      expiresAt?: number;
+    };
+    if (!meta || meta.ext !== ext || !meta.expiresAt || meta.expiresAt <= now) {
+      safeUnlinkFile(metaPath);
+      safeUnlinkFile(binPath);
+      return null;
+    }
+    const buffer = fs.readFileSync(binPath);
+    return {
+      buffer,
+      mimeType: meta.mimeType || (ext === 'mp4' ? 'video/mp4' : 'image/jpeg'),
+      ext,
+      expiresAt: meta.expiresAt,
+    };
+  } catch {
+    return null;
+  }
 }
 
 interface PublishTaskResult {
@@ -723,12 +838,124 @@ const recentPlatformPublishes = new Map<
   { result: PublishTaskResult; expiresAt: number }
 >();
 const PUBLISH_JOB_TTL_MS = 30 * 60 * 1000; // 30 minutes
+const DEDUPE_FILE_PATH = path.join(RUNTIME_SHARED_DIR, 'dedupe.json');
+
+function savePublishJob(job: PublishJob): void {
+  publishJobs.set(job.id, job);
+  try {
+    atomicWriteJson(path.join(RUNTIME_SHARED_DIR, `job-${job.id}.json`), job);
+  } catch {
+    // RAM copy still available
+  }
+}
+
+function loadPublishJob(jobId: string): PublishJob | null {
+  if (!/^[a-f0-9]{32}$/.test(jobId)) return null;
+  const mem = publishJobs.get(jobId) || null;
+  const diskPath = path.join(RUNTIME_SHARED_DIR, `job-${jobId}.json`);
+  try {
+    if (fs.existsSync(diskPath)) {
+      const diskJob = JSON.parse(fs.readFileSync(diskPath, 'utf8')) as PublishJob;
+      if (diskJob && diskJob.id === jobId) {
+        if (!mem || diskJob.updatedAt >= mem.updatedAt) {
+          publishJobs.set(jobId, diskJob);
+          return diskJob;
+        }
+      }
+    }
+  } catch {
+    // Fall back to RAM copy
+  }
+  return mem;
+}
+
+function findRunningJobForSession(
+  sessionId: string,
+  videoHash: string,
+  titleKey: string
+): PublishJob | null {
+  const now = Date.now();
+  const isMatch = (job: PublishJob) =>
+    job.sessionId === sessionId &&
+    job.status === 'running' &&
+    now - job.updatedAt < 5 * 60 * 1000 &&
+    (job.videoHash === videoHash || job.videoHash === titleKey);
+
+  for (const job of publishJobs.values()) {
+    if (isMatch(job)) return job;
+  }
+  try {
+    if (fs.existsSync(RUNTIME_SHARED_DIR)) {
+      for (const name of fs.readdirSync(RUNTIME_SHARED_DIR)) {
+        const m = /^job-([a-f0-9]{32})\.json$/.exec(name);
+        if (!m) continue;
+        const loaded = loadPublishJob(m[1]);
+        if (loaded && isMatch(loaded)) return loaded;
+      }
+    }
+  } catch {
+    // Ignore disk scan errors
+  }
+  return null;
+}
+
+function getRecentPlatformPublish(
+  key: string
+): { result: PublishTaskResult; expiresAt: number } | undefined {
+  const now = Date.now();
+  const mem = recentPlatformPublishes.get(key);
+  if (mem && mem.expiresAt > now) return mem;
+  try {
+    if (fs.existsSync(DEDUPE_FILE_PATH)) {
+      const all = JSON.parse(fs.readFileSync(DEDUPE_FILE_PATH, 'utf8')) as Record<
+        string,
+        { result: PublishTaskResult; expiresAt: number }
+      >;
+      const entry = all[key];
+      if (entry && entry.expiresAt > now) {
+        recentPlatformPublishes.set(key, entry);
+        return entry;
+      }
+    }
+  } catch {
+    // Ignore disk read error
+  }
+  return undefined;
+}
+
+function setRecentPlatformPublish(
+  key: string,
+  result: PublishTaskResult,
+  expiresAt: number
+): void {
+  recentPlatformPublishes.set(key, { result, expiresAt });
+  try {
+    const now = Date.now();
+    let all: Record<string, { result: PublishTaskResult; expiresAt: number }> = {};
+    if (fs.existsSync(DEDUPE_FILE_PATH)) {
+      try {
+        all = JSON.parse(fs.readFileSync(DEDUPE_FILE_PATH, 'utf8')) as typeof all;
+      } catch {
+        all = {};
+      }
+    }
+    const cleaned: typeof all = {};
+    for (const [k, v] of Object.entries(all)) {
+      if (v && v.expiresAt > now) cleaned[k] = v;
+    }
+    cleaned[key] = { result, expiresAt };
+    atomicWriteJson(DEDUPE_FILE_PATH, cleaned);
+  } catch {
+    // Ignore disk write error
+  }
+}
 
 function prunePublishStores(): void {
   const now = Date.now();
   for (const [id, job] of publishJobs.entries()) {
     if (now - job.updatedAt > PUBLISH_JOB_TTL_MS && job.status === 'completed') {
       publishJobs.delete(id);
+      safeUnlinkFile(path.join(RUNTIME_SHARED_DIR, `job-${id}.json`));
     }
   }
   while (publishJobs.size > 50) {
@@ -745,6 +972,25 @@ function prunePublishStores(): void {
     const firstKey = recentPlatformPublishes.keys().next().value;
     if (!firstKey) break;
     recentPlatformPublishes.delete(firstKey);
+  }
+  try {
+    if (fs.existsSync(RUNTIME_SHARED_DIR)) {
+      for (const name of fs.readdirSync(RUNTIME_SHARED_DIR)) {
+        const m = /^job-([a-f0-9]{32})\.json$/.exec(name);
+        if (!m) continue;
+        const jobPath = path.join(RUNTIME_SHARED_DIR, name);
+        try {
+          const parsed = JSON.parse(fs.readFileSync(jobPath, 'utf8')) as PublishJob;
+          if (now - parsed.updatedAt > PUBLISH_JOB_TTL_MS) {
+            safeUnlinkFile(jobPath);
+          }
+        } catch {
+          safeUnlinkFile(jobPath);
+        }
+      }
+    }
+  } catch {
+    // Ignore directory scan errors
   }
 }
 
@@ -1123,17 +1369,132 @@ async function publishToFacebookPage(
   };
 }
 
+/**
+ * Uploads a JPEG cover directly to Meta's own CDN via the connected Facebook Page's unpublished
+ * temporary photo endpoint so Instagram Story (`image_url`) and Reels (`cover_url`) fetch from
+ * `scontent.*.fbcdn.net` in ~1s — completely immune to Hostinger crawler blocks or multi-worker routing.
+ */
+async function uploadCoverToMetaCdn(
+  page: MetaPageInfo,
+  imageBuffer: Buffer,
+  mimeType?: string
+): Promise<{ url: string; photoId: string } | null> {
+  const attemptUpload = async (temporary: boolean): Promise<string | null> => {
+    try {
+      const form = new FormData();
+      form.append('access_token', page.pageAccessToken);
+      form.append('published', 'false');
+      if (temporary) {
+        form.append('temporary', 'true');
+      }
+      form.append(
+        'source',
+        new Blob([new Uint8Array(imageBuffer)], { type: mimeType || 'image/jpeg' }),
+        'manto-lab-cover.jpg'
+      );
+      const res = await fetchWithTimeout(
+        `https://graph.facebook.com/${META_GRAPH_VERSION}/${encodeURIComponent(page.pageId)}/photos`,
+        {
+          method: 'POST',
+          body: form,
+        },
+        30_000
+      );
+      const data = (await res.json().catch(() => ({}))) as { id?: string };
+      return res.ok && data.id ? data.id : null;
+    } catch {
+      return null;
+    }
+  };
+
+  const photoId = (await attemptUpload(true)) || (await attemptUpload(false));
+  if (!photoId) return null;
+
+  try {
+    const infoRes = await fetchWithTimeout(
+      `https://graph.facebook.com/${META_GRAPH_VERSION}/${encodeURIComponent(photoId)}?fields=images,source&access_token=${encodeURIComponent(page.pageAccessToken)}`,
+      {},
+      20_000
+    );
+    const infoData = (await infoRes.json().catch(() => ({}))) as {
+      images?: Array<{ width?: number; height?: number; source?: string }>;
+      source?: string;
+    };
+    const candidates = (infoData.images || [])
+      .filter((img) => typeof img.source === 'string' && /^https:\/\//i.test(img.source))
+      .sort((a, b) => (b.width || 0) * (b.height || 0) - (a.width || 0) * (a.height || 0));
+    const bestUrl =
+      candidates[0]?.source ||
+      (typeof infoData.source === 'string' && /^https:\/\//i.test(infoData.source)
+        ? infoData.source
+        : null);
+    if (bestUrl) {
+      return { url: bestUrl, photoId };
+    }
+  } catch {
+    // Fall back to server temp media URL if Meta photo lookup fails
+  }
+  return null;
+}
+
+async function publishInstagramMediaContainer(
+  igUserId: string,
+  creationId: string,
+  token: string,
+  label: string
+): Promise<string> {
+  let lastMsg = '';
+  for (let attempt = 0; attempt < 2; attempt++) {
+    if (attempt > 0) {
+      await new Promise((r) => setTimeout(r, 3000));
+    }
+    const pubRes = await fetchWithTimeout(
+      `https://graph.facebook.com/${META_GRAPH_VERSION}/${igUserId}/media_publish`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          creation_id: creationId,
+          access_token: token,
+        }),
+      },
+      30_000
+    );
+    const pubData = (await pubRes.json().catch(() => ({}))) as {
+      id?: string;
+      error?: { message?: string; error_user_msg?: string };
+    };
+    if (pubRes.ok && pubData.id) {
+      return pubData.id;
+    }
+    lastMsg =
+      pubData.error?.error_user_msg ||
+      pubData.error?.message ||
+      `Falha ao publicar ${label} no Instagram (${pubRes.status}).`;
+    // Retry once if Meta hasn't propagated the FINISHED container across edge nodes yet
+    if (attempt === 0 && /not available|not ready|try again/i.test(lastMsg)) {
+      continue;
+    }
+    break;
+  }
+  throw new Error(lastMsg || `Falha ao publicar ${label} no Instagram.`);
+}
+
 async function pollAndPublishInstagramReel(
   igUserId: string,
   creationId: string,
   token: string,
   instagramUsername?: string,
-  onStage?: (stage: string) => void
+  onStage?: (stage: string) => void,
+  maxAttempts = 22
 ): Promise<{ id: string; url: string }> {
-  // Poll container processing status (up to ~105s)
   let ready = false;
-  for (let attempt = 0; attempt < 35; attempt++) {
-    onStage?.(`Instagram processando Reel (${(attempt + 1) * 3}s)...`);
+  let lastStatusCode = 'IN_PROGRESS';
+  let lastStatusText = '';
+
+  for (let attempt = 0; attempt < maxAttempts; attempt++) {
+    const elapsed = (attempt + 1) * 3;
+    onStage?.(`Instagram processando Reel (${elapsed}s · ${lastStatusCode})...`);
     await new Promise((r) => setTimeout(r, 3000));
     const statusRes = await fetchWithTimeout(
       `https://graph.facebook.com/${META_GRAPH_VERSION}/${encodeURIComponent(creationId)}?fields=status_code,status&access_token=${encodeURIComponent(token)}`,
@@ -1143,53 +1504,47 @@ async function pollAndPublishInstagramReel(
     const statusData = (await statusRes.json().catch(() => ({}))) as {
       status_code?: string;
       status?: string;
+      error?: { message?: string; error_user_msg?: string };
     };
-    if (statusData.status_code === 'FINISHED' || statusData.status_code === 'PUBLISHED') {
+    if (!statusRes.ok || statusData.error) {
+      throw new Error(
+        statusData.error?.error_user_msg ||
+          statusData.error?.message ||
+          `Instagram retornou erro ao consultar o status do Reel (${statusRes.status}).`
+      );
+    }
+    if (statusData.status_code) {
+      lastStatusCode = statusData.status_code;
+    }
+    if (statusData.status) {
+      lastStatusText = statusData.status;
+    }
+    if (lastStatusCode === 'FINISHED' || lastStatusCode === 'PUBLISHED') {
       ready = true;
       break;
     }
-    if (statusData.status_code === 'ERROR' || statusData.status_code === 'EXPIRED') {
+    if (lastStatusCode === 'ERROR' || lastStatusCode === 'EXPIRED') {
       throw new Error(
-        `Instagram não conseguiu processar o vídeo (${statusData.status || statusData.status_code}).`
+        `Instagram não conseguiu processar o vídeo (${lastStatusText || lastStatusCode}).`
       );
     }
   }
 
   if (!ready) {
-    throw new Error('O processamento do Reel no Instagram excedeu o tempo limite.');
-  }
-
-  // Publish container
-  onStage?.('Publicando Reel no perfil...');
-  const pubRes = await fetchWithTimeout(
-    `https://graph.facebook.com/${META_GRAPH_VERSION}/${igUserId}/media_publish`,
-    {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        creation_id: creationId,
-        access_token: token,
-      }),
-    },
-    30_000
-  );
-
-  const pubData = (await pubRes.json().catch(() => ({}))) as {
-    id?: string;
-    error?: { message?: string };
-  };
-  if (!pubRes.ok || !pubData.id) {
     throw new Error(
-      pubData.error?.message || `Falha ao publicar o Reel no Instagram (${pubRes.status}).`
+      `O processamento do Reel no Instagram excedeu o tempo limite (último status: ${lastStatusCode}${lastStatusText ? ` — ${lastStatusText}` : ''}).`
     );
   }
+
+  onStage?.('Publicando Reel no perfil...');
+  const publishedId = await publishInstagramMediaContainer(igUserId, creationId, token, 'o Reel');
 
   let permalink = instagramUsername
     ? `https://www.instagram.com/${instagramUsername}/reels/`
     : 'https://www.instagram.com/';
   try {
     const linkRes = await fetchWithTimeout(
-      `https://graph.facebook.com/${META_GRAPH_VERSION}/${encodeURIComponent(pubData.id)}?fields=permalink&access_token=${encodeURIComponent(token)}`,
+      `https://graph.facebook.com/${META_GRAPH_VERSION}/${encodeURIComponent(publishedId)}?fields=permalink&access_token=${encodeURIComponent(token)}`,
       {},
       15_000
     );
@@ -1198,10 +1553,10 @@ async function pollAndPublishInstagramReel(
       permalink = linkData.permalink;
     }
   } catch {
-    // fallback profile reels link is fine
+    // Fallback profile reels link is fine
   }
 
-  return { id: pubData.id, url: permalink };
+  return { id: publishedId, url: permalink };
 }
 
 async function publishToInstagramReels(
@@ -1211,6 +1566,7 @@ async function publishToInstagramReels(
   caption: string,
   coverPublicUrl?: string | null,
   videoPublicUrl?: string | null,
+  metaCdnCoverUrl?: string | null,
   onStage?: (stage: string) => void
 ): Promise<{ id: string; url: string; coverApplied: boolean }> {
   onStage?.('Conectando ao Instagram...');
@@ -1231,221 +1587,294 @@ async function publishToInstagramReels(
   const igUserId = encodeURIComponent(page.instagramId);
   const token = page.pageAccessToken;
   const safeCaption = caption.trim().slice(0, 2200);
-  let lastError: Error | null = null;
+  const errors: string[] = [];
 
-  // Primary strategy (public HTTPS server like Hostinger): asynchronous video_url ingestion.
-  // Avoids Meta rupload.facebook.com 400 ProcessingFailedError and supports cover_url cleanly.
-  if (videoPublicUrl) {
-    const coverModes = coverPublicUrl ? [true, false] : [false];
-    for (const useCoverUrl of coverModes) {
-      try {
-        onStage?.(
-          useCoverUrl
-            ? 'Criando Reel com capa no Instagram...'
-            : 'Criando Reel no Instagram (capa 1º quadro)...'
-        );
-        const bodyPayload: Record<string, unknown> = {
-          media_type: 'REELS',
-          video_url: videoPublicUrl,
-          caption: safeCaption,
-          share_to_feed: true,
-          access_token: token,
-        };
-        // Never send cover_url and thumb_offset together
-        if (useCoverUrl && coverPublicUrl) {
-          bodyPayload.cover_url = coverPublicUrl;
-        } else {
-          bodyPayload.thumb_offset = 0;
-        }
-
-        const createRes = await fetchWithTimeout(
-          `https://graph.facebook.com/${META_GRAPH_VERSION}/${igUserId}/media`,
-          {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(bodyPayload),
-          },
-          30_000
-        );
-        const createData = (await createRes.json().catch(() => ({}))) as {
-          id?: string;
-          error?: { message?: string };
-        };
-
-        if (!createRes.ok || !createData.id) {
-          throw new Error(
-            createData.error?.message ||
-              `Instagram não autorizou o container de Reels (${createRes.status}).`
-          );
-        }
-
-        const published = await pollAndPublishInstagramReel(
-          igUserId,
-          createData.id,
-          token,
-          page.instagramUsername,
-          onStage
-        );
-        return { ...published, coverApplied: true };
-      } catch (err) {
-        lastError = err instanceof Error ? err : new Error(String(err));
+  // PRIMARY STRATEGY: Direct binary push to Meta's rupload.facebook.com (upload_type: 'resumable').
+  // Eliminates Meta having to crawl Hostinger completely! Our MP4 is FFmpeg-certified H.264 + AAC-LC + faststart.
+  const resumableCoverModes = metaCdnCoverUrl ? [true, false] : [false];
+  for (const useMetaCover of resumableCoverModes) {
+    try {
+      onStage?.(
+        useMetaCover
+          ? 'Iniciando envio direto do Reel (com capa Meta)...'
+          : 'Iniciando envio direto do Reel (capa 1º quadro)...'
+      );
+      const createPayload: Record<string, unknown> = {
+        media_type: 'REELS',
+        upload_type: 'resumable',
+        caption: safeCaption,
+        share_to_feed: true,
+        access_token: token,
+      };
+      // Never send cover_url and thumb_offset together
+      if (useMetaCover && metaCdnCoverUrl) {
+        createPayload.cover_url = metaCdnCoverUrl;
+      } else {
+        createPayload.thumb_offset = 0;
       }
-    }
-  }
 
-  // Fallback strategy: resumable binary upload (used on localhost or if video_url ingestion fails).
-  // Omit cover_url in resumable mode (uses Frame 0 via thumb_offset: 0) to avoid rupload conflicts.
-  try {
-    onStage?.('Enviando MP4 direto ao servidor do Instagram...');
-    const createRes = await fetchWithTimeout(
-      `https://graph.facebook.com/${META_GRAPH_VERSION}/${igUserId}/media`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          media_type: 'REELS',
-          upload_type: 'resumable',
-          caption: safeCaption,
-          share_to_feed: true,
-          thumb_offset: 0,
-          access_token: token,
-        }),
-      },
-      30_000
-    );
-    const createData = (await createRes.json().catch(() => ({}))) as {
-      id?: string;
-      uri?: string;
-      error?: { message?: string };
-    };
-    if (!createRes.ok || !createData.id || !createData.uri) {
-      throw new Error(
-        createData.error?.message ||
-          `Instagram não autorizou o upload resumível (${createRes.status}).`
-      );
-    }
-
-    const uploadRes = await fetchWithTimeout(
-      createData.uri,
-      {
-        method: 'POST',
-        headers: {
-          Authorization: `OAuth ${token}`,
-          offset: '0',
-          file_size: String(videoBuffer.length),
+      const createRes = await fetchWithTimeout(
+        `https://graph.facebook.com/${META_GRAPH_VERSION}/${igUserId}/media`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(createPayload),
         },
-        body: new Uint8Array(videoBuffer),
-      },
-      120_000
-    );
-
-    if (!uploadRes.ok) {
-      const errText = await uploadRes.text();
-      throw new Error(
-        `Falha ao enviar o vídeo ao Instagram (${uploadRes.status}): ${errText.slice(0, 180)}`
+        30_000
       );
-    }
+      const createData = (await createRes.json().catch(() => ({}))) as {
+        id?: string;
+        uri?: string;
+        error?: { message?: string; error_user_msg?: string };
+      };
+      if (!createRes.ok || !createData.id || !createData.uri) {
+        throw new Error(
+          createData.error?.error_user_msg ||
+            createData.error?.message ||
+            `Instagram não autorizou o envio direto (${createRes.status}).`
+        );
+      }
 
-    const published = await pollAndPublishInstagramReel(
-      igUserId,
-      createData.id,
-      token,
-      page.instagramUsername,
-      onStage
-    );
-    return { ...published, coverApplied: true };
-  } catch (fallbackErr) {
-    if (lastError) {
-      throw lastError;
+      onStage?.('Enviando MP4 direto para os servidores da Meta...');
+      const uploadRes = await fetchWithTimeout(
+        createData.uri,
+        {
+          method: 'POST',
+          headers: {
+            Authorization: `OAuth ${token}`,
+            offset: '0',
+            file_size: String(videoBuffer.length),
+          },
+          body: new Uint8Array(videoBuffer),
+        },
+        120_000
+      );
+
+      const uploadText = await uploadRes.text();
+      let uploadJson: {
+        success?: boolean;
+        message?: string;
+        debug_info?: { message?: string; type?: string };
+      } = {};
+      try {
+        uploadJson = JSON.parse(uploadText) as typeof uploadJson;
+      } catch {
+        // Non-JSON response body
+      }
+
+      if (!uploadRes.ok || uploadJson.success === false) {
+        const detail =
+          uploadJson.debug_info?.message || uploadJson.message || uploadText.slice(0, 180);
+        throw new Error(`Meta recusou o upload do MP4 (${uploadRes.status}): ${detail}`);
+      }
+
+      const published = await pollAndPublishInstagramReel(
+        igUserId,
+        createData.id,
+        token,
+        page.instagramUsername,
+        onStage,
+        22
+      );
+      return { ...published, coverApplied: true };
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      errors.push(msg);
+      // If cover_url mode failed, retry resumable immediately with thumb_offset: 0 (Frame 0 cover)
     }
-    throw fallbackErr;
   }
+
+  // FALLBACK STRATEGY: Disk-backed public HTTPS video_url ingestion (only if direct rupload failed)
+  if (videoPublicUrl) {
+    try {
+      onStage?.('Tentando método alternativo (link seguro do vídeo)...');
+      const preferredCover = metaCdnCoverUrl || coverPublicUrl || null;
+      const bodyPayload: Record<string, unknown> = {
+        media_type: 'REELS',
+        video_url: videoPublicUrl,
+        caption: safeCaption,
+        share_to_feed: true,
+        access_token: token,
+      };
+      if (preferredCover) {
+        bodyPayload.cover_url = preferredCover;
+      } else {
+        bodyPayload.thumb_offset = 0;
+      }
+
+      const createRes = await fetchWithTimeout(
+        `https://graph.facebook.com/${META_GRAPH_VERSION}/${igUserId}/media`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(bodyPayload),
+        },
+        30_000
+      );
+      const createData = (await createRes.json().catch(() => ({}))) as {
+        id?: string;
+        error?: { message?: string; error_user_msg?: string };
+      };
+      if (!createRes.ok || !createData.id) {
+        throw new Error(
+          createData.error?.error_user_msg ||
+            createData.error?.message ||
+            `Instagram não autorizou o container alternativo (${createRes.status}).`
+        );
+      }
+
+      const published = await pollAndPublishInstagramReel(
+        igUserId,
+        createData.id,
+        token,
+        page.instagramUsername,
+        onStage,
+        18
+      );
+      return { ...published, coverApplied: true };
+    } catch (err) {
+      errors.push(err instanceof Error ? err.message : String(err));
+    }
+  }
+
+  throw new Error(
+    errors.filter(Boolean).slice(-2).join(' | ') || 'Falha ao publicar o Reel no Instagram.'
+  );
 }
 
 async function publishToInstagramStory(
   session: SessionRecord,
-  storyImagePublicUrl: string | null
+  storyCoverBuffer: Buffer,
+  storyCoverMimeType?: string,
+  fallbackPublicUrl?: string | null,
+  preUploadedMetaCdnUrl?: string | null,
+  onStage?: (stage: string) => void
 ): Promise<{ id: string; url: string }> {
+  onStage?.('Conectando ao Instagram Stories...');
   await maybeRefreshMetaLongLivedToken(session);
   const page = getSelectedMetaPage(session);
   if (!page.instagramId) {
     throw new Error('Conta Profissional do Instagram não vinculada à Página.');
   }
-  if (!storyImagePublicUrl) {
+
+  let metaCdnUrl = preUploadedMetaCdnUrl || null;
+  if (!metaCdnUrl && storyCoverBuffer.length > 500) {
+    onStage?.('Enviando capa do Story para os servidores da Meta...');
+    const staged = await uploadCoverToMetaCdn(page, storyCoverBuffer, storyCoverMimeType);
+    metaCdnUrl = staged?.url || null;
+  }
+
+  const candidateUrls = [metaCdnUrl, fallbackPublicUrl].filter(
+    (u, idx, arr): u is string => Boolean(u && arr.indexOf(u) === idx)
+  );
+  if (candidateUrls.length === 0) {
     throw new Error(
-      'Stories do Instagram exigem APP_URL pública em HTTPS (configure no servidor Hostinger).'
+      'Não foi possível hospedar a imagem da capa para o Story do Instagram. Reconecte Facebook/Instagram ou verifique APP_URL em HTTPS.'
     );
   }
 
   const igUserId = encodeURIComponent(page.instagramId);
   const token = page.pageAccessToken;
+  const attemptUrls = candidateUrls.length >= 2 ? candidateUrls : [candidateUrls[0], candidateUrls[0]];
+  let lastError = 'Tempo limite excedido ao processar o Story no Instagram.';
 
-  // Step 1: Create STORIES image container
-  const createRes = await fetch(
-    `https://graph.facebook.com/${META_GRAPH_VERSION}/${igUserId}/media`,
-    {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        media_type: 'STORIES',
-        image_url: storyImagePublicUrl,
-        access_token: token,
-      }),
-    }
-  );
-  const createData = (await createRes.json()) as {
-    id?: string;
-    error?: { message?: string };
-  };
-  if (!createRes.ok || !createData.id) {
-    throw new Error(
-      createData.error?.message || `Instagram recusou o container do Story (${createRes.status}).`
-    );
-  }
-
-  // Step 2: Poll image container status (normally completes in 2-6s)
-  let ready = false;
-  for (let attempt = 0; attempt < 15; attempt++) {
-    await new Promise((r) => setTimeout(r, 2000));
-    const statusRes = await fetch(
-      `https://graph.facebook.com/${META_GRAPH_VERSION}/${encodeURIComponent(createData.id)}?fields=status_code,status&access_token=${encodeURIComponent(token)}`
-    );
-    const statusData = (await statusRes.json()) as { status_code?: string; status?: string };
-    if (statusData.status_code === 'FINISHED' || statusData.status_code === 'PUBLISHED') {
-      ready = true;
-      break;
-    }
-    if (statusData.status_code === 'ERROR' || statusData.status_code === 'EXPIRED') {
-      throw new Error(
-        `Instagram não conseguiu processar o Story (${statusData.status || statusData.status_code}).`
+  for (let run = 0; run < attemptUrls.length; run++) {
+    const imageUrl = attemptUrls[run];
+    try {
+      onStage?.(
+        run === 0
+          ? 'Criando Story no Instagram...'
+          : 'Reenviando Story no Instagram (nova tentativa)...'
       );
+
+      // Step 1: Create STORIES image container
+      const createRes = await fetchWithTimeout(
+        `https://graph.facebook.com/${META_GRAPH_VERSION}/${igUserId}/media`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            media_type: 'STORIES',
+            image_url: imageUrl,
+            access_token: token,
+          }),
+        },
+        30_000
+      );
+      const createData = (await createRes.json().catch(() => ({}))) as {
+        id?: string;
+        error?: { message?: string; error_user_msg?: string };
+      };
+      if (!createRes.ok || !createData.id) {
+        throw new Error(
+          createData.error?.error_user_msg ||
+            createData.error?.message ||
+            `Instagram recusou o container do Story (${createRes.status}).`
+        );
+      }
+
+      // Step 2: Poll image container status (completes in 2-6s when using Meta CDN)
+      let ready = false;
+      let lastCode = 'IN_PROGRESS';
+      let lastStatus = '';
+      for (let attempt = 0; attempt < 12; attempt++) {
+        onStage?.(`Instagram processando Story (${(attempt + 1) * 2}s · ${lastCode})...`);
+        await new Promise((r) => setTimeout(r, 2000));
+        const statusRes = await fetchWithTimeout(
+          `https://graph.facebook.com/${META_GRAPH_VERSION}/${encodeURIComponent(createData.id)}?fields=status_code,status&access_token=${encodeURIComponent(token)}`,
+          {},
+          15_000
+        );
+        const statusData = (await statusRes.json().catch(() => ({}))) as {
+          status_code?: string;
+          status?: string;
+          error?: { message?: string; error_user_msg?: string };
+        };
+        if (!statusRes.ok || statusData.error) {
+          throw new Error(
+            statusData.error?.error_user_msg ||
+              statusData.error?.message ||
+              `Instagram retornou erro ao consultar o Story (${statusRes.status}).`
+          );
+        }
+        if (statusData.status_code) lastCode = statusData.status_code;
+        if (statusData.status) lastStatus = statusData.status;
+        if (lastCode === 'FINISHED' || lastCode === 'PUBLISHED') {
+          ready = true;
+          break;
+        }
+        if (lastCode === 'ERROR' || lastCode === 'EXPIRED') {
+          throw new Error(
+            `Instagram não conseguiu processar o Story (${lastStatus || lastCode}).`
+          );
+        }
+      }
+
+      if (!ready) {
+        throw new Error(
+          `Tempo limite excedido ao processar o Story no Instagram (status: ${lastCode}${lastStatus ? ` — ${lastStatus}` : ''}).`
+        );
+      }
+
+      // Step 3: Publish Story
+      onStage?.('Publicando Story no Instagram...');
+      const publishedId = await publishInstagramMediaContainer(
+        igUserId,
+        createData.id,
+        token,
+        'o Story'
+      );
+
+      const storyUrl = page.instagramUsername
+        ? `https://www.instagram.com/stories/${page.instagramUsername}/`
+        : 'https://www.instagram.com/';
+      return { id: publishedId, url: storyUrl };
+    } catch (err) {
+      lastError = err instanceof Error ? err.message : String(err);
     }
   }
-  if (!ready) {
-    throw new Error('Tempo limite excedido ao processar o Story no Instagram.');
-  }
 
-  // Step 3: Publish Story
-  const pubRes = await fetch(
-    `https://graph.facebook.com/${META_GRAPH_VERSION}/${igUserId}/media_publish`,
-    {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        creation_id: createData.id,
-        access_token: token,
-      }),
-    }
-  );
-  const pubData = (await pubRes.json()) as { id?: string; error?: { message?: string } };
-  if (!pubRes.ok || !pubData.id) {
-    throw new Error(pubData.error?.message || `Falha ao publicar Story no Instagram (${pubRes.status}).`);
-  }
-
-  const storyUrl = page.instagramUsername
-    ? `https://www.instagram.com/stories/${page.instagramUsername}/`
-    : 'https://www.instagram.com/';
-  return { id: pubData.id, url: storyUrl };
+  throw new Error(lastError);
 }
 
 async function publishToFacebookStory(
@@ -1466,14 +1895,18 @@ async function publishToFacebookStory(
     'story-misterio-total.jpg'
   );
 
-  const photoRes = await fetch(
+  const photoRes = await fetchWithTimeout(
     `https://graph.facebook.com/${META_GRAPH_VERSION}/${encodeURIComponent(page.pageId)}/photos`,
     {
       method: 'POST',
       body: photoForm,
-    }
+    },
+    30_000
   );
-  const photoData = (await photoRes.json()) as { id?: string; error?: { message?: string } };
+  const photoData = (await photoRes.json().catch(() => ({}))) as {
+    id?: string;
+    error?: { message?: string };
+  };
   if (!photoRes.ok || !photoData.id) {
     throw new Error(
       photoData.error?.message || `Facebook recusou a foto do Story (${photoRes.status}).`
@@ -1481,7 +1914,7 @@ async function publishToFacebookStory(
   }
 
   // Step 2: Publish Photo Story on the Facebook Page
-  const storyRes = await fetch(
+  const storyRes = await fetchWithTimeout(
     `https://graph.facebook.com/${META_GRAPH_VERSION}/${encodeURIComponent(page.pageId)}/photo_stories`,
     {
       method: 'POST',
@@ -1490,9 +1923,10 @@ async function publishToFacebookStory(
         photo_id: photoData.id,
         access_token: page.pageAccessToken,
       }),
-    }
+    },
+    30_000
   );
-  const storyData = (await storyRes.json()) as {
+  const storyData = (await storyRes.json().catch(() => ({}))) as {
     post_id?: string;
     success?: boolean;
     error?: { message?: string };
@@ -1522,11 +1956,8 @@ export function registerSocialRoutes(app: Express): void {
     }
     const token = parsed[1].toLowerCase();
     const ext = parsed[2].toLowerCase() as 'jpg' | 'mp4';
-    const entry = tempMediaStore.get(token);
-    if (!entry || entry.ext !== ext || entry.expiresAt <= Date.now()) {
-      if (entry && entry.expiresAt <= Date.now()) {
-        tempMediaStore.delete(token);
-      }
+    const entry = readTempMedia(token, ext);
+    if (!entry) {
       res.status(404).end();
       return;
     }
@@ -2139,7 +2570,7 @@ export function registerSocialRoutes(app: Express): void {
       res.status(404).json({ error: 'Publicação não encontrada.' });
       return;
     }
-    const job = publishJobs.get(jobId);
+    const job = loadPublishJob(jobId);
     if (!job || job.sessionId !== session.id) {
       res.status(404).json({ error: 'Publicação não encontrada ou expirada.' });
       return;
@@ -2247,20 +2678,15 @@ export function registerSocialRoutes(app: Express): void {
         req.body.forceRepublish === 'true' || req.body.forceRepublish === '1';
 
       // If this exact video (or same title) already has an active running job for this session, attach to it!
-      for (const existingJob of publishJobs.values()) {
-        if (
-          existingJob.sessionId === session.id &&
-          (existingJob.videoHash === videoHash || existingJob.videoHash === titleKey) &&
-          existingJob.status === 'running'
-        ) {
-          res.status(202).json({
-            ok: true,
-            jobId: existingJob.id,
-            status: existingJob.status,
-            results: existingJob.results,
-          });
-          return;
-        }
+      const existingJob = findRunningJobForSession(session.id, videoHash, titleKey);
+      if (existingJob) {
+        res.status(202).json({
+          ok: true,
+          jobId: existingJob.id,
+          status: existingJob.status,
+          results: existingJob.results,
+        });
+        return;
       }
 
       const baseUrl = getAppBaseUrl(req);
@@ -2294,8 +2720,7 @@ export function registerSocialRoutes(app: Express): void {
         const titleDedupeKey = `${session.id}:title:${titleKey}:${taskKey}`;
         const previous =
           !forceRepublish
-            ? recentPlatformPublishes.get(hashDedupeKey) ||
-              recentPlatformPublishes.get(titleDedupeKey)
+            ? getRecentPlatformPublish(hashDedupeKey) || getRecentPlatformPublish(titleDedupeKey)
             : undefined;
         if (previous && previous.expiresAt > now && previous.result.ok) {
           initialResults[taskKey] = {
@@ -2324,7 +2749,7 @@ export function registerSocialRoutes(app: Express): void {
         updatedAt: now,
         results: initialResults,
       };
-      publishJobs.set(jobId, job);
+      savePublishJob(job);
 
       // Respond IMMEDIATELY with 202 Accepted so Hostinger/Cloudflare reverse proxies NEVER time out (504)!
       res.status(202).json({
@@ -2345,20 +2770,16 @@ export function registerSocialRoutes(app: Express): void {
           ...patch,
         };
         job.updatedAt = Date.now();
+        savePublishJob(job);
       };
 
       const recordSuccess = (taskKey: string, finalResult: PublishTaskResult) => {
         job.results[taskKey] = finalResult;
         job.updatedAt = Date.now();
+        savePublishJob(job);
         const expiresAt = Date.now() + PUBLISH_JOB_TTL_MS;
-        recentPlatformPublishes.set(`${session.id}:hash:${videoHash}:${taskKey}`, {
-          result: finalResult,
-          expiresAt,
-        });
-        recentPlatformPublishes.set(`${session.id}:title:${titleKey}:${taskKey}`, {
-          result: finalResult,
-          expiresAt,
-        });
+        setRecentPlatformPublish(`${session.id}:hash:${videoHash}:${taskKey}`, finalResult, expiresAt);
+        setRecentPlatformPublish(`${session.id}:title:${titleKey}:${taskKey}`, finalResult, expiresAt);
       };
 
       const runBackgroundPublish = async () => {
@@ -2394,6 +2815,45 @@ export function registerSocialRoutes(app: Express): void {
               }
             }
             // Still allow image Stories to proceed if requested
+          }
+        }
+
+        // Pre-stage JPEG cover directly onto Meta's own CDN (fbcdn.net) once so both
+        // Instagram Reels cover_url and Instagram Story image_url never depend on Hostinger crawling!
+        let metaCdnCoverUrl: string | null = null;
+        let metaCdnStoryCoverUrl: string | null = null;
+        const needsInstagramCdnCover =
+          (tasksToRun.includes('instagram') || tasksToRun.includes('instagramStory')) &&
+          Boolean(session.meta && session.meta.pages.length > 0);
+        if (needsInstagramCdnCover) {
+          try {
+            await maybeRefreshMetaLongLivedToken(session);
+            const page = getSelectedMetaPage(session);
+            if (coverFile?.buffer && coverFile.buffer.length > 500) {
+              if (tasksToRun.includes('instagramStory')) {
+                updateTask('instagramStory', { stage: 'Hospedando capa nos servidores da Meta...' });
+              }
+              const stagedCover = await uploadCoverToMetaCdn(
+                page,
+                coverFile.buffer,
+                coverFile.mimetype
+              );
+              metaCdnCoverUrl = stagedCover?.url || null;
+            }
+            if (storyCoverFile?.buffer && storyCoverFile.buffer.length > 500) {
+              if (storyCoverFile === coverFile && metaCdnCoverUrl) {
+                metaCdnStoryCoverUrl = metaCdnCoverUrl;
+              } else {
+                const stagedStory = await uploadCoverToMetaCdn(
+                  page,
+                  storyCoverFile.buffer,
+                  storyCoverFile.mimetype
+                );
+                metaCdnStoryCoverUrl = stagedStory?.url || null;
+              }
+            }
+          } catch {
+            // Non-fatal: individual tasks still have fallback paths
           }
         }
 
@@ -2455,6 +2915,7 @@ export function registerSocialRoutes(app: Express): void {
                 caption,
                 coverPublicUrl,
                 videoPublicUrl,
+                metaCdnCoverUrl,
                 (stage) => updateTask('instagram', { stage })
               );
               recordSuccess('instagram', {
@@ -2464,9 +2925,15 @@ export function registerSocialRoutes(app: Express): void {
                 url: r.url,
                 coverApplied: r.coverApplied,
               });
-            } else if (taskKey === 'instagramStory') {
-              updateTask('instagramStory', { stage: 'Publicando Story no Instagram...' });
-              const r = await publishToInstagramStory(session, storyCoverPublicUrl);
+            } else if (taskKey === 'instagramStory' && storyCoverFile?.buffer) {
+              const r = await publishToInstagramStory(
+                session,
+                storyCoverFile.buffer,
+                storyCoverFile.mimetype,
+                storyCoverPublicUrl,
+                metaCdnStoryCoverUrl,
+                (stage) => updateTask('instagramStory', { stage })
+              );
               recordSuccess('instagramStory', {
                 status: 'done',
                 ok: true,
@@ -2511,6 +2978,7 @@ export function registerSocialRoutes(app: Express): void {
       void runBackgroundPublish().finally(() => {
         job.status = 'completed';
         job.updatedAt = Date.now();
+        savePublishJob(job);
       });
     });
   });
