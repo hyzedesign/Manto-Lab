@@ -76,12 +76,24 @@ interface SocialStatusResponse {
 }
 
 interface PublishResultItem {
+  status?: 'pending' | 'running' | 'done' | 'error';
   ok: boolean;
   id?: string;
   url?: string;
   error?: string;
   coverApplied?: boolean;
   note?: string;
+  stage?: string;
+}
+
+async function safeParseJson<T>(res: Response): Promise<T | null> {
+  const raw = await res.text();
+  if (!raw || !raw.trim()) return null;
+  try {
+    return JSON.parse(raw) as T;
+  } catch {
+    return null;
+  }
 }
 
 interface SocialPublishPanelProps {
@@ -152,6 +164,14 @@ export const SocialPublishPanel: React.FC<SocialPublishPanelProps> = ({
   const [showDeployConfig, setShowDeployConfig] = useState(false);
   const [copiedField, setCopiedField] = useState<string | null>(null);
   const videoFileInputRef = useRef<HTMLInputElement | null>(null);
+  const publishingLockRef = useRef(false);
+  const pollAbortRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    return () => {
+      pollAbortRef.current?.abort();
+    };
+  }, []);
 
   useEffect(() => {
     setPostTitle(`${concept.clubName} — ${concept.conceptTitle} #Shorts`.slice(0, 100));
@@ -181,8 +201,10 @@ export const SocialPublishPanel: React.FC<SocialPublishPanelProps> = ({
         credentials: 'include',
       });
       if (!res.ok) return;
-      const data = (await res.json()) as SocialStatusResponse;
-      setStatus(data);
+      const data = await safeParseJson<SocialStatusResponse>(res);
+      if (data) {
+        setStatus(data);
+      }
     } catch {
       // Ignore transient status error
     } finally {
@@ -233,9 +255,11 @@ export const SocialPublishPanel: React.FC<SocialPublishPanelProps> = ({
       const res = await fetch(`/api/auth/${provider}/url`, {
         credentials: 'include',
       });
-      const data = (await res.json()) as { url?: string; error?: string };
-      if (!res.ok || !data.url) {
-        throw new Error(data.error || 'Chaves OAuth não configuradas no servidor.');
+      const data = await safeParseJson<{ url?: string; error?: string }>(res);
+      if (!res.ok || !data?.url) {
+        throw new Error(
+          data?.error || `Não foi possível iniciar a conexão OAuth (HTTP ${res.status}).`
+        );
       }
       const popup = window.open(
         data.url,
@@ -352,16 +376,32 @@ export const SocialPublishPanel: React.FC<SocialPublishPanelProps> = ({
     recordedVideo && recordedVideo.clubId === concept.clubId
   );
 
-  const handlePublish = async () => {
-    setPublishError(null);
-    setPublishResults(null);
+  const handlePublish = async (
+    overridePlatforms?: Array<'youtube' | 'facebook' | 'instagram'>
+  ) => {
+    if (publishingLockRef.current || isPublishing) return;
 
-    if (targetPlatforms.length === 0) {
+    const platformsToSend = overridePlatforms && overridePlatforms.length > 0
+      ? overridePlatforms
+      : targetPlatforms;
+
+    setPublishError(null);
+    if (!overridePlatforms) {
+      setPublishResults(null);
+    }
+
+    if (platformsToSend.length === 0) {
       setPublishError('Conecte e marque pelo menos uma rede social para publicar.');
       return;
     }
 
+    publishingLockRef.current = true;
     setIsPublishing(true);
+
+    pollAbortRef.current?.abort();
+    const pollController = new AbortController();
+    pollAbortRef.current = pollController;
+
     try {
       let videoAsset = videoMatchesConcept ? recordedVideo : null;
 
@@ -401,7 +441,7 @@ export const SocialPublishPanel: React.FC<SocialPublishPanelProps> = ({
             0.92
           );
 
-      setPublishStage('Enviando vídeo, capa e Story às redes selecionadas...');
+      setPublishStage('Enviando arquivo MP4 ao servidor...');
       const form = new FormData();
       form.append(
         'video',
@@ -410,7 +450,7 @@ export const SocialPublishPanel: React.FC<SocialPublishPanelProps> = ({
       );
       form.append('cover', videoCoverBlob, `capa-${concept.clubId}.jpg`);
       form.append('storyCover', storyCoverBlob, `story-misterio-total-${concept.clubId}.jpg`);
-      form.append('platforms', JSON.stringify(targetPlatforms));
+      form.append('platforms', JSON.stringify(platformsToSend));
       form.append('publishStory', publishStory ? 'true' : 'false');
       form.append('title', postTitle);
       form.append('caption', postCaption);
@@ -425,21 +465,96 @@ export const SocialPublishPanel: React.FC<SocialPublishPanelProps> = ({
         body: form,
       });
 
-      const data = (await res.json()) as {
+      const data = await safeParseJson<{
         ok?: boolean;
+        jobId?: string;
+        status?: 'running' | 'completed';
         results?: Record<string, PublishResultItem>;
         error?: string;
-      };
+      }>(res);
+
+      if (!data) {
+        if (res.status === 413) {
+          throw new Error(
+            'O arquivo de vídeo excedeu o limite de upload do servidor. Tente regravar ou encurtar a narração.'
+          );
+        }
+        throw new Error(
+          `O servidor retornou uma resposta inválida ao iniciar a publicação (HTTP ${res.status}). Tente novamente em instantes.`
+        );
+      }
+
+      if (!res.ok && !data.results) {
+        throw new Error(data.error || `Falha ao iniciar publicação (HTTP ${res.status}).`);
+      }
 
       if (data.results) {
-        setPublishResults(data.results);
+        setPublishResults((prev) =>
+          overridePlatforms && prev ? { ...prev, ...data.results } : data.results!
+        );
       }
-      if (!res.ok && !data.results) {
-        throw new Error(data.error || 'Falha ao publicar vídeo.');
+
+      // Poll lightweight status endpoint every 2.5s so Hostinger/Cloudflare proxies NEVER time out (504)!
+      if (data.jobId && data.status !== 'completed') {
+        setPublishStage('Publicando nas redes (acompanhe abaixo)...');
+        let consecutiveErrors = 0;
+
+        for (let tick = 0; tick < 90; tick++) {
+          if (pollController.signal.aborted) break;
+          await new Promise((r) => setTimeout(r, 2500));
+          if (pollController.signal.aborted) break;
+
+          try {
+            const pollRes = await fetch(
+              `/api/social/publish-status/${encodeURIComponent(data.jobId)}`,
+              {
+                credentials: 'include',
+                cache: 'no-store',
+                signal: pollController.signal,
+              }
+            );
+            const pollData = await safeParseJson<{
+              ok?: boolean;
+              status?: 'running' | 'completed';
+              results?: Record<string, PublishResultItem>;
+              error?: string;
+            }>(pollRes);
+
+            if (!pollRes.ok || !pollData) {
+              consecutiveErrors += 1;
+              if (consecutiveErrors >= 6) {
+                throw new Error(
+                  pollData?.error ||
+                    'Perda temporária ao acompanhar a publicação. Confira o status nos seus perfis antes de tentar novamente.'
+                );
+              }
+              continue;
+            }
+
+            consecutiveErrors = 0;
+            if (pollData.results) {
+              setPublishResults((prev) =>
+                overridePlatforms && prev ? { ...prev, ...pollData.results } : pollData.results!
+              );
+            }
+            if (pollData.status === 'completed') {
+              break;
+            }
+          } catch (pollErr) {
+            if (pollController.signal.aborted) break;
+            consecutiveErrors += 1;
+            if (consecutiveErrors >= 6) {
+              throw pollErr;
+            }
+          }
+        }
       }
     } catch (err) {
-      setPublishError(err instanceof Error ? err.message : 'Erro ao enviar vídeo às redes.');
+      if (!(err instanceof DOMException && err.name === 'AbortError')) {
+        setPublishError(err instanceof Error ? err.message : 'Erro ao enviar vídeo às redes.');
+      }
     } finally {
+      publishingLockRef.current = false;
       setIsPublishing(false);
       setPublishStage(null);
     }
@@ -1067,9 +1182,41 @@ export const SocialPublishPanel: React.FC<SocialPublishPanelProps> = ({
 
         {publishResults && (
           <div className="flex flex-col gap-2 bg-[#F8F8F6] border border-[#E4E4E0] rounded-xl p-3.5 overflow-hidden">
-            <span className="text-xs font-semibold text-[#111113]">
-              Resultado da publicação
-            </span>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs font-semibold text-[#111113]">
+                Resultado da publicação
+              </span>
+              {!isPublishing &&
+                (() => {
+                  const failedRetryable = Array.from(
+                    new Set(
+                      Object.entries(publishResults)
+                        .filter(([, r]) => !r.ok && r.status !== 'running')
+                        .map(([k]) =>
+                          k === 'instagramStory'
+                            ? 'instagram'
+                            : k === 'facebookStory'
+                              ? 'facebook'
+                              : k
+                        )
+                        .filter(
+                          (p): p is 'youtube' | 'facebook' | 'instagram' =>
+                            p === 'youtube' || p === 'facebook' || p === 'instagram'
+                        )
+                    )
+                  );
+                  if (failedRetryable.length === 0) return null;
+                  return (
+                    <button
+                      type="button"
+                      onClick={() => void handlePublish(failedRetryable)}
+                      className="text-[11px] font-semibold text-[#2563EB] hover:underline cursor-pointer"
+                    >
+                      Reenviar apenas o que falhou
+                    </button>
+                  );
+                })()}
+            </div>
             {Object.entries(publishResults).map(([platform, r]) => {
               const label =
                 platform === 'youtube'
@@ -1083,6 +1230,7 @@ export const SocialPublishPanel: React.FC<SocialPublishPanelProps> = ({
                         : platform === 'facebookStory'
                           ? 'Story Facebook (Mistério Total)'
                           : platform;
+              const isTaskRunning = r.status === 'running' || r.status === 'pending';
               return (
                 <div
                   key={platform}
@@ -1090,7 +1238,12 @@ export const SocialPublishPanel: React.FC<SocialPublishPanelProps> = ({
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2 min-w-0">
                     <span className="font-medium text-[#111113]">{label}</span>
-                    {r.ok && (
+                    {isTaskRunning ? (
+                      <span className="inline-flex items-center gap-1.5 text-[#2563EB] font-medium shrink-0">
+                        <Loader2 className="w-3 h-3 animate-spin" />
+                        {r.stage || 'Publicando...'}
+                      </span>
+                    ) : r.ok ? (
                       <a
                         href={r.url}
                         target="_blank"
@@ -1105,14 +1258,14 @@ export const SocialPublishPanel: React.FC<SocialPublishPanelProps> = ({
                           : 'Publicado com sucesso'}
                         <ExternalLink className="w-3 h-3" />
                       </a>
-                    )}
+                    ) : null}
                   </div>
-                  {!r.ok && (
+                  {!isTaskRunning && !r.ok && (
                     <span className="text-[#B91C1C] leading-relaxed break-words [overflow-wrap:anywhere]">
                       {r.error || 'Falha ao publicar'}
                     </span>
                   )}
-                  {r.ok && r.note && (
+                  {!isTaskRunning && r.ok && r.note && (
                     <span className="text-[11px] text-[#6B6B72] break-words">{r.note}</span>
                   )}
                 </div>

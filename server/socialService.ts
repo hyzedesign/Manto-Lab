@@ -268,7 +268,23 @@ function isHttpsRequest(req: Request): boolean {
   if (req.secure) return true;
   const xfProto = req.headers['x-forwarded-proto'];
   if (typeof xfProto === 'string' && xfProto.split(',')[0].trim() === 'https') return true;
+  const origin = req.headers.origin;
+  if (typeof origin === 'string' && origin.startsWith('https://')) return true;
   return false;
+}
+
+async function fetchWithTimeout(
+  url: string,
+  init: RequestInit = {},
+  timeoutMs = 45_000
+): Promise<globalThis.Response> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...init, signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 function serializeSessionBackup(session: SessionRecord): string | null {
@@ -675,6 +691,58 @@ function storeTempMedia(
   return `${baseUrl}/api/social/temp-media/${token}.${ext}`;
 }
 
+interface PublishTaskResult {
+  status: 'pending' | 'running' | 'done' | 'error';
+  ok: boolean;
+  id?: string;
+  url?: string;
+  error?: string;
+  coverApplied?: boolean;
+  note?: string;
+  stage?: string;
+}
+
+interface PublishJob {
+  id: string;
+  sessionId: string;
+  videoHash: string;
+  status: 'running' | 'completed';
+  createdAt: number;
+  updatedAt: number;
+  results: Record<string, PublishTaskResult>;
+}
+
+const publishJobs = new Map<string, PublishJob>();
+const recentPlatformPublishes = new Map<
+  string,
+  { result: PublishTaskResult; expiresAt: number }
+>();
+const PUBLISH_JOB_TTL_MS = 30 * 60 * 1000; // 30 minutes
+
+function prunePublishStores(): void {
+  const now = Date.now();
+  for (const [id, job] of publishJobs.entries()) {
+    if (now - job.updatedAt > PUBLISH_JOB_TTL_MS && job.status === 'completed') {
+      publishJobs.delete(id);
+    }
+  }
+  while (publishJobs.size > 50) {
+    const firstKey = publishJobs.keys().next().value;
+    if (!firstKey) break;
+    publishJobs.delete(firstKey);
+  }
+  for (const [key, entry] of recentPlatformPublishes.entries()) {
+    if (entry.expiresAt <= now) {
+      recentPlatformPublishes.delete(key);
+    }
+  }
+  while (recentPlatformPublishes.size > 200) {
+    const firstKey = recentPlatformPublishes.keys().next().value;
+    if (!firstKey) break;
+    recentPlatformPublishes.delete(firstKey);
+  }
+}
+
 async function publishToYouTube(
   session: SessionRecord,
   videoBuffer: Buffer,
@@ -683,10 +751,15 @@ async function publishToYouTube(
   description: string,
   privacyStatus: 'public' | 'unlisted' | 'private',
   coverBuffer?: Buffer,
-  coverMimeType?: string
+  coverMimeType?: string,
+  onStage?: (stage: string) => void
 ): Promise<{ id: string; url: string; coverApplied: boolean; coverNote?: string }> {
+  onStage?.('Autenticando canal YouTube...');
   const accessToken = await getValidYouTubeAccessToken(session);
   const safeTitle = title.trim().slice(0, 100) || 'Manto Lab — Conceito 2D';
+  const safeVideoMime = (mimeType || '').toLowerCase().includes('webm')
+    ? 'video/webm'
+    : 'video/mp4';
   const finalDescription = description.includes('#Shorts')
     ? description.slice(0, 4900)
     : `${description.trim()}\n\n#Shorts`.slice(0, 4900);
@@ -705,7 +778,8 @@ async function publishToYouTube(
   };
 
   // Step 1: Initiate YouTube Resumable Upload
-  const initRes = await fetch(
+  onStage?.('Iniciando envio ao YouTube...');
+  const initRes = await fetchWithTimeout(
     'https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&part=snippet,status',
     {
       method: 'POST',
@@ -713,10 +787,11 @@ async function publishToYouTube(
         Authorization: `Bearer ${accessToken}`,
         'Content-Type': 'application/json; charset=UTF-8',
         'X-Upload-Content-Length': String(videoBuffer.length),
-        'X-Upload-Content-Type': mimeType || 'video/mp4',
+        'X-Upload-Content-Type': safeVideoMime,
       },
       body: JSON.stringify(metadata),
-    }
+    },
+    30_000
   );
 
   if (!initRes.ok) {
@@ -730,16 +805,24 @@ async function publishToYouTube(
   }
 
   // Step 2: Upload video bytes
-  const uploadRes = await fetch(uploadUrl, {
-    method: 'PUT',
-    headers: {
-      'Content-Length': String(videoBuffer.length),
-      'Content-Type': mimeType || 'video/mp4',
+  onStage?.('Enviando vídeo ao YouTube...');
+  const uploadRes = await fetchWithTimeout(
+    uploadUrl,
+    {
+      method: 'PUT',
+      headers: {
+        'Content-Length': String(videoBuffer.length),
+        'Content-Type': safeVideoMime,
+      },
+      body: new Uint8Array(videoBuffer),
     },
-    body: new Uint8Array(videoBuffer),
-  });
+    120_000
+  );
 
-  const result = (await uploadRes.json()) as { id?: string; error?: { message?: string } };
+  const result = (await uploadRes.json().catch(() => ({}))) as {
+    id?: string;
+    error?: { message?: string };
+  };
   if (!uploadRes.ok || !result.id) {
     throw new Error(result.error?.message || `Falha no envio do vídeo ao YouTube (${uploadRes.status}).`);
   }
@@ -748,8 +831,9 @@ async function publishToYouTube(
   let coverApplied = false;
   let coverNote: string | undefined;
   if (coverBuffer && coverBuffer.length > 500) {
+    onStage?.('Aplicando capa no YouTube...');
     try {
-      const thumbRes = await fetch(
+      const thumbRes = await fetchWithTimeout(
         `https://www.googleapis.com/upload/youtube/v3/thumbnails/set?videoId=${encodeURIComponent(result.id)}&uploadType=media`,
         {
           method: 'POST',
@@ -759,7 +843,8 @@ async function publishToYouTube(
             'Content-Length': String(coverBuffer.length),
           },
           body: new Uint8Array(coverBuffer),
-        }
+        },
+        30_000
       );
       if (thumbRes.ok) {
         coverApplied = true;
@@ -801,55 +886,73 @@ async function publishToFacebookPage(
   caption: string,
   coverBuffer?: Buffer,
   coverMimeType?: string,
-  videoPublicUrl?: string | null
+  videoPublicUrl?: string | null,
+  onStage?: (stage: string) => void
 ): Promise<{ id: string; url: string; coverApplied: boolean }> {
+  onStage?.('Conectando à Página do Facebook...');
   await maybeRefreshMetaLongLivedToken(session);
   const page = getSelectedMetaPage(session);
-  const ext = mimeType.includes('webm') ? 'webm' : 'mp4';
+  const isWebm = (mimeType || '').toLowerCase().includes('webm');
+  const ext = isWebm ? 'webm' : 'mp4';
+  const safeVideoMime = isWebm ? 'video/webm' : 'video/mp4';
   const safeTitle = title.trim().slice(0, 120);
   const safeCaption = caption.trim().slice(0, 2200);
   const endpoint = `https://graph-video.facebook.com/${META_GRAPH_VERSION}/${encodeURIComponent(page.pageId)}/videos`;
 
   // Step 1: Upload video WITHOUT legacy deprecated `thumb` field (causes Graph API v21 #100 errors)
+  onStage?.('Enviando vídeo ao Facebook...');
   const form = new FormData();
   form.append('access_token', page.pageAccessToken);
   form.append('title', safeTitle);
   form.append('description', safeCaption);
   form.append(
     'source',
-    new Blob([new Uint8Array(videoBuffer)], { type: mimeType || 'video/mp4' }),
+    new Blob([new Uint8Array(videoBuffer)], { type: safeVideoMime }),
     `manto-lab-9x16.${ext}`
   );
 
   let videoId: string | undefined;
   let lastErrorMsg = '';
 
-  const res = await fetch(endpoint, {
-    method: 'POST',
-    body: form,
-  });
-  const data = (await res.json().catch(() => ({}))) as {
-    id?: string;
-    error?: { message?: string };
-  };
-  if (res.ok && data.id) {
-    videoId = data.id;
-  } else {
-    lastErrorMsg = data.error?.message || `Facebook recusou a publicação (${res.status}).`;
+  try {
+    const res = await fetchWithTimeout(
+      endpoint,
+      {
+        method: 'POST',
+        body: form,
+      },
+      120_000
+    );
+    const data = (await res.json().catch(() => ({}))) as {
+      id?: string;
+      error?: { message?: string };
+    };
+    if (res.ok && data.id) {
+      videoId = data.id;
+    } else {
+      lastErrorMsg = data.error?.message || `Facebook recusou a publicação (${res.status}).`;
+    }
+  } catch (err) {
+    lastErrorMsg = err instanceof Error ? err.message : 'Tempo esgotado no envio ao Facebook.';
   }
 
   // Fallback: if multipart upload failed and we have a public HTTPS MP4 URL, let Facebook pull via file_url
   if (!videoId && videoPublicUrl) {
-    const urlRes = await fetch(endpoint, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        access_token: page.pageAccessToken,
-        title: safeTitle,
-        description: safeCaption,
-        file_url: videoPublicUrl,
-      }),
-    });
+    onStage?.('Reenviando vídeo ao Facebook via link seguro...');
+    const urlRes = await fetchWithTimeout(
+      endpoint,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          access_token: page.pageAccessToken,
+          title: safeTitle,
+          description: safeCaption,
+          file_url: videoPublicUrl,
+        }),
+      },
+      45_000
+    );
     const urlData = (await urlRes.json().catch(() => ({}))) as {
       id?: string;
       error?: { message?: string };
@@ -868,6 +971,7 @@ async function publishToFacebookPage(
   // Step 2: Apply custom cover cleanly via /{video-id}/thumbnails (with short retry while Facebook initializes node)
   let coverApplied = false;
   if (coverBuffer && coverBuffer.length > 500) {
+    onStage?.('Aplicando capa no Facebook...');
     for (let attempt = 0; attempt < 2; attempt++) {
       if (attempt > 0) {
         await new Promise((r) => setTimeout(r, 2000));
@@ -881,12 +985,13 @@ async function publishToFacebookPage(
           new Blob([new Uint8Array(coverBuffer)], { type: coverMimeType || 'image/jpeg' }),
           'capa-sem-spoiler.jpg'
         );
-        const tRes = await fetch(
+        const tRes = await fetchWithTimeout(
           `https://graph.facebook.com/${META_GRAPH_VERSION}/${encodeURIComponent(videoId)}/thumbnails`,
           {
             method: 'POST',
             body: thumbForm,
-          }
+          },
+          30_000
         );
         if (tRes.ok) {
           coverApplied = true;
@@ -909,14 +1014,18 @@ async function pollAndPublishInstagramReel(
   igUserId: string,
   creationId: string,
   token: string,
-  instagramUsername?: string
+  instagramUsername?: string,
+  onStage?: (stage: string) => void
 ): Promise<{ id: string; url: string }> {
   // Poll container processing status (up to ~105s)
   let ready = false;
   for (let attempt = 0; attempt < 35; attempt++) {
+    onStage?.(`Instagram processando Reel (${(attempt + 1) * 3}s)...`);
     await new Promise((r) => setTimeout(r, 3000));
-    const statusRes = await fetch(
-      `https://graph.facebook.com/${META_GRAPH_VERSION}/${encodeURIComponent(creationId)}?fields=status_code,status&access_token=${encodeURIComponent(token)}`
+    const statusRes = await fetchWithTimeout(
+      `https://graph.facebook.com/${META_GRAPH_VERSION}/${encodeURIComponent(creationId)}?fields=status_code,status&access_token=${encodeURIComponent(token)}`,
+      {},
+      20_000
     );
     const statusData = (await statusRes.json().catch(() => ({}))) as {
       status_code?: string;
@@ -938,7 +1047,8 @@ async function pollAndPublishInstagramReel(
   }
 
   // Publish container
-  const pubRes = await fetch(
+  onStage?.('Publicando Reel no perfil...');
+  const pubRes = await fetchWithTimeout(
     `https://graph.facebook.com/${META_GRAPH_VERSION}/${igUserId}/media_publish`,
     {
       method: 'POST',
@@ -947,7 +1057,8 @@ async function pollAndPublishInstagramReel(
         creation_id: creationId,
         access_token: token,
       }),
-    }
+    },
+    30_000
   );
 
   const pubData = (await pubRes.json().catch(() => ({}))) as {
@@ -964,8 +1075,10 @@ async function pollAndPublishInstagramReel(
     ? `https://www.instagram.com/${instagramUsername}/reels/`
     : 'https://www.instagram.com/';
   try {
-    const linkRes = await fetch(
-      `https://graph.facebook.com/${META_GRAPH_VERSION}/${encodeURIComponent(pubData.id)}?fields=permalink&access_token=${encodeURIComponent(token)}`
+    const linkRes = await fetchWithTimeout(
+      `https://graph.facebook.com/${META_GRAPH_VERSION}/${encodeURIComponent(pubData.id)}?fields=permalink&access_token=${encodeURIComponent(token)}`,
+      {},
+      15_000
     );
     const linkData = (await linkRes.json().catch(() => ({}))) as { permalink?: string };
     if (linkData.permalink && /^https:\/\//i.test(linkData.permalink)) {
@@ -984,8 +1097,10 @@ async function publishToInstagramReels(
   mimeType: string,
   caption: string,
   coverPublicUrl?: string | null,
-  videoPublicUrl?: string | null
+  videoPublicUrl?: string | null,
+  onStage?: (stage: string) => void
 ): Promise<{ id: string; url: string; coverApplied: boolean }> {
+  onStage?.('Conectando ao Instagram...');
   await maybeRefreshMetaLongLivedToken(session);
   const page = getSelectedMetaPage(session);
   if (!page.instagramId) {
@@ -994,7 +1109,7 @@ async function publishToInstagramReels(
     );
   }
 
-  if (mimeType.includes('webm')) {
+  if ((mimeType || '').toLowerCase().includes('webm')) {
     throw new Error(
       'O Instagram Reels aceita apenas MP4 (H.264/AAC). Use o botão Renderizar Vídeo MP4 no painel.'
     );
@@ -1011,6 +1126,11 @@ async function publishToInstagramReels(
     const coverModes = coverPublicUrl ? [true, false] : [false];
     for (const useCoverUrl of coverModes) {
       try {
+        onStage?.(
+          useCoverUrl
+            ? 'Criando Reel com capa no Instagram...'
+            : 'Criando Reel no Instagram (capa 1º quadro)...'
+        );
         const bodyPayload: Record<string, unknown> = {
           media_type: 'REELS',
           video_url: videoPublicUrl,
@@ -1025,13 +1145,14 @@ async function publishToInstagramReels(
           bodyPayload.thumb_offset = 0;
         }
 
-        const createRes = await fetch(
+        const createRes = await fetchWithTimeout(
           `https://graph.facebook.com/${META_GRAPH_VERSION}/${igUserId}/media`,
           {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(bodyPayload),
-          }
+          },
+          30_000
         );
         const createData = (await createRes.json().catch(() => ({}))) as {
           id?: string;
@@ -1049,7 +1170,8 @@ async function publishToInstagramReels(
           igUserId,
           createData.id,
           token,
-          page.instagramUsername
+          page.instagramUsername,
+          onStage
         );
         return { ...published, coverApplied: true };
       } catch (err) {
@@ -1061,7 +1183,8 @@ async function publishToInstagramReels(
   // Fallback strategy: resumable binary upload (used on localhost or if video_url ingestion fails).
   // Omit cover_url in resumable mode (uses Frame 0 via thumb_offset: 0) to avoid rupload conflicts.
   try {
-    const createRes = await fetch(
+    onStage?.('Enviando MP4 direto ao servidor do Instagram...');
+    const createRes = await fetchWithTimeout(
       `https://graph.facebook.com/${META_GRAPH_VERSION}/${igUserId}/media`,
       {
         method: 'POST',
@@ -1074,7 +1197,8 @@ async function publishToInstagramReels(
           thumb_offset: 0,
           access_token: token,
         }),
-      }
+      },
+      30_000
     );
     const createData = (await createRes.json().catch(() => ({}))) as {
       id?: string;
@@ -1088,15 +1212,19 @@ async function publishToInstagramReels(
       );
     }
 
-    const uploadRes = await fetch(createData.uri, {
-      method: 'POST',
-      headers: {
-        Authorization: `OAuth ${token}`,
-        offset: '0',
-        file_size: String(videoBuffer.length),
+    const uploadRes = await fetchWithTimeout(
+      createData.uri,
+      {
+        method: 'POST',
+        headers: {
+          Authorization: `OAuth ${token}`,
+          offset: '0',
+          file_size: String(videoBuffer.length),
+        },
+        body: new Uint8Array(videoBuffer),
       },
-      body: new Uint8Array(videoBuffer),
-    });
+      120_000
+    );
 
     if (!uploadRes.ok) {
       const errText = await uploadRes.text();
@@ -1109,7 +1237,8 @@ async function publishToInstagramReels(
       igUserId,
       createData.id,
       token,
-      page.instagramUsername
+      page.instagramUsername,
+      onStage
     );
     return { ...published, coverApplied: true };
   } catch (fallbackErr) {
@@ -1831,7 +1960,33 @@ export function registerSocialRoutes(app: Express): void {
     res.json({ ok: true });
   });
 
-  // --- Direct Multi-Platform Video Publish (YouTube Shorts, Facebook Page, Instagram Reels + Cover + Auto Stories) ---
+  // --- Poll live status of an asynchronous background publish job (strictly scoped to caller's session) ---
+  app.get('/api/social/publish-status/:jobId', (req, res) => {
+    const session = getOrCreateSession(req, res, false);
+    if (!session) {
+      res.status(401).json({ error: 'Sessão expirada. Recarregue a página.' });
+      return;
+    }
+    const jobId = typeof req.params.jobId === 'string' ? req.params.jobId : '';
+    if (!/^[a-f0-9]{32}$/.test(jobId)) {
+      res.status(404).json({ error: 'Publicação não encontrada.' });
+      return;
+    }
+    const job = publishJobs.get(jobId);
+    if (!job || job.sessionId !== session.id) {
+      res.status(404).json({ error: 'Publicação não encontrada ou expirada.' });
+      return;
+    }
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({
+      ok: true,
+      jobId: job.id,
+      status: job.status,
+      results: job.results,
+    });
+  });
+
+  // --- Direct Multi-Platform Video Publish (Instant 202 Async Job — immune to proxy 504 timeouts & duplicate uploads!) ---
   app.post('/api/social/publish', (req, res) => {
     if (!verifyMutationCsrf(req)) {
       res.status(403).json({ error: 'Origem da requisição não autorizada.' });
@@ -1849,9 +2004,12 @@ export function registerSocialRoutes(app: Express): void {
       { name: 'storyCover', maxCount: 1 },
     ]);
 
-    multiUpload(req, res, async (uploadErr: unknown) => {
+    multiUpload(req, res, (uploadErr: unknown) => {
       if (uploadErr) {
-        const msg = uploadErr instanceof Error ? uploadErr.message : 'Erro ao receber os arquivos de publicação.';
+        const msg =
+          uploadErr instanceof Error
+            ? uploadErr.message
+            : 'Erro ao receber os arquivos de publicação.';
         res.status(400).json({ error: msg });
         return;
       }
@@ -1871,9 +2029,13 @@ export function registerSocialRoutes(app: Express): void {
       try {
         const arr = JSON.parse(rawPlatforms);
         if (Array.isArray(arr)) {
-          parsedPlatforms = arr.filter(
-            (p): p is SocialPlatform => p === 'youtube' || p === 'facebook' || p === 'instagram'
-          );
+          const seen = new Set<SocialPlatform>();
+          for (const p of arr) {
+            if ((p === 'youtube' || p === 'facebook' || p === 'instagram') && !seen.has(p)) {
+              seen.add(p);
+              parsedPlatforms.push(p);
+            }
+          }
         }
       } catch {
         res.status(400).json({ error: 'Lista de redes selecionadas inválida.' });
@@ -1901,6 +2063,32 @@ export function registerSocialRoutes(app: Express): void {
         req.body.publishStory === '1' ||
         req.body.publishStory === true;
 
+      prunePublishStores();
+
+      // Deterministic SHA-256 content hash of the exact uploaded video to prevent duplicate uploads
+      const videoHash = crypto
+        .createHash('sha256')
+        .update(file.buffer)
+        .digest('hex')
+        .slice(0, 24);
+
+      // If this exact video already has an active running job for this session, attach to it!
+      for (const existingJob of publishJobs.values()) {
+        if (
+          existingJob.sessionId === session.id &&
+          existingJob.videoHash === videoHash &&
+          existingJob.status === 'running'
+        ) {
+          res.status(202).json({
+            ok: true,
+            jobId: existingJob.id,
+            status: existingJob.status,
+            results: existingJob.results,
+          });
+          return;
+        }
+      }
+
       const baseUrl = getAppBaseUrl(req);
       const isWebmVideo = (file.mimetype || '').toLowerCase().includes('webm');
       const needsPublicVideoUrl =
@@ -1923,138 +2111,180 @@ export function registerSocialRoutes(app: Express): void {
             )
         : null;
 
-      const results: Record<
-        string,
-        {
-          ok: boolean;
-          id?: string;
-          url?: string;
-          error?: string;
-          coverApplied?: boolean;
-          note?: string;
-        }
-      > = {};
-
-      const tasks: Promise<void>[] = [];
-
-      for (const platform of parsedPlatforms) {
-        tasks.push(
-          (async () => {
-            try {
-              if (platform === 'youtube') {
-                const r = await publishToYouTube(
-                  session,
-                  file.buffer,
-                  file.mimetype,
-                  title,
-                  caption,
-                  privacy,
-                  coverFile?.buffer,
-                  coverFile?.mimetype
-                );
-                results.youtube = {
-                  ok: true,
-                  id: r.id,
-                  url: r.url,
-                  coverApplied: r.coverApplied,
-                  note: r.coverNote,
-                };
-              } else if (platform === 'facebook') {
-                const r = await publishToFacebookPage(
-                  session,
-                  file.buffer,
-                  file.mimetype,
-                  title,
-                  caption,
-                  coverFile?.buffer,
-                  coverFile?.mimetype,
-                  videoPublicUrl
-                );
-                results.facebook = {
-                  ok: true,
-                  id: r.id,
-                  url: r.url,
-                  coverApplied: r.coverApplied,
-                };
-              } else if (platform === 'instagram') {
-                const r = await publishToInstagramReels(
-                  session,
-                  file.buffer,
-                  file.mimetype,
-                  caption,
-                  coverPublicUrl,
-                  videoPublicUrl
-                );
-                results.instagram = {
-                  ok: true,
-                  id: r.id,
-                  url: r.url,
-                  coverApplied: r.coverApplied,
-                };
-              }
-            } catch (err) {
-              results[platform] = {
-                ok: false,
-                error: err instanceof Error ? err.message : 'Erro inesperado ao publicar.',
-              };
-            }
-          })()
-        );
-      }
-
-      // Automatic Story publishing using the Mistério Total cover image!
+      const requestedTasks: string[] = [...parsedPlatforms];
       if (publishStory && storyCoverFile?.buffer) {
-        if (parsedPlatforms.includes('instagram')) {
-          tasks.push(
-            (async () => {
-              try {
-                const r = await publishToInstagramStory(session, storyCoverPublicUrl);
-                results.instagramStory = {
-                  ok: true,
-                  id: r.id,
-                  url: r.url,
-                  coverApplied: true,
-                };
-              } catch (err) {
-                results.instagramStory = {
-                  ok: false,
-                  error: err instanceof Error ? err.message : 'Falha ao publicar Story no Instagram.',
-                };
-              }
-            })()
-          );
-        }
+        if (parsedPlatforms.includes('instagram')) requestedTasks.push('instagramStory');
+        if (parsedPlatforms.includes('facebook')) requestedTasks.push('facebookStory');
+      }
 
-        if (parsedPlatforms.includes('facebook')) {
-          tasks.push(
-            (async () => {
-              try {
-                const r = await publishToFacebookStory(
-                  session,
-                  storyCoverFile.buffer,
-                  storyCoverFile.mimetype
-                );
-                results.facebookStory = {
-                  ok: true,
-                  id: r.id,
-                  url: r.url,
-                  coverApplied: true,
-                };
-              } catch (err) {
-                results.facebookStory = {
-                  ok: false,
-                  error: err instanceof Error ? err.message : 'Falha ao publicar Story no Facebook.',
-                };
-              }
-            })()
-          );
+      const now = Date.now();
+      const jobId = crypto.randomBytes(16).toString('hex');
+      const initialResults: Record<string, PublishTaskResult> = {};
+      const tasksToRun: string[] = [];
+
+      for (const taskKey of requestedTasks) {
+        const dedupeKey = `${session.id}:${videoHash}:${taskKey}`;
+        const previous = recentPlatformPublishes.get(dedupeKey);
+        if (previous && previous.expiresAt > now && previous.result.ok) {
+          initialResults[taskKey] = {
+            ...previous.result,
+            status: 'done',
+            note: previous.result.note || 'Já publicado anteriormente (duplicata evitada).',
+          };
+        } else {
+          initialResults[taskKey] = {
+            status: 'running',
+            ok: false,
+            stage: 'Na fila de envio...',
+          };
+          tasksToRun.push(taskKey);
         }
       }
 
-      await Promise.all(tasks);
+      const job: PublishJob = {
+        id: jobId,
+        sessionId: session.id,
+        videoHash,
+        status: tasksToRun.length === 0 ? 'completed' : 'running',
+        createdAt: now,
+        updatedAt: now,
+        results: initialResults,
+      };
+      publishJobs.set(jobId, job);
 
-      const anyOk = Object.values(results).some((r) => r.ok);
-      res.status(anyOk ? 200 : 502).json({ ok: anyOk, results });
+      // Respond IMMEDIATELY with 202 Accepted so Hostinger/Cloudflare reverse proxies NEVER time out (504)!
+      res.status(202).json({
+        ok: true,
+        jobId: job.id,
+        status: job.status,
+        results: job.results,
+      });
+
+      if (tasksToRun.length === 0) {
+        return;
+      }
+
+      // Run all requested platform uploads asynchronously in the background
+      const updateTask = (taskKey: string, patch: Partial<PublishTaskResult>) => {
+        job.results[taskKey] = {
+          ...(job.results[taskKey] || { status: 'running', ok: false }),
+          ...patch,
+        };
+        job.updatedAt = Date.now();
+      };
+
+      const recordSuccess = (taskKey: string, finalResult: PublishTaskResult) => {
+        job.results[taskKey] = finalResult;
+        job.updatedAt = Date.now();
+        recentPlatformPublishes.set(`${session.id}:${videoHash}:${taskKey}`, {
+          result: finalResult,
+          expiresAt: Date.now() + PUBLISH_JOB_TTL_MS,
+        });
+      };
+
+      const runners = tasksToRun.map(async (taskKey) => {
+        try {
+          if (taskKey === 'youtube') {
+            const r = await publishToYouTube(
+              session,
+              file.buffer,
+              file.mimetype,
+              title,
+              caption,
+              privacy,
+              coverFile?.buffer,
+              coverFile?.mimetype,
+              (stage) => updateTask('youtube', { stage })
+            );
+            recordSuccess('youtube', {
+              status: 'done',
+              ok: true,
+              id: r.id,
+              url: r.url,
+              coverApplied: r.coverApplied,
+              note: r.coverNote,
+            });
+          } else if (taskKey === 'facebook') {
+            const r = await publishToFacebookPage(
+              session,
+              file.buffer,
+              file.mimetype,
+              title,
+              caption,
+              coverFile?.buffer,
+              coverFile?.mimetype,
+              videoPublicUrl,
+              (stage) => updateTask('facebook', { stage })
+            );
+            recordSuccess('facebook', {
+              status: 'done',
+              ok: true,
+              id: r.id,
+              url: r.url,
+              coverApplied: r.coverApplied,
+            });
+          } else if (taskKey === 'instagram') {
+            const r = await publishToInstagramReels(
+              session,
+              file.buffer,
+              file.mimetype,
+              caption,
+              coverPublicUrl,
+              videoPublicUrl,
+              (stage) => updateTask('instagram', { stage })
+            );
+            recordSuccess('instagram', {
+              status: 'done',
+              ok: true,
+              id: r.id,
+              url: r.url,
+              coverApplied: r.coverApplied,
+            });
+          } else if (taskKey === 'instagramStory') {
+            updateTask('instagramStory', { stage: 'Publicando Story no Instagram...' });
+            const r = await publishToInstagramStory(session, storyCoverPublicUrl);
+            recordSuccess('instagramStory', {
+              status: 'done',
+              ok: true,
+              id: r.id,
+              url: r.url,
+              coverApplied: true,
+            });
+          } else if (taskKey === 'facebookStory' && storyCoverFile?.buffer) {
+            updateTask('facebookStory', { stage: 'Publicando Story no Facebook...' });
+            const r = await publishToFacebookStory(
+              session,
+              storyCoverFile.buffer,
+              storyCoverFile.mimetype
+            );
+            recordSuccess('facebookStory', {
+              status: 'done',
+              ok: true,
+              id: r.id,
+              url: r.url,
+              coverApplied: true,
+            });
+          }
+        } catch (err) {
+          const msg =
+            err instanceof Error
+              ? err.name === 'AbortError'
+                ? 'Tempo limite esgotado na comunicação com a rede social.'
+                : err.message
+              : 'Erro inesperado ao publicar.';
+          updateTask(taskKey, {
+            status: 'error',
+            ok: false,
+            error: msg,
+            stage: undefined,
+          });
+        }
+      });
+
+      void Promise.allSettled(runners).finally(() => {
+        job.status = 'completed';
+        job.updatedAt = Date.now();
+      });
     });
   });
 
