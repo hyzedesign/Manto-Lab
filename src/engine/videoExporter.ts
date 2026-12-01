@@ -111,9 +111,99 @@ async function findSupportedAacConfig(): Promise<AudioEncoderConfig | null> {
   return null;
 }
 
+function encodeAudioBufferToWavBlob(audioBuffer: AudioBuffer): Blob {
+  const numChannels = Math.min(2, Math.max(1, audioBuffer.numberOfChannels));
+  const sampleRate = audioBuffer.sampleRate;
+  const numFrames = audioBuffer.length;
+  const bytesPerSample = 2;
+  const blockAlign = numChannels * bytesPerSample;
+  const dataSize = numFrames * blockAlign;
+  const buffer = new ArrayBuffer(44 + dataSize);
+  const view = new DataView(buffer);
+
+  const writeStr = (offset: number, str: string) => {
+    for (let i = 0; i < str.length; i++) {
+      view.setUint8(offset + i, str.charCodeAt(i));
+    }
+  };
+
+  writeStr(0, 'RIFF');
+  view.setUint32(4, 36 + dataSize, true);
+  writeStr(8, 'WAVE');
+  writeStr(12, 'fmt ');
+  view.setUint32(16, 16, true); // PCM chunk size
+  view.setUint16(20, 1, true); // PCM format
+  view.setUint16(22, numChannels, true);
+  view.setUint32(24, sampleRate, true);
+  view.setUint32(28, sampleRate * blockAlign, true);
+  view.setUint16(32, blockAlign, true);
+  view.setUint16(34, 16, true); // 16-bit
+  writeStr(36, 'data');
+  view.setUint32(40, dataSize, true);
+
+  const left = audioBuffer.getChannelData(0);
+  const right = numChannels > 1 ? audioBuffer.getChannelData(1) : left;
+
+  let offset = 44;
+  for (let i = 0; i < numFrames; i++) {
+    const sL = Math.max(-1, Math.min(1, left[i]));
+    view.setInt16(offset, sL < 0 ? sL * 0x8000 : sL * 0x7fff, true);
+    offset += 2;
+    if (numChannels > 1) {
+      const sR = Math.max(-1, Math.min(1, right[i]));
+      view.setInt16(offset, sR < 0 ? sR * 0x8000 : sR * 0x7fff, true);
+      offset += 2;
+    }
+  }
+
+  return new Blob([buffer], { type: 'audio/wav' });
+}
+
+async function finalizeVideoOnServer(
+  videoBlob: Blob,
+  ext: 'mp4' | 'webm',
+  audioWavBlob: Blob | null,
+  signal?: AbortSignal
+): Promise<Blob> {
+  const form = new FormData();
+  form.append('video', videoBlob, `raw-studio.${ext}`);
+  if (audioWavBlob) {
+    form.append('audio', audioWavBlob, 'studio-audio.wav');
+  }
+
+  const res = await fetch('/api/video/finalize', {
+    method: 'POST',
+    credentials: 'include',
+    headers: {
+      'X-Requested-With': 'MantoLab',
+    },
+    body: form,
+    signal,
+  });
+
+  if (!res.ok) {
+    let message = `Falha ao padronizar MP4 no servidor (HTTP ${res.status}).`;
+    try {
+      const raw = await res.text();
+      const parsed = JSON.parse(raw) as { error?: string };
+      if (parsed?.error) message = parsed.error;
+    } catch {
+      // keep default message
+    }
+    throw new Error(message);
+  }
+
+  const outBlob = await res.blob();
+  if (outBlob.size < 15_000) {
+    throw new Error('O vídeo MP4 padronizado retornou incompleto.');
+  }
+  return new Blob([outBlob], { type: 'video/mp4' });
+}
+
 /**
  * Deterministic frame-by-frame WebCodecs + mp4-muxer MP4 renderer.
- * - Produces true CFR 30fps H.264 Level 4.2 + AAC 48kHz stereo MP4 with fastStart moov atom.
+ * - Produces true CFR 30fps H.264 + 48kHz stereo audio (muxed locally when AudioEncoder
+ *   exists, or muxed & certified with FFmpeg on server on iOS Safari where AAC AudioEncoder is missing).
  * - Immune to requestAnimationFrame throttling, background tab pausing, or mid-video freezing.
  * - Embeds the spoiler-free cover cleanly as frame 0 (0.033s) as a universal thumbnail guarantee.
  */
@@ -140,18 +230,16 @@ async function exportWithWebCodecsMp4(
   const totalFrames = Math.ceil(totalDurationSec * EXPORT_FPS);
 
   onProgress?.(2, 'Mixando áudio 48kHz...');
-  let renderedAudio: AudioBuffer | null = null;
-  if (audioConfig) {
-    renderedAudio = await renderStudioAudioBuffer({
-      concept,
-      totalDurationSec,
-      leadOffsetSec: coverLeadSec,
-      narrationBase64,
-      narrationEnabled,
-      sfxEnabled,
-      sampleRate: AUDIO_SAMPLE_RATE,
-    });
-  }
+  // Always render the exact stereo 48kHz AudioBuffer (works on iOS Safari too!)
+  const renderedAudio = await renderStudioAudioBuffer({
+    concept,
+    totalDurationSec,
+    leadOffsetSec: coverLeadSec,
+    narrationBase64,
+    narrationEnabled,
+    sfxEnabled,
+    sampleRate: AUDIO_SAMPLE_RATE,
+  });
 
   if (signal?.aborted) {
     throw new DOMException('Exportação cancelada.', 'AbortError');
@@ -326,14 +414,34 @@ async function exportWithWebCodecsMp4(
   }
 
   muxer.finalize();
-  const blob = new Blob([target.buffer], { type: 'video/mp4' });
-  if (blob.size < 10_000) {
+  const rawBlob = new Blob([target.buffer], { type: 'video/mp4' });
+  if (rawBlob.size < 10_000) {
     throw new Error('O arquivo MP4 gerado ficou incompleto.');
+  }
+
+  // On iOS Safari (audioConfig === null), mux the rendered 48kHz stereo WAV audio + H.264 video
+  // on the server with FFmpeg into a 100% YouTube/Facebook/Instagram-certified MP4.
+  // On Desktop/Android (audioConfig !== null), also certify via FFmpeg so every platform accepts it cleanly.
+  const audioWavBlob = !audioConfig && renderedAudio ? encodeAudioBufferToWavBlob(renderedAudio) : null;
+  let finalBlob = rawBlob;
+
+  onProgress?.(98, audioWavBlob ? 'Finalizando áudio AAC e vídeo MP4...' : 'Padronizando MP4 para redes sociais...');
+  try {
+    finalBlob = await finalizeVideoOnServer(rawBlob, 'mp4', audioWavBlob, signal);
+  } catch (err) {
+    if (err instanceof DOMException && err.name === 'AbortError') {
+      throw err;
+    }
+    if (audioWavBlob) {
+      // Without server muxing on iOS Safari, the raw MP4 has no audio track — surface the real error
+      throw err;
+    }
+    console.warn('[videoExporter] Server finalize skipped, using local WebCodecs MP4:', err);
   }
 
   onProgress?.(100, 'Vídeo MP4 pronto!');
   return {
-    blob,
+    blob: finalBlob,
     ext: 'mp4',
     mimeType: 'video/mp4',
     durationSec: totalDurationSec,
@@ -420,7 +528,7 @@ async function exportWithMediaRecorderFallback(
   const { mimeType, ext } = getSafeMediaRecorderMime();
   const chunks: BlobPart[] = [];
 
-  return await new Promise<ExportedVideoResult>((resolve, reject) => {
+  const recorded = await new Promise<ExportedVideoResult>((resolve, reject) => {
     let recorder: MediaRecorder;
     try {
       recorder = new MediaRecorder(combinedStream, {
@@ -485,7 +593,6 @@ async function exportWithMediaRecorderFallback(
       if (settled) return;
       settled = true;
       const blob = new Blob(chunks, { type: actualMime });
-      onProgress?.(100, 'Vídeo pronto!');
       resolve({
         blob,
         ext: actualExt,
@@ -505,7 +612,7 @@ async function exportWithMediaRecorderFallback(
       if (elapsed >= videoDurationSec) {
         renderVideoFrame(ctx, concept, videoDurationSec);
         videoTrack?.requestFrame?.();
-        onProgress?.(99, 'Finalizando gravação...');
+        onProgress?.(96, 'Finalizando gravação...');
         if (timerId !== null) {
           window.clearInterval(timerId);
           timerId = null;
@@ -525,11 +632,31 @@ async function exportWithMediaRecorderFallback(
       videoTrack?.requestFrame?.();
 
       if (frameIndex % 4 === 0) {
-        const pct = Math.min(98, Math.round((elapsed / videoDurationSec) * 98));
+        const pct = Math.min(94, Math.round((elapsed / videoDurationSec) * 94));
         onProgress?.(pct, `Gravando ${elapsed.toFixed(1)}s / ${videoDurationSec.toFixed(1)}s...`);
       }
     }, Math.round(1000 / EXPORT_FPS));
   });
+
+  // Always standardize MediaRecorder output into H.264/AAC faststart MP4 via server FFmpeg
+  onProgress?.(98, 'Convertendo para MP4 compatível (H.264/AAC)...');
+  try {
+    const certifiedBlob = await finalizeVideoOnServer(recorded.blob, recorded.ext, null, signal);
+    onProgress?.(100, 'Vídeo MP4 pronto!');
+    return {
+      blob: certifiedBlob,
+      ext: 'mp4',
+      mimeType: 'video/mp4',
+      durationSec: videoDurationSec,
+      encoder: 'mediarecorder',
+    };
+  } catch (err) {
+    if (err instanceof DOMException && err.name === 'AbortError') {
+      throw err;
+    }
+    onProgress?.(100, 'Vídeo pronto!');
+    return recorded;
+  }
 }
 
 /**
@@ -550,15 +677,15 @@ export async function exportStudioVideoMp4(
     options.narrationEnabled
   );
 
-  // Require BOTH H.264 VideoEncoder and AAC AudioEncoder for WebCodecs MP4.
-  // On iOS Safari, VideoEncoder exists without AAC AudioEncoder — falling back to
-  // native MediaRecorder ("video/mp4") preserves H.264 + AAC audio tracks required by Instagram Reels.
+  // Prefer deterministic WebCodecs H.264 whenever VideoEncoder is available (including iOS Safari!).
+  // When AAC AudioEncoder is unavailable (iOS Safari), exportWithWebCodecsMp4 renders 48kHz WAV
+  // and muxes it with FFmpeg on the server — avoiding iOS Safari's broken MediaRecorder completely.
   const [videoConfig, audioConfig] = await Promise.all([
     findSupportedH264Config(),
     findSupportedAacConfig(),
   ]);
 
-  if (videoConfig && audioConfig) {
+  if (videoConfig) {
     try {
       return await exportWithWebCodecsMp4(options, videoDurationSec, videoConfig, audioConfig);
     } catch (err) {
