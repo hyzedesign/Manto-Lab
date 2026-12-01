@@ -197,7 +197,7 @@ async function startServer() {
 
   app.post('/api/concept', async (req, res) => {
     try {
-      const { club, referenceHint, kitEdition } = req.body as {
+      const { club, referenceHint, kitEdition, activeTemplateId } = req.body as {
         club?: {
           id: string;
           name: string;
@@ -222,6 +222,7 @@ async function startServer() {
         };
         referenceHint?: string;
         kitEdition?: string;
+        activeTemplateId?: string;
       };
 
       if (!club || !club.name) {
@@ -266,6 +267,22 @@ REGRAS OBRIGATÓRIAS DE DESIGN FUTEBOLÍSTICO:
           kitEdition: {
             type: Type.STRING,
             enum: ['tradicional', 'all-black', 'all-white', 'retro', 'futurista'],
+          },
+          templateId: {
+            type: Type.STRING,
+            enum: [
+              'custom',
+              'nike-2002',
+              'adidas-polo-retro',
+              'adidas-2024',
+              'nike-t90',
+              'adidas-teamgeist-06',
+              'adidas-originals-90s',
+              'puma-2024',
+            ],
+            description: activeTemplateId
+              ? `Mantenha exatamente "${activeTemplateId}".`
+              : 'Molde técnico profissional (pode escolher um dos templates oficiais Nike/Adidas/Puma ou "custom").',
           },
           palette: {
             type: Type.OBJECT,

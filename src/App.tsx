@@ -19,12 +19,14 @@ import {
   BrazilianClub,
   Division,
   JerseyConcept,
+  JerseyTemplateId,
   KitEdition,
   NarrationVoice,
   NumberFontStyle,
   ReferenceTemplate,
   SavedConceptEntry,
 } from './types/jersey';
+import { getProTemplateMeta, isProTemplate } from './engine/proTemplates';
 import { ClubDrawPanel } from './components/ClubDrawPanel';
 import { ConceptControls } from './components/ConceptControls';
 import { VideoStage } from './components/VideoStage';
@@ -71,6 +73,7 @@ interface GeminiConceptResponse {
     editionSubtitle: string;
     creativePitch: string;
     kitEdition: KitEdition;
+    templateId?: JerseyTemplateId;
     palette: JerseyConcept['palette'];
     collarStyle: JerseyConcept['collarStyle'];
     panelStyle: JerseyConcept['panelStyle'];
@@ -168,9 +171,22 @@ function migrateLegacyConcept(raw: JerseyConcept): JerseyConcept {
     'pro-grotesque',
   ]);
   const validNumberFonts = new Set(['auto', 'athletic-condensed', ...validFonts]);
+  const validTemplates = new Set<JerseyTemplateId>([
+    'custom',
+    'nike-2002',
+    'adidas-polo-retro',
+    'adidas-2024',
+    'nike-t90',
+    'adidas-teamgeist-06',
+    'adidas-originals-90s',
+    'puma-2024',
+  ]);
 
   return {
     ...raw,
+    templateId: validTemplates.has((c.templateId ?? '') as JerseyTemplateId)
+      ? (raw.templateId as JerseyTemplateId)
+      : 'custom',
     palette: {
       ...raw.palette,
       boardTint: raw.kitEdition === 'all-white' ? '#E5E3DC' : '#ECEBE6',
@@ -342,15 +358,23 @@ export default function App() {
       setRenderError(null);
 
       try {
+        const lockedTemplateId = !reference && isProTemplate(concept.templateId)
+          ? concept.templateId
+          : undefined;
+        const lockedTemplateMeta = getProTemplateMeta(lockedTemplateId);
+
         const res = await fetch('/api/concept', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             club,
             kitEdition: edition ?? 'tradicional',
+            activeTemplateId: lockedTemplateId,
             referenceHint: reference
               ? `${reference.title}: ${reference.subtitle} (gola=${reference.collarStyle}, recorte=${reference.panelStyle}, escudo=${reference.crestPosition})`
-              : undefined,
+              : lockedTemplateMeta
+                ? `Molde oficial travado: ${lockedTemplateMeta.name} (${lockedTemplateMeta.collarNote})`
+                : undefined,
           }),
         });
 
@@ -368,12 +392,17 @@ export default function App() {
           stageCaptions[4].detail = ai.stageHighlights.ctaNote;
         }
 
+        const resolvedTemplateId: JerseyTemplateId = reference
+          ? 'custom'
+          : lockedTemplateId ?? ai.templateId ?? 'custom';
+
         setConcept({
           id: `${club.id}-${Date.now()}`,
           clubId: club.id,
           clubName: club.name,
           division: club.division,
           kitEdition: edition ?? ai.kitEdition ?? 'tradicional',
+          templateId: resolvedTemplateId,
           conceptTitle: ai.conceptTitle,
           editionSubtitle: ai.editionSubtitle,
           creativePitch: ai.creativePitch,
@@ -386,7 +415,11 @@ export default function App() {
           patternStyle: ai.patternStyle,
           detailStyle: ai.detailStyle,
           fontStyle: reference?.fontStyle ?? ai.fontStyle ?? 'pro-grotesque',
-          crestPosition: reference ? reference.crestPosition : ai.crestPosition,
+          crestPosition: reference
+            ? reference.crestPosition
+            : lockedTemplateMeta
+              ? lockedTemplateMeta.defaultCrestPosition
+              : ai.crestPosition,
           crestColorMode: ai.crestColorMode,
           backNumber: ai.backNumber || club.iconicNumber,
           chestWordmark: sanitizeKitWordmark(ai.chestWordmark, club.chestWordmark),
@@ -412,12 +445,23 @@ export default function App() {
         setIsGeneratingConcept(false);
       }
     },
-    []
+    [concept.templateId]
   );
 
   const handleSelectClub = useCallback((club: BrazilianClub) => {
     setSelectedClub(club);
-    setConcept(buildLocalConcept(club));
+    setConcept((prev) => {
+      const base = buildLocalConcept(club);
+      if (isProTemplate(prev.templateId)) {
+        const meta = getProTemplateMeta(prev.templateId);
+        return {
+          ...base,
+          templateId: prev.templateId,
+          crestPosition: meta?.defaultCrestPosition ?? base.crestPosition,
+        };
+      }
+      return base;
+    });
     setNarrationBase64(null);
     setRecordedVideo(null);
     setRenderError(null);

@@ -2,6 +2,17 @@ import { BrazilianClub, FontStyle, JerseyConcept, NumberFontStyle } from '../typ
 import { BRAZILIAN_CLUBS } from '../data/clubs';
 import { drawClubCrest, drawSupplierLogo } from './crestRenderer';
 import { VIDEO_DURATION_SEC } from './studioAudio';
+import {
+  PRO_TEMPLATE_WAYPOINTS,
+  drawProTemplateCollar,
+  drawProTemplateFrontBackHemLip,
+  drawProTemplatePanelsAndSeams,
+  drawProTemplateStitching,
+  getProTemplateMeta,
+  isProTemplate,
+  traceProTemplateSilhouette,
+  traceProTemplateTorsoClip,
+} from './proTemplates';
 
 export const CANVAS_WIDTH = 1080;
 export const CANVAS_HEIGHT = 1920;
@@ -344,14 +355,19 @@ function drawSleeveCuffStripes(
 function drawPatternLayer(
   ctx: CanvasRenderingContext2D,
   concept: JerseyConcept,
-  progress: number
+  progress: number,
+  useProSilhouette = false
 ) {
   if (progress <= 0.01 || concept.patternStyle === 'solid-clean') return;
   const { patternStyle, palette } = concept;
   const p = easeOutCubic(progress);
 
   ctx.save();
-  traceTorsoClip(ctx);
+  if (useProSilhouette) {
+    traceProTemplateTorsoClip(ctx);
+  } else {
+    traceTorsoClip(ctx);
+  }
   ctx.clip();
 
   // Smooth horizontal sweep reveal directly synced with cursor drag across torso
@@ -993,7 +1009,8 @@ function drawFabricFoldsAndShading(
   ctx: CanvasRenderingContext2D,
   concept: JerseyConcept,
   view: 'front' | 'back',
-  progress: number
+  progress: number,
+  useProSilhouette = false
 ) {
   if (progress <= 0.05) return;
   const p = easeOutCubic(progress);
@@ -1002,9 +1019,13 @@ function drawFabricFoldsAndShading(
   const highlightStrength = lum > 0.65 ? 0.45 : lum > 0.2 ? 0.8 : 1.05;
 
   ctx.save();
-  traceJerseySilhouette(ctx);
+  if (useProSilhouette) {
+    traceProTemplateSilhouette(ctx);
+  } else {
+    traceJerseySilhouette(ctx);
+  }
   ctx.clip();
-  ctx.globalAlpha = p;
+  ctx.globalAlpha = useProSilhouette ? p * 0.48 : p;
 
   // 1. Signature Inter Miami style soft diagonal armpit tension folds (Left & Right) — ZERO rectangles!
   for (const dir of [-1, 1] as const) {
@@ -2127,11 +2148,15 @@ function drawBackNameAndNumber(
   }
 }
 
-function drawVectorNodes(ctx: CanvasRenderingContext2D, progress: number) {
-  const count = Math.ceil((SILHOUETTE_WAYPOINTS.length - 1) * clamp01(progress));
+function drawVectorNodes(
+  ctx: CanvasRenderingContext2D,
+  progress: number,
+  waypoints: Array<[number, number]> = SILHOUETTE_WAYPOINTS
+) {
+  const count = Math.ceil((waypoints.length - 1) * clamp01(progress));
   ctx.save();
   for (let i = 0; i < count; i++) {
-    const [x, y] = SILHOUETTE_WAYPOINTS[i];
+    const [x, y] = waypoints[i];
     ctx.fillStyle = '#FFFFFF';
     ctx.strokeStyle = '#2563EB';
     ctx.lineWidth = 2;
@@ -2169,6 +2194,15 @@ export function drawJerseyFlatSketch(
   } = opts;
 
   const club = getClubById(concept.clubId);
+  const proTemplateId = isProTemplate(concept.templateId) ? concept.templateId : null;
+  const proMeta = getProTemplateMeta(concept.templateId);
+  const traceActiveSilhouette = (c: CanvasRenderingContext2D) => {
+    if (proTemplateId) {
+      traceProTemplateSilhouette(c);
+    } else {
+      traceJerseySilhouette(c);
+    }
+  };
 
   ctx.save();
   ctx.imageSmoothingEnabled = true;
@@ -2197,7 +2231,7 @@ export function drawJerseyFlatSketch(
     ctx.shadowColor = 'rgba(15, 15, 18, 0.12)';
     ctx.shadowBlur = 24;
     ctx.shadowOffsetY = 12;
-    traceJerseySilhouette(ctx);
+    traceActiveSilhouette(ctx);
     ctx.fillStyle = concept.palette.primary;
     ctx.globalAlpha = shadowAlpha;
     ctx.fill();
@@ -2207,7 +2241,7 @@ export function drawJerseyFlatSketch(
     ctx.shadowColor = 'rgba(15, 15, 18, 0.08)';
     ctx.shadowBlur = 6;
     ctx.shadowOffsetY = 3;
-    traceJerseySilhouette(ctx);
+    traceActiveSilhouette(ctx);
     ctx.fillStyle = concept.palette.primary;
     ctx.globalAlpha = shadowAlpha;
     ctx.fill();
@@ -2217,7 +2251,7 @@ export function drawJerseyFlatSketch(
   // Base torso/garment fill (radial bloom from drop point!)
   if (baseFillProgress > 0.01) {
     ctx.save();
-    traceJerseySilhouette(ctx);
+    traceActiveSilhouette(ctx);
     ctx.clip();
     const r = 420 * easeOutCubic(baseFillProgress);
     ctx.fillStyle = concept.palette.primary;
@@ -2227,105 +2261,111 @@ export function drawJerseyFlatSketch(
     ctx.restore();
   }
 
-  // Pattern layer (under non-arch panels)
-  if (concept.panelStyle !== 'raglan-arch') {
-    drawPatternLayer(ctx, concept, patternProgress);
-  }
-
-  // Panel cut layer & lateral contour seams
-  drawPanelCutLayer(ctx, concept, view, panelFillProgress, lateralDrawProgress);
-
-  // Structural athletic details
-  drawDetailLayer(ctx, concept, view, detailProgress);
-
-  // Coordinated sleeve cuffs
-  drawSleeveCuffStripes(ctx, concept, Math.max(panelFillProgress, collarProgress * 0.6));
-
-  // Realistic 2D flat-lay cloth folds, underarm creases & soft studio shading (never flat/chapada!)
-  drawFabricFoldsAndShading(ctx, concept, view, baseFillProgress);
-
-  // Tailored double-needle stitching on bottom hem AND sleeve cuffs + authentic woven hem jock-tag
-  if (outlineProgress > 0.85) {
-    ctx.save();
-    traceJerseySilhouette(ctx);
-    ctx.clip();
-
-    const stitchColor =
-      hexLuminance(concept.palette.primary) < 0.12
-        ? 'rgba(255, 255, 255, 0.24)'
-        : 'rgba(20, 20, 24, 0.52)';
-    ctx.strokeStyle = stitchColor;
-    ctx.lineWidth = 1.35;
-    ctx.setLineDash([4, 3]);
-    ctx.beginPath();
-    // Bottom hem twin-needle stitch
-    ctx.moveTo(-142, 203.5);
-    ctx.lineTo(142, 203.5);
-    ctx.moveTo(-142, 208);
-    ctx.lineTo(142, 208);
-    ctx.stroke();
-
-    // Sleeve cuff twin-needle topstitch (parallel to each sleeve opening)
-    ctx.strokeStyle =
-      hexLuminance(concept.palette.collar) < 0.14
-        ? 'rgba(255, 255, 255, 0.22)'
-        : 'rgba(20, 20, 24, 0.38)';
-    ctx.lineWidth = 1.15;
-    ctx.setLineDash([3.5, 2.8]);
-    for (const dir of [-1, 1] as const) {
-      ctx.beginPath();
-      ctx.moveTo(dir * 238, -96);
-      ctx.lineTo(dir * 194, 4);
-      ctx.moveTo(dir * 234, -98);
-      ctx.lineTo(dir * 190, 2);
-      ctx.stroke();
-    }
-    ctx.setLineDash([]);
-
-    // Authentic woven hem jock-tag on front lower-right hem (subtle studio craftsmanship)
-    if (view === 'front' && baseFillProgress > 0.7) {
-      const tagX = 100;
-      const tagY = 183;
-      const tagW = 28;
-      const tagH = 12;
-      const tagBg =
-        concept.kitEdition === 'all-black'
-          ? '#1F1F24'
-          : concept.kitEdition === 'all-white'
-            ? '#ECEBE5'
-            : '#161619';
-      const tagBorder =
-        concept.kitEdition === 'all-black'
-          ? '#4A4A54'
-          : concept.kitEdition === 'all-white'
-            ? '#B5B2A8'
-            : '#D6A83A';
-      ctx.globalAlpha = clamp01((baseFillProgress - 0.7) / 0.3) * 0.92;
-      ctx.fillStyle = tagBg;
-      ctx.beginPath();
-      ctx.roundRect(tagX, tagY, tagW, tagH, 2.2);
-      ctx.fill();
-      ctx.strokeStyle = tagBorder;
-      ctx.lineWidth = 1.1;
-      ctx.stroke();
-
-      ctx.fillStyle = tagBorder;
-      ctx.fillRect(tagX + 4, tagY + 4, 5, 4);
-      ctx.fillRect(tagX + 11.5, tagY + 4.4, 12, 1.3);
-      ctx.fillRect(tagX + 11.5, tagY + 7.1, 8.5, 1.2);
+  if (proTemplateId) {
+    // Official pro template pipeline: unaltered brand panels, sleeves, cuffs, back hem lip & stitching
+    drawPatternLayer(ctx, concept, patternProgress, true);
+    drawProTemplatePanelsAndSeams(
+      ctx,
+      concept,
+      proTemplateId,
+      view,
+      panelFillProgress,
+      lateralDrawProgress
+    );
+    drawProTemplateFrontBackHemLip(ctx, concept, view, baseFillProgress);
+    drawFabricFoldsAndShading(ctx, concept, view, baseFillProgress, true);
+    drawProTemplateStitching(ctx, concept, view, outlineProgress, baseFillProgress);
+  } else {
+    // Custom atelier pipeline
+    if (concept.panelStyle !== 'raglan-arch') {
+      drawPatternLayer(ctx, concept, patternProgress, false);
     }
 
-    ctx.restore();
+    drawPanelCutLayer(ctx, concept, view, panelFillProgress, lateralDrawProgress);
+    drawDetailLayer(ctx, concept, view, detailProgress);
+    drawSleeveCuffStripes(ctx, concept, Math.max(panelFillProgress, collarProgress * 0.6));
+    drawFabricFoldsAndShading(ctx, concept, view, baseFillProgress, false);
+
+    // Tailored double-needle stitching on bottom hem AND sleeve cuffs + authentic woven hem jock-tag
+    if (outlineProgress > 0.85) {
+      ctx.save();
+      traceJerseySilhouette(ctx);
+      ctx.clip();
+
+      const stitchColor =
+        hexLuminance(concept.palette.primary) < 0.12
+          ? 'rgba(255, 255, 255, 0.24)'
+          : 'rgba(20, 20, 24, 0.52)';
+      ctx.strokeStyle = stitchColor;
+      ctx.lineWidth = 1.35;
+      ctx.setLineDash([4, 3]);
+      ctx.beginPath();
+      ctx.moveTo(-142, 203.5);
+      ctx.lineTo(142, 203.5);
+      ctx.moveTo(-142, 208);
+      ctx.lineTo(142, 208);
+      ctx.stroke();
+
+      ctx.strokeStyle =
+        hexLuminance(concept.palette.collar) < 0.14
+          ? 'rgba(255, 255, 255, 0.22)'
+          : 'rgba(20, 20, 24, 0.38)';
+      ctx.lineWidth = 1.15;
+      ctx.setLineDash([3.5, 2.8]);
+      for (const dir of [-1, 1] as const) {
+        ctx.beginPath();
+        ctx.moveTo(dir * 238, -96);
+        ctx.lineTo(dir * 194, 4);
+        ctx.moveTo(dir * 234, -98);
+        ctx.lineTo(dir * 190, 2);
+        ctx.stroke();
+      }
+      ctx.setLineDash([]);
+
+      if (view === 'front' && baseFillProgress > 0.7) {
+        const tagX = 100;
+        const tagY = 183;
+        const tagW = 28;
+        const tagH = 12;
+        const tagBg =
+          concept.kitEdition === 'all-black'
+            ? '#1F1F24'
+            : concept.kitEdition === 'all-white'
+              ? '#ECEBE5'
+              : '#161619';
+        const tagBorder =
+          concept.kitEdition === 'all-black'
+            ? '#4A4A54'
+            : concept.kitEdition === 'all-white'
+              ? '#B5B2A8'
+              : '#D6A83A';
+        ctx.globalAlpha = clamp01((baseFillProgress - 0.7) / 0.3) * 0.92;
+        ctx.fillStyle = tagBg;
+        ctx.beginPath();
+        ctx.roundRect(tagX, tagY, tagW, tagH, 2.2);
+        ctx.fill();
+        ctx.strokeStyle = tagBorder;
+        ctx.lineWidth = 1.1;
+        ctx.stroke();
+
+        ctx.fillStyle = tagBorder;
+        ctx.fillRect(tagX + 4, tagY + 4, 5, 4);
+        ctx.fillRect(tagX + 11.5, tagY + 4.4, 12, 1.3);
+        ctx.fillRect(tagX + 11.5, tagY + 7.1, 8.5, 1.2);
+      }
+
+      ctx.restore();
+    }
   }
 
   // Crisp 2D Technical Vector Silhouette Outline drawn BEFORE collar so the neck curve never slices through the collar!
   if (outlineProgress > 0.005) {
     ctx.save();
-    traceJerseySilhouette(ctx);
+    traceActiveSilhouette(ctx);
     const perimeter = 2120;
     const drawn = perimeter * clamp01(outlineProgress);
     ctx.strokeStyle = '#151518';
-    ctx.lineWidth = 2.6;
+    ctx.lineWidth = proTemplateId ? 2.4 : 2.6;
     ctx.lineJoin = 'round';
     ctx.lineCap = 'round';
     if (outlineProgress < 0.995) {
@@ -2336,20 +2376,29 @@ export function drawJerseyFlatSketch(
   }
 
   // High-craft pro collar sits cleanly ON TOP of the neck opening with exact bespoke cutout
-  drawProCollar(ctx, concept, view, collarProgress);
+  if (proTemplateId) {
+    drawProTemplateCollar(ctx, concept, proTemplateId, view, collarProgress);
+  } else {
+    drawProCollar(ctx, concept, view, collarProgress);
+  }
 
   const isCenterCrest = concept.crestPosition === 'center';
-  const isCenterPlacket = isCenterCrest && concept.collarStyle === 'polo-placket';
-  const crestY = isCenterCrest ? (isCenterPlacket ? -52 : -68) : -96;
-  const crestBaseSize = isCenterCrest ? (isCenterPlacket ? 48 : 50) : 54;
-  const frontTextY = isCenterCrest ? (isCenterPlacket ? 22 : 10) : -8;
+  const isDeepCenterCollar =
+    isCenterCrest &&
+    (proTemplateId
+      ? Boolean(proMeta?.isPoloCollar || proTemplateId === 'nike-t90')
+      : concept.collarStyle === 'polo-placket');
+  const crestY = isCenterCrest ? (isDeepCenterCollar ? -50 : -68) : -94;
+  const crestBaseSize = isCenterCrest ? (isDeepCenterCollar ? 46 : 48) : proTemplateId ? 50 : 54;
+  const frontTextY = isCenterCrest ? (isDeepCenterCollar ? 22 : 10) : -6;
+  const chestSideX = proTemplateId ? 54 : 62;
 
   // Multi-background contrast resolver: NEVER lets text or supplier logo share stripe/sash colors!
   const textColors = resolveTextColors(concept);
 
   // Official Club Crest + Manto Lab Supplier Logo on Front
   if (view === 'front' && crestProgress > 0.01) {
-    const crestX = isCenterCrest ? 0 : 62;
+    const crestX = isCenterCrest ? 0 : chestSideX;
     const pop = 0.72 + 0.28 * easeOutBack(crestProgress);
 
     const supplierFill =
@@ -2371,15 +2420,15 @@ export function drawJerseyFlatSketch(
     ctx.globalAlpha = clamp01(crestProgress * 1.6);
 
     // Manto Lab Supplier Mark:
-    // - Club crest on left chest (+62) -> Supplier on right chest (-62) symmetrically
+    // - Club crest on left chest (+chestSideX) -> Supplier on right chest (-chestSideX) symmetrically
     // - Club crest centered (0) -> Supplier centered cleanly ABOVE the club crest
     if (isCenterCrest) {
-      const supplierY = isCenterPlacket ? -95 : -114;
-      const supplierMaxW = (isCenterPlacket ? 42 : 46) * pop;
-      const supplierMaxH = (isCenterPlacket ? 22 : 24) * pop;
+      const supplierY = isDeepCenterCollar ? -92 : -112;
+      const supplierMaxW = (isDeepCenterCollar ? 40 : 44) * pop;
+      const supplierMaxH = (isDeepCenterCollar ? 20 : 22) * pop;
       drawSupplierLogo(ctx, 0, supplierY, supplierMaxW, supplierMaxH, supplierFill, supplierOutline);
     } else {
-      drawSupplierLogo(ctx, -62, crestY, 52 * pop, 28 * pop, supplierFill, supplierOutline);
+      drawSupplierLogo(ctx, -chestSideX, crestY, 48 * pop, 26 * pop, supplierFill, supplierOutline);
     }
 
     drawClubCrest(
@@ -2422,7 +2471,11 @@ export function drawJerseyFlatSketch(
   }
 
   if (showNodes) {
-    drawVectorNodes(ctx, outlineProgress);
+    drawVectorNodes(
+      ctx,
+      outlineProgress,
+      proTemplateId ? PRO_TEMPLATE_WAYPOINTS : SILHOUETTE_WAYPOINTS
+    );
   }
 
   ctx.restore();
@@ -3014,16 +3067,20 @@ export function renderVideoFrame(
     ripple: computeClickRipple(t, clickTimes),
   };
 
+  const activeWaypoints = isProTemplate(concept.templateId)
+    ? PRO_TEMPLATE_WAYPOINTS
+    : SILHOUETTE_WAYPOINTS;
+
   if (t < 4.28) {
     // Pen Tool physically traces the Front silhouette path!
     cursor.tool = 'pen';
-    const pt = samplePolylinePoint(SILHOUETTE_WAYPOINTS, frontOutlineProgress);
+    const pt = samplePolylinePoint(activeWaypoints, frontOutlineProgress);
     cursor.x = frontX + pt.x * frontScale;
     cursor.y = frontY + pt.y * frontScale;
   } else if (t < 5.32) {
     // Pen Tool traces the Back silhouette path!
     cursor.tool = 'pen';
-    const pt = samplePolylinePoint(SILHOUETTE_WAYPOINTS, backOutlineProgress);
+    const pt = samplePolylinePoint(activeWaypoints, backOutlineProgress);
     cursor.x = backX + pt.x * backScale;
     cursor.y = backY + pt.y * backScale;
   } else if (t < 6.0) {
@@ -3122,9 +3179,15 @@ export function renderVideoFrame(
     const sx = ASSET_DOCK_X;
     const sy = CREST_TILE_Y;
     const isCenterCrest = concept.crestPosition === 'center';
-    const isCenterPlacket = isCenterCrest && concept.collarStyle === 'polo-placket';
-    const crestOffsetY = isCenterCrest ? (isCenterPlacket ? -52 : -68) : -96;
-    const targetChestX = frontX + (isCenterCrest ? 0 : 62) * frontScale;
+    const proMeta = getProTemplateMeta(concept.templateId);
+    const isPro = isProTemplate(concept.templateId);
+    const isDeepCenterCollar =
+      isCenterCrest &&
+      (isPro
+        ? Boolean(proMeta?.isPoloCollar || concept.templateId === 'nike-t90')
+        : concept.collarStyle === 'polo-placket');
+    const crestOffsetY = isCenterCrest ? (isDeepCenterCollar ? -50 : -68) : -94;
+    const targetChestX = frontX + (isCenterCrest ? 0 : isPro ? 54 : 62) * frontScale;
     const targetChestY = frontY + crestOffsetY * frontScale;
     if (t < 10.4) {
       const p = easeInOutCubic((t - 10.2) / 0.2);
@@ -3144,9 +3207,15 @@ export function renderVideoFrame(
     // Type Tool on Front Belly Sponsor Wordmark!
     cursor.tool = 'type';
     const isCenterCrest = concept.crestPosition === 'center';
-    const isCenterPlacket = isCenterCrest && concept.collarStyle === 'polo-placket';
-    const frontTextOffsetY = isCenterCrest ? (isCenterPlacket ? 22 : 10) : -8;
-    const crestOffsetY = isCenterCrest ? (isCenterPlacket ? -52 : -68) : -96;
+    const proMeta = getProTemplateMeta(concept.templateId);
+    const isPro = isProTemplate(concept.templateId);
+    const isDeepCenterCollar =
+      isCenterCrest &&
+      (isPro
+        ? Boolean(proMeta?.isPoloCollar || concept.templateId === 'nike-t90')
+        : concept.collarStyle === 'polo-placket');
+    const frontTextOffsetY = isCenterCrest ? (isDeepCenterCollar ? 22 : 10) : -6;
+    const crestOffsetY = isCenterCrest ? (isDeepCenterCollar ? -50 : -68) : -94;
     const targetX = frontX + 120;
     const targetY = frontY + frontTextOffsetY * frontScale;
     if (t < 11.58) {

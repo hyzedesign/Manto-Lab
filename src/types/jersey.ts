@@ -63,6 +63,16 @@ export type CrestColorMode = 'official' | 'monochrome' | 'all-black' | 'all-whit
 
 export type KitEdition = 'tradicional' | 'all-black' | 'all-white' | 'retro' | 'futurista';
 
+export type JerseyTemplateId =
+  | 'custom'
+  | 'nike-2002'
+  | 'adidas-polo-retro'
+  | 'adidas-2024'
+  | 'nike-t90'
+  | 'adidas-teamgeist-06'
+  | 'adidas-originals-90s'
+  | 'puma-2024';
+
 export interface ClubPalette {
   primary: string;
   secondary: string;
@@ -141,6 +151,7 @@ export interface JerseyConcept {
   clubName: string;
   division: Division;
   kitEdition: KitEdition;
+  templateId?: JerseyTemplateId;
   conceptTitle: string;
   editionSubtitle: string;
   creativePitch: string;

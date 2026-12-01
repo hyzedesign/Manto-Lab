@@ -1,5 +1,5 @@
 import React, { useRef, useState } from 'react';
-import { Check, Copy, Mic, RotateCcw, Save, Upload } from 'lucide-react';
+import { Check, Copy, Lock, Mic, RotateCcw, Save, Sliders, Upload } from 'lucide-react';
 import {
   CollarStyle,
   CrestColorMode,
@@ -13,6 +13,11 @@ import {
   PanelStyle,
   PatternStyle,
 } from '../types/jersey';
+import {
+  PRO_JERSEY_TEMPLATES,
+  getProTemplateMeta,
+  isProTemplate,
+} from '../engine/proTemplates';
 
 interface ConceptControlsProps {
   concept: JerseyConcept;
@@ -145,6 +150,8 @@ export const ConceptControls: React.FC<ConceptControlsProps> = ({
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const showDesign = viewSection === 'all' || viewSection === 'design';
   const showScript = viewSection === 'all' || viewSection === 'script';
+  const activeProTemplate = getProTemplateMeta(concept.templateId);
+  const usingProTemplate = isProTemplate(concept.templateId);
 
   const handleCopyCaption = async () => {
     const fullText = `${concept.socialCaption}\n\n${concept.hashtags.join(' ')}`;
@@ -258,76 +265,196 @@ export const ConceptControls: React.FC<ConceptControlsProps> = ({
             </div>
           </div>
 
-          {/* Structural Molde Controls */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-            <label className="flex flex-col gap-1.5 sm:gap-1">
-              <span className="text-xs text-[#52525B]">Gola Estruturada</span>
-              <select
-                value={concept.collarStyle}
-                onChange={(e) =>
-                  onUpdateConcept({ collarStyle: e.target.value as CollarStyle })
-                }
-                className="min-h-[44px] sm:min-h-0 text-[15px] sm:text-xs font-medium text-[#111113] bg-[#F8F8F6] border border-[#E4E4E0] rounded-xl sm:rounded-lg px-3 sm:px-2.5 py-2"
-              >
-                {COLLAR_OPTIONS.map((opt) => (
-                  <option key={opt.value} value={opt.value}>
-                    {opt.label}
-                  </option>
-                ))}
-              </select>
-            </label>
+          {/* Authentic Pro Brand Templates (Adidas · Nike · Puma) */}
+          <div className="flex flex-col gap-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-col">
+                <span className="text-xs font-semibold text-[#111113]">
+                  Templates Oficiais (Adidas · Nike · Puma)
+                </span>
+                <span className="text-[11px] text-[#6B6B72]">
+                  Recortes, proporções e golas fiéis aos moldes originais sem distorção
+                </span>
+              </div>
+              {usingProTemplate && (
+                <button
+                  type="button"
+                  onClick={() => onUpdateConcept({ templateId: 'custom' })}
+                  className="text-[11px] font-medium text-[#2563EB] hover:underline cursor-pointer"
+                >
+                  Desbloquear cortes (Livre)
+                </button>
+              )}
+            </div>
 
-            <label className="flex flex-col gap-1.5 sm:gap-1">
-              <span className="text-xs text-[#52525B]">Recorte & Laterais</span>
-              <select
-                value={concept.panelStyle}
-                onChange={(e) =>
-                  onUpdateConcept({ panelStyle: e.target.value as PanelStyle })
-                }
-                className="min-h-[44px] sm:min-h-0 text-[15px] sm:text-xs font-medium text-[#111113] bg-[#F8F8F6] border border-[#E4E4E0] rounded-xl sm:rounded-lg px-3 sm:px-2.5 py-2"
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+              <button
+                type="button"
+                onClick={() => onUpdateConcept({ templateId: 'custom' })}
+                className={`group flex flex-col justify-between text-left rounded-xl border p-2.5 transition-all cursor-pointer ${
+                  !usingProTemplate
+                    ? 'border-[#111113] bg-[#F8F8F6] ring-1 ring-[#111113]'
+                    : 'border-[#E4E4E0] bg-white hover:border-[#A1A1AA]'
+                }`}
               >
-                {PANEL_OPTIONS.map((opt) => (
-                  <option key={opt.value} value={opt.value}>
-                    {opt.label}
-                  </option>
-                ))}
-              </select>
-            </label>
+                <div className="w-full aspect-[4/3] rounded-lg bg-[#F4F4F0] border border-[#E4E4E0]/80 flex flex-col items-center justify-center gap-1.5 text-[#52525B]">
+                  <Sliders className="w-5 h-5" />
+                  <span className="text-[10px] font-medium">Cortes Livres</span>
+                </div>
+                <div className="mt-2">
+                  <div className="text-xs font-semibold text-[#111113] leading-tight">
+                    Molde Livre
+                  </div>
+                  <div className="text-[10px] text-[#6B6B72] leading-tight mt-0.5">
+                    Personalizar gola e laterais
+                  </div>
+                </div>
+              </button>
 
-            <label className="flex flex-col gap-1.5 sm:gap-1">
-              <span className="text-xs text-[#52525B]">Padronagem</span>
-              <select
-                value={concept.patternStyle}
-                onChange={(e) =>
-                  onUpdateConcept({ patternStyle: e.target.value as PatternStyle })
-                }
-                className="min-h-[44px] sm:min-h-0 text-[15px] sm:text-xs font-medium text-[#111113] bg-[#F8F8F6] border border-[#E4E4E0] rounded-xl sm:rounded-lg px-3 sm:px-2.5 py-2"
-              >
-                {PATTERN_OPTIONS.map((opt) => (
-                  <option key={opt.value} value={opt.value}>
-                    {opt.label}
-                  </option>
-                ))}
-              </select>
-            </label>
-
-            <label className="flex flex-col gap-1.5 sm:gap-1">
-              <span className="text-xs text-[#52525B]">Detalhe Esportivo</span>
-              <select
-                value={concept.detailStyle}
-                onChange={(e) =>
-                  onUpdateConcept({ detailStyle: e.target.value as DetailStyle })
-                }
-                className="min-h-[44px] sm:min-h-0 text-[15px] sm:text-xs font-medium text-[#111113] bg-[#F8F8F6] border border-[#E4E4E0] rounded-xl sm:rounded-lg px-3 sm:px-2.5 py-2"
-              >
-                {DETAIL_OPTIONS.map((opt) => (
-                  <option key={opt.value} value={opt.value}>
-                    {opt.label}
-                  </option>
-                ))}
-              </select>
-            </label>
+              {PRO_JERSEY_TEMPLATES.map((tpl) => {
+                const active = concept.templateId === tpl.id;
+                return (
+                  <button
+                    key={tpl.id}
+                    type="button"
+                    onClick={() =>
+                      onUpdateConcept({
+                        templateId: tpl.id,
+                        crestPosition: tpl.defaultCrestPosition,
+                      })
+                    }
+                    className={`group flex flex-col justify-between text-left rounded-xl border p-2 transition-all cursor-pointer ${
+                      active
+                        ? 'border-[#111113] bg-[#F8F8F6] ring-1 ring-[#111113]'
+                        : 'border-[#E4E4E0] bg-white hover:border-[#A1A1AA]'
+                    }`}
+                  >
+                    <div className="w-full aspect-[4/3] rounded-lg bg-[#FAFAFA] border border-[#ECECE7] overflow-hidden flex items-center justify-center p-1">
+                      <img
+                        src={tpl.imagePath}
+                        alt={tpl.name}
+                        loading="lazy"
+                        referrerPolicy="no-referrer"
+                        className="w-full h-full object-contain group-hover:scale-[1.03] transition-transform"
+                      />
+                    </div>
+                    <div className="mt-2 px-0.5">
+                      <div className="text-xs font-semibold text-[#111113] leading-tight truncate">
+                        {tpl.name}
+                      </div>
+                      <div className="text-[10px] text-[#6B6B72] leading-tight mt-0.5 line-clamp-1">
+                        {tpl.brand} · Molde travado
+                      </div>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
           </div>
+
+          {/* Structural Molde Controls (locked faithfully when an official pro template is active) */}
+          {usingProTemplate && activeProTemplate ? (
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-stretch">
+              <div className="sm:col-span-2 flex items-start gap-2.5 rounded-xl bg-[#F8F8F6] border border-[#E4E4E0] px-3.5 py-2.5">
+                <Lock className="w-4 h-4 text-[#111113] shrink-0 mt-0.5" />
+                <div className="min-w-0">
+                  <p className="text-xs font-semibold text-[#111113]">
+                    Recortes e gola travados — {activeProTemplate.name}
+                  </p>
+                  <p className="text-[11px] text-[#52525B] leading-snug mt-0.5">
+                    {activeProTemplate.collarNote}. Altere cores, padronagem, escudo, patrocinador e numeração livremente abaixo.
+                  </p>
+                </div>
+              </div>
+
+              <label className="flex flex-col gap-1.5 sm:gap-1 justify-center">
+                <span className="text-xs text-[#52525B]">Padronagem (Opcional)</span>
+                <select
+                  value={concept.patternStyle}
+                  onChange={(e) =>
+                    onUpdateConcept({ patternStyle: e.target.value as PatternStyle })
+                  }
+                  className="min-h-[44px] sm:min-h-0 text-[15px] sm:text-xs font-medium text-[#111113] bg-[#F8F8F6] border border-[#E4E4E0] rounded-xl sm:rounded-lg px-3 sm:px-2.5 py-2"
+                >
+                  {PATTERN_OPTIONS.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+              <label className="flex flex-col gap-1.5 sm:gap-1">
+                <span className="text-xs text-[#52525B]">Gola Estruturada</span>
+                <select
+                  value={concept.collarStyle}
+                  onChange={(e) =>
+                    onUpdateConcept({ collarStyle: e.target.value as CollarStyle })
+                  }
+                  className="min-h-[44px] sm:min-h-0 text-[15px] sm:text-xs font-medium text-[#111113] bg-[#F8F8F6] border border-[#E4E4E0] rounded-xl sm:rounded-lg px-3 sm:px-2.5 py-2"
+                >
+                  {COLLAR_OPTIONS.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <label className="flex flex-col gap-1.5 sm:gap-1">
+                <span className="text-xs text-[#52525B]">Recorte & Laterais</span>
+                <select
+                  value={concept.panelStyle}
+                  onChange={(e) =>
+                    onUpdateConcept({ panelStyle: e.target.value as PanelStyle })
+                  }
+                  className="min-h-[44px] sm:min-h-0 text-[15px] sm:text-xs font-medium text-[#111113] bg-[#F8F8F6] border border-[#E4E4E0] rounded-xl sm:rounded-lg px-3 sm:px-2.5 py-2"
+                >
+                  {PANEL_OPTIONS.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <label className="flex flex-col gap-1.5 sm:gap-1">
+                <span className="text-xs text-[#52525B]">Padronagem</span>
+                <select
+                  value={concept.patternStyle}
+                  onChange={(e) =>
+                    onUpdateConcept({ patternStyle: e.target.value as PatternStyle })
+                  }
+                  className="min-h-[44px] sm:min-h-0 text-[15px] sm:text-xs font-medium text-[#111113] bg-[#F8F8F6] border border-[#E4E4E0] rounded-xl sm:rounded-lg px-3 sm:px-2.5 py-2"
+                >
+                  {PATTERN_OPTIONS.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <label className="flex flex-col gap-1.5 sm:gap-1">
+                <span className="text-xs text-[#52525B]">Detalhe Esportivo</span>
+                <select
+                  value={concept.detailStyle}
+                  onChange={(e) =>
+                    onUpdateConcept({ detailStyle: e.target.value as DetailStyle })
+                  }
+                  className="min-h-[44px] sm:min-h-0 text-[15px] sm:text-xs font-medium text-[#111113] bg-[#F8F8F6] border border-[#E4E4E0] rounded-xl sm:rounded-lg px-3 sm:px-2.5 py-2"
+                >
+                  {DETAIL_OPTIONS.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+          )}
 
           {/* Official Crest Position, Color Mode & Custom Crest Upload */}
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
