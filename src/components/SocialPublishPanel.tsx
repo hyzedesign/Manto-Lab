@@ -85,6 +85,7 @@ interface PublishResultItem {
   coverApplied?: boolean;
   note?: string;
   stage?: string;
+  deduped?: boolean;
 }
 
 async function safeParseJson<T>(res: Response): Promise<T | null> {
@@ -471,6 +472,11 @@ export const SocialPublishPanel: React.FC<SocialPublishPanelProps> = ({
       form.append('title', postTitle);
       form.append('caption', postCaption);
       form.append('privacy', ytPrivacy);
+      // Deliberate clicks on the main Publish button always send a fresh upload;
+      // "Reenviar apenas o que falhou" keeps burst dedupe so already-published networks aren't duplicated.
+      if (!overridePlatforms) {
+        form.append('forceRepublish', 'true');
+      }
 
       const res = await fetch('/api/social/publish', {
         method: 'POST',
@@ -1264,14 +1270,18 @@ export const SocialPublishPanel: React.FC<SocialPublishPanelProps> = ({
                         href={r.url}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1 text-[#15803D] font-medium hover:underline shrink-0"
+                        className={`inline-flex items-center gap-1 font-medium hover:underline shrink-0 ${
+                          r.deduped ? 'text-[#B45309]' : 'text-[#15803D]'
+                        }`}
                       >
-                        {r.coverApplied &&
-                        (platform === 'youtube' ||
-                          platform === 'facebook' ||
-                          platform === 'instagram')
-                          ? 'Publicado com capa'
-                          : 'Publicado com sucesso'}
+                        {r.deduped
+                          ? 'Mantido de envio recente'
+                          : r.coverApplied &&
+                              (platform === 'youtube' ||
+                                platform === 'facebook' ||
+                                platform === 'instagram')
+                            ? 'Publicado com capa'
+                            : 'Publicado com sucesso'}
                         <ExternalLink className="w-3 h-3" />
                       </a>
                     ) : null}

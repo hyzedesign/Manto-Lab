@@ -820,6 +820,7 @@ interface PublishTaskResult {
   coverApplied?: boolean;
   note?: string;
   stage?: string;
+  deduped?: boolean;
 }
 
 interface PublishJob {
@@ -837,7 +838,8 @@ const recentPlatformPublishes = new Map<
   string,
   { result: PublishTaskResult; expiresAt: number }
 >();
-const PUBLISH_JOB_TTL_MS = 30 * 60 * 1000; // 30 minutes
+const PUBLISH_JOB_TTL_MS = 30 * 60 * 1000; // 30 minutes for job status polling
+const DEDUPE_BURST_TTL_MS = 90 * 1000; // 90s burst guard ONLY for identical MP4 retries
 const DEDUPE_FILE_PATH = path.join(RUNTIME_SHARED_DIR, 'dedupe.json');
 
 function savePublishJob(job: PublishJob): void {
@@ -869,17 +871,13 @@ function loadPublishJob(jobId: string): PublishJob | null {
   return mem;
 }
 
-function findRunningJobForSession(
-  sessionId: string,
-  videoHash: string,
-  titleKey: string
-): PublishJob | null {
+function findRunningJobForSession(sessionId: string, videoHash: string): PublishJob | null {
   const now = Date.now();
   const isMatch = (job: PublishJob) =>
     job.sessionId === sessionId &&
     job.status === 'running' &&
     now - job.updatedAt < 5 * 60 * 1000 &&
-    (job.videoHash === videoHash || job.videoHash === titleKey);
+    job.videoHash === videoHash;
 
   for (const job of publishJobs.values()) {
     if (isMatch(job)) return job;
@@ -2663,22 +2661,14 @@ export function registerSocialRoutes(app: Express): void {
 
       prunePublishStores();
 
-      // Deterministic SHA-256 hash + normalized title key to guarantee ZERO duplicate YouTube/Meta uploads
+      // Exact SHA-256 of this MP4 file (never dedupe by title — re-renders with new audio or re-posts must ALWAYS upload!)
       const fullVideoSha256 = computeVideoSha256(file.buffer);
       const videoHash = fullVideoSha256.slice(0, 24);
-      const titleKey =
-        title
-          .toLowerCase()
-          .normalize('NFD')
-          .replace(/[\u0300-\u036f]/g, '')
-          .replace(/[^a-z0-9]+/g, '-')
-          .replace(/^-+|-+$/g, '')
-          .slice(0, 64) || videoHash;
       const forceRepublish =
         req.body.forceRepublish === 'true' || req.body.forceRepublish === '1';
 
-      // If this exact video (or same title) already has an active running job for this session, attach to it!
-      const existingJob = findRunningJobForSession(session.id, videoHash, titleKey);
+      // If this exact MP4 file already has an active running job for this session, attach to it (prevents concurrent double-taps)
+      const existingJob = findRunningJobForSession(session.id, videoHash);
       if (existingJob) {
         res.status(202).json({
           ok: true,
@@ -2717,16 +2707,13 @@ export function registerSocialRoutes(app: Express): void {
 
       for (const taskKey of requestedTasks) {
         const hashDedupeKey = `${session.id}:hash:${videoHash}:${taskKey}`;
-        const titleDedupeKey = `${session.id}:title:${titleKey}:${taskKey}`;
-        const previous =
-          !forceRepublish
-            ? getRecentPlatformPublish(hashDedupeKey) || getRecentPlatformPublish(titleDedupeKey)
-            : undefined;
+        const previous = !forceRepublish ? getRecentPlatformPublish(hashDedupeKey) : undefined;
         if (previous && previous.expiresAt > now && previous.result.ok) {
           initialResults[taskKey] = {
             ...previous.result,
             status: 'done',
-            note: previous.result.note || 'Já publicado anteriormente (duplicata evitada).',
+            deduped: true,
+            note: 'Este mesmo arquivo já havia sido enviado nos últimos instantes (mantido para evitar duplicata).',
           };
         } else {
           initialResults[taskKey] = {
@@ -2743,7 +2730,7 @@ export function registerSocialRoutes(app: Express): void {
       const job: PublishJob = {
         id: jobId,
         sessionId: session.id,
-        videoHash: titleKey,
+        videoHash,
         status: tasksToRun.length === 0 ? 'completed' : 'running',
         createdAt: now,
         updatedAt: now,
@@ -2777,9 +2764,8 @@ export function registerSocialRoutes(app: Express): void {
         job.results[taskKey] = finalResult;
         job.updatedAt = Date.now();
         savePublishJob(job);
-        const expiresAt = Date.now() + PUBLISH_JOB_TTL_MS;
+        const expiresAt = Date.now() + DEDUPE_BURST_TTL_MS;
         setRecentPlatformPublish(`${session.id}:hash:${videoHash}:${taskKey}`, finalResult, expiresAt);
-        setRecentPlatformPublish(`${session.id}:title:${titleKey}:${taskKey}`, finalResult, expiresAt);
       };
 
       const runBackgroundPublish = async () => {
