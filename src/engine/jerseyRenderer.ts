@@ -2067,7 +2067,7 @@ function drawBackNameAndNumber(
     ctx.textBaseline = 'middle';
 
     const lineHeight = nameSize * 1.1;
-    const startY = fullLines.length > 1 ? -102 : -94;
+    const startY = fullLines.length > 1 ? -126 : -118;
     const outlineW = nameSize < 20 ? 3.6 : 4.6;
     let remaining = visibleLen;
     let caretX = 0;
@@ -2122,7 +2122,7 @@ function drawBackNameAndNumber(
   if (numProgress > 0.01) {
     const scaleBounce = 0.8 + 0.2 * easeOutBack(numProgress);
     ctx.save();
-    ctx.translate(0, 34);
+    ctx.translate(0, 8);
     ctx.scale(scaleBounce * numSpec.scaleX, scaleBounce * numSpec.scaleY);
     ctx.globalAlpha = clamp01(numProgress * 1.5);
     ctx.font = `${numSpec.style} ${numSpec.weight} ${numSpec.size}px ${numSpec.family}`;
@@ -3252,7 +3252,7 @@ export function renderVideoFrame(
     const isCenterCrest = concept.crestPosition === 'center';
     const isCenterPlacket = isCenterCrest && concept.collarStyle === 'polo-placket';
     const frontTextOffsetY = isCenterCrest ? (isCenterPlacket ? 22 : 10) : -8;
-    const backNameY = backY - 94 * backScale;
+    const backNameY = backY - 118 * backScale;
     if (t < 13.08) {
       const p = easeInOutCubic((t - 12.95) / 0.13);
       cursor.x = lerp(frontX + 120, backX, p);
@@ -3262,7 +3262,7 @@ export function renderVideoFrame(
       cursor.y = backNameY;
     } else {
       cursor.x = backX + 64;
-      cursor.y = backY + 32 * backScale;
+      cursor.y = backY + 8 * backScale;
     }
   }
 

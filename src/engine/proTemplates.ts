@@ -280,7 +280,7 @@ function resolveProColors(concept: JerseyConcept): ResolvedProColors {
     piping,
     innerLining,
     ink: '#17171B',
-    seamInk: bodyLum < 0.12 ? 'rgba(255, 255, 255, 0.26)' : 'rgba(20, 20, 24, 0.56)',
+    seamInk: bodyLum < 0.035 ? 'rgba(255, 255, 255, 0.20)' : 'rgba(18, 18, 22, 0.50)',
   };
 }
 
@@ -435,12 +435,12 @@ function drawShoulderThreeStripes(
  * all lock to the EXACT SAME mathematical path with ZERO gaps or overlaps!
  */
 function traceAdidas2024FrontCurvePoints(dir: -1 | 1) {
-  // Single smooth continuous S-curve from collar corner (±48, -172) down to hem corner (±134, 198):
-  // Seg 1 (Upper Chest -> Armpit level): (±48,-172) -> C1(±94,-152), C2(±114,-96) -> (±111,-22)
+  // Single smooth continuous S-curve from collar corner (±49, -172) down to hem corner (±134, 198):
+  // Seg 1 (Upper Chest -> Armpit level): (±49,-172) -> C1(±94,-152), C2(±114,-96) -> (±111,-22)
   // Seg 2 (Upper Side Wing):             (±111,-22) -> C1(±107,32),   C2(±104,78)  -> (±107,114)
   // Seg 3 (Lower Hip Corner):            (±107,114) -> Q(±113,164)                -> (±134,198)
   return {
-    start: [dir * 48, -172] as const,
+    start: [dir * 49, -172] as const,
     c1a: [dir * 94, -152] as const,
     c1b: [dir * 114, -96] as const,
     armpitPt: [dir * 111, -22] as const,
@@ -1214,6 +1214,8 @@ export function drawProTemplatePanelsAndSeams(
   } else if (templateId === 'puma-2024') {
     // ═══════════════════════════════════════════════════════════════════
     // 7. PUMA 2024 ULTRAWEAVE (image_21909201.png)
+    // Mathematically clipped strictly OUTSIDE the exact curved tailoring seam
+    // and strictly at y >= -22 (flush with armpit) so ZERO double-lines or overhangs exist!
     // ═══════════════════════════════════════════════════════════════════
     if (fillP > 0.01) {
       ctx.save();
@@ -1224,40 +1226,56 @@ export function drawProTemplatePanelsAndSeams(
         fillSleeveCuffBand(ctx, dir, 0, 1, 14, c.darkBlock, c.ink);
 
         if (view === 'front') {
-          // Dark upper side gusset (armpit down to waist diagonal slash)
+          // Clip side gusset & diagonal waist stripe strictly to the EXACT exterior of the tailoring seam
+          // and strictly below the armpit line (y >= -22)!
+          ctx.save();
           ctx.beginPath();
-          ctx.moveTo(dir * 120, -24);
-          ctx.lineTo(dir * 136, -24);
-          ctx.lineTo(dir * 136, 98);
-          ctx.lineTo(dir * 112, 74);
-          ctx.quadraticCurveTo(dir * 116, 26, dir * 120, -24);
+          ctx.moveTo(dir * 118, -22);
+          ctx.bezierCurveTo(dir * 112, 48, dir * 105, 134, dir * 82, 224);
+          ctx.lineTo(dir * 138, 224);
+          ctx.lineTo(dir * 138, -22);
+          ctx.closePath();
+          ctx.clip();
+
+          // Upper dark side gusset from armpit (y=-22) down to diagonal waist slash
+          ctx.beginPath();
+          ctx.moveTo(dir * 92, -22);
+          ctx.lineTo(dir * 138, -22);
+          ctx.lineTo(dir * 138, 102);
+          ctx.lineTo(dir * 92, 64);
           ctx.closePath();
           ctx.fillStyle = c.darkBlock;
           ctx.fill();
-          ctx.strokeStyle = c.ink;
-          ctx.lineWidth = 1.35;
-          ctx.stroke();
 
           // Bold diagonal bright cream waist slash angling downward-outward
           ctx.beginPath();
-          ctx.moveTo(dir * 112, 74);
-          ctx.lineTo(dir * 136, 98);
-          ctx.lineTo(dir * 136, 124);
-          ctx.lineTo(dir * 110, 100);
+          ctx.moveTo(dir * 92, 64);
+          ctx.lineTo(dir * 138, 102);
+          ctx.lineTo(dir * 138, 128);
+          ctx.lineTo(dir * 92, 90);
           ctx.closePath();
           ctx.fillStyle = c.lightAccent;
           ctx.fill();
+
+          // Crisp diagonal separator lines ONLY (never re-stroking outer or inner clip edges!)
           ctx.strokeStyle = c.ink;
-          ctx.lineWidth = 1.35;
-          ctx.stroke();
-        } else {
-          // Back dark upper side gussets meeting the continuous curved cream belt cleanly!
+          ctx.lineWidth = 1.45;
           ctx.beginPath();
-          ctx.moveTo(dir * 122, -24);
-          ctx.lineTo(dir * 136, -24);
-          ctx.lineTo(dir * 136, 72);
-          ctx.lineTo(dir * 116, 80);
-          ctx.quadraticCurveTo(dir * 119, 26, dir * 122, -24);
+          ctx.moveTo(dir * 92, 64);
+          ctx.lineTo(dir * 138, 102);
+          ctx.moveTo(dir * 92, 90);
+          ctx.lineTo(dir * 138, 128);
+          ctx.stroke();
+
+          ctx.restore();
+        } else {
+          // Back dark upper side gussets flush at y = -22 meeting the continuous curved cream belt!
+          ctx.beginPath();
+          ctx.moveTo(dir * 122, -22);
+          ctx.lineTo(dir * 138, -22);
+          ctx.lineTo(dir * 138, 74);
+          ctx.lineTo(dir * 116, 82);
+          ctx.quadraticCurveTo(dir * 119, 26, dir * 122, -22);
           ctx.closePath();
           ctx.fillStyle = c.darkBlock;
           ctx.fill();
@@ -1303,11 +1321,14 @@ export function drawProTemplatePanelsAndSeams(
           ctx.quadraticCurveTo(dir * 82, -190, dir * 112, -182);
           ctx.stroke();
 
-          // Signature curved front vertical tailoring seam sweeping cleanly into the bottom hem
+          // Single unified curved vertical tailoring seam matching the EXACT clip boundary of the side panel!
+          ctx.strokeStyle = c.ink;
+          ctx.lineWidth = 1.45;
           ctx.beginPath();
-          ctx.moveTo(dir * 120, -22);
-          ctx.bezierCurveTo(dir * 112, 48, dir * 106, 134, dir * 80, 224);
+          ctx.moveTo(dir * 118, -22);
+          ctx.bezierCurveTo(dir * 112, 48, dir * 105, 134, dir * 82, 224);
           ctx.stroke();
+          ctx.strokeStyle = c.seamInk;
         }
       }
       ctx.restore();
@@ -1568,44 +1589,67 @@ export function drawProTemplateCollar(
       ctx.fillStyle = c.innerLining;
       ctx.fill();
 
-      // Back collar top rib strip inside opening
+      // Back collar inner rib strip (only lower seam stroked — top is framed cleanly by the piping bridge!)
       ctx.beginPath();
-      ctx.moveTo(-49, -206);
-      ctx.quadraticCurveTo(0, -200, 49, -206);
-      ctx.lineTo(46, -193);
-      ctx.quadraticCurveTo(0, -189, -46, -193);
+      ctx.moveTo(-48, -205);
+      ctx.quadraticCurveTo(0, -199, 48, -205);
+      ctx.lineTo(46, -192);
+      ctx.quadraticCurveTo(0, -188, -46, -192);
       ctx.closePath();
       ctx.fillStyle = c.body;
       ctx.fill();
       ctx.strokeStyle = c.ink;
       ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(-46, -192);
+      ctx.quadraticCurveTo(0, -188, 46, -192);
       ctx.stroke();
 
       // Lower curved crew rib band (body color)
       ctx.beginPath();
-      ctx.moveTo(-56, -204);
+      ctx.moveTo(-55, -204);
       ctx.lineTo(-44, -204);
       ctx.bezierCurveTo(-42, -168, -22, -153, 0, -153);
       ctx.bezierCurveTo(22, -153, 42, -168, 44, -204);
-      ctx.lineTo(56, -204);
-      ctx.bezierCurveTo(54, -160, 28, -141, 0, -141);
-      ctx.bezierCurveTo(-28, -141, -54, -160, -56, -204);
+      ctx.lineTo(55, -204);
+      ctx.bezierCurveTo(53, -160, 28, -141, 0, -141);
+      ctx.bezierCurveTo(-28, -141, -53, -160, -55, -204);
       ctx.closePath();
       ctx.fillStyle = c.body;
       ctx.fill();
+
+      // Stroke inner U-edge and lower outer U-edge cleanly (leaving outer collar sides clean for bright piping!)
       ctx.strokeStyle = c.ink;
-      ctx.lineWidth = 1.85;
+      ctx.lineWidth = 1.9;
+      ctx.beginPath();
+      ctx.moveTo(-44, -204);
+      ctx.bezierCurveTo(-42, -168, -22, -153, 0, -153);
+      ctx.bezierCurveTo(22, -153, 42, -168, 44, -204);
       ctx.stroke();
 
-      // Unbroken continuous bright piping bridge across back-neck and down both collar sides
-      // meeting the exact front piping start (±48, -172) seamlessly!
+      ctx.beginPath();
+      ctx.moveTo(-49, -172);
+      ctx.bezierCurveTo(-42, -152, -22, -141, 0, -141);
+      ctx.bezierCurveTo(22, -141, 42, -152, 49, -172);
+      ctx.stroke();
+
+      // Unbroken continuous bright piping along back-neck top & exact outer collar sides,
+      // meeting the front sweeping S-curve piping at (±49, -172) with ZERO kink or extra floating lines!
       ctx.strokeStyle = c.lightAccent;
       ctx.lineWidth = 3.0;
       ctx.beginPath();
-      ctx.moveTo(-48, -172);
-      ctx.lineTo(-52, -204);
-      ctx.quadraticCurveTo(0, -198, 52, -204);
-      ctx.lineTo(48, -172);
+      ctx.moveTo(-49, -172);
+      ctx.lineTo(-54, -204);
+      ctx.quadraticCurveTo(0, -198, 54, -204);
+      ctx.lineTo(49, -172);
+      ctx.stroke();
+
+      // Single crisp thin dark outer hairline hugging the top back-neck edge of the bright piping
+      ctx.strokeStyle = c.ink;
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(-55.5, -205.2);
+      ctx.quadraticCurveTo(0, -199.4, 55.5, -205.2);
       ctx.stroke();
     }
   } else if (templateId === 'nike-t90') {
@@ -1728,19 +1772,33 @@ export function drawProTemplateCollar(
       ctx.fillStyle = c.innerLining;
       ctx.fill();
 
+      // Inner back-neck tape with crisp top & bottom ink outlines + center bright piping stripe
       ctx.beginPath();
-      ctx.moveTo(-48, -206);
-      ctx.quadraticCurveTo(0, -200, 48, -206);
-      ctx.lineTo(46, -194);
-      ctx.quadraticCurveTo(0, -190, -46, -194);
+      ctx.moveTo(-46, -205);
+      ctx.quadraticCurveTo(0, -199, 46, -205);
+      ctx.lineTo(44, -193);
+      ctx.quadraticCurveTo(0, -188, -44, -193);
       ctx.closePath();
       ctx.fillStyle = c.body;
       ctx.fill();
       ctx.strokeStyle = c.lightAccent;
       ctx.lineWidth = 2.6;
       ctx.beginPath();
-      ctx.moveTo(-46, -199);
-      ctx.quadraticCurveTo(0, -195, 46, -199);
+      ctx.moveTo(-45, -199);
+      ctx.quadraticCurveTo(0, -194, 45, -199);
+      ctx.stroke();
+
+      // Crisp dark top & bottom borders framing the back-neck collar cleanly against off-white bg!
+      ctx.strokeStyle = c.ink;
+      ctx.lineWidth = 1.9;
+      ctx.beginPath();
+      ctx.moveTo(-46, -205);
+      ctx.quadraticCurveTo(0, -199, 46, -205);
+      ctx.stroke();
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(-44, -193);
+      ctx.quadraticCurveTo(0, -188, 44, -193);
       ctx.stroke();
 
       const traceTeamgeistCollar = () => {
@@ -1759,27 +1817,33 @@ export function drawProTemplateCollar(
       ctx.fillStyle = c.body;
       ctx.fill();
 
-      // Clipped Teamgeist vertical 3-band striped side collar insert tabs!
+      // Clipped Teamgeist vertical 3-band striped side collar insert tabs with anatomical angled split!
       ctx.save();
       traceTeamgeistCollar();
       ctx.clip();
       for (const dir of [-1, 1] as const) {
+        ctx.beginPath();
+        ctx.moveTo(dir * 36, -212);
+        ctx.lineTo(dir * 62, -212);
+        ctx.lineTo(dir * 58, -176);
+        ctx.lineTo(dir * 36, -172);
+        ctx.closePath();
         ctx.fillStyle = c.lightAccent;
-        ctx.fillRect(dir === -1 ? -60 : 38, -210, 22, 38);
+        ctx.fill();
 
         ctx.strokeStyle = c.body;
         ctx.lineWidth = 2.8;
         ctx.beginPath();
         ctx.moveTo(dir * 49.5, -208);
-        ctx.lineTo(dir * 45.5, -170);
+        ctx.lineTo(dir * 45.5, -171);
         ctx.stroke();
 
-        // Crisp split seam at bottom of striped tab (strictly inside clip!)
+        // Clean anatomical angled split seam strictly inside clip!
         ctx.strokeStyle = c.ink;
         ctx.lineWidth = 1.6;
         ctx.beginPath();
-        ctx.moveTo(dir * 38, -172);
-        ctx.lineTo(dir * 58, -172);
+        ctx.moveTo(dir * 36, -172);
+        ctx.lineTo(dir * 58, -176);
         ctx.stroke();
       }
       ctx.restore();
@@ -2095,13 +2159,13 @@ export function drawProTemplateStitching(
     ctx.stroke();
   }
 
-  // Sleeve cuff topstitch placed cleanly 3px inward from each template's specific cuff width!
-  // On nike-2002, the lower 26% already has a crisp cuff hem seam at offset 15, so stitch only on cuff-banded templates
+  // Sleeve cuff topstitch placed cleanly inward from each template's specific cuff width!
+  // On nike-2002 & nike-t90, split cuffs already have crisp hem seams, so skip redundant dashed stitch
   const cuffStitchOffset: Record<ProTemplateId, number | null> = {
     'nike-2002': null,
     'adidas-polo-retro': 16.5,
     'adidas-2024': 16.5,
-    'nike-t90': 14.5,
+    'nike-t90': null,
     'adidas-teamgeist-06': 14.5,
     'adidas-originals-90s': 13.5,
     'puma-2024': 17.5,
