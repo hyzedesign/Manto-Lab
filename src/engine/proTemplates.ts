@@ -250,11 +250,7 @@ function resolveProColors(concept: JerseyConcept): ResolvedProColors {
   const darkFallback = bodyLum > 0.35 ? '#1B1D20' : shadeHex(body, -28);
   const lightFallback = bodyLum > 0.65 ? '#23252A' : '#EDEAE0';
 
-  const darkBlock = pickDistinct(
-    [palette.collar, palette.secondary, darkFallback],
-    [body],
-    42
-  );
+  const darkBlock = pickDistinct([palette.collar, palette.secondary, darkFallback], [body], 42);
 
   const panelContrast = pickDistinct(
     [palette.secondary, palette.collar, palette.accent, darkFallback],
@@ -274,8 +270,7 @@ function resolveProColors(concept: JerseyConcept): ResolvedProColors {
     40
   );
 
-  const innerLining =
-    bodyLum < 0.14 ? shadeHex(body, 14) : shadeHex(body, -28);
+  const innerLining = bodyLum < 0.14 ? shadeHex(body, 14) : shadeHex(body, -28);
 
   return {
     body,
@@ -290,9 +285,22 @@ function resolveProColors(concept: JerseyConcept): ResolvedProColors {
 }
 
 /**
- * Helper to draw a cuff band along the angled sleeve opening (±248,-118) -> (±222,-20)
- * tStart and tEnd in [0..1] along top->bottom of cuff opening, depth = inward width in px
+ * Exact sleeve-opening point at parameter t ∈ [0..1] (0 = top outer tip, 1 = bottom cuff tip),
+ * with inward perpendicular offset `offsetInward` (in px).
+ * When tStart <= 0 or tEnd >= 1, we extend slightly beyond the silhouette clip so the
+ * outer jersey silhouette clips the cuff band 100% FLUSH against both the top sleeve seam
+ * and bottom underarm seam — eliminating any triangular corner notch!
  */
+function sleeveCuffPoint(dir: -1 | 1, t: number, offsetInward: number): [number, number] {
+  // Sleeve edge vector from (248, -118) to (222, -20) has length 101.39
+  // Inward perpendicular unit vector pointing into sleeve body: (-0.9666 * dir, -0.2564)
+  const nx = -0.9666 * dir;
+  const ny = -0.2564;
+  const bx = dir * (248 + (222 - 248) * t);
+  const by = -118 + (-20 - -118) * t;
+  return [bx + nx * offsetInward, by + ny * offsetInward];
+}
+
 function fillSleeveCuffBand(
   ctx: CanvasRenderingContext2D,
   dir: -1 | 1,
@@ -300,37 +308,50 @@ function fillSleeveCuffBand(
   tEnd: number,
   depth: number,
   fill: string,
-  stroke?: string
+  innerSeamColor?: string
 ) {
-  // Sleeve edge vector from top (248, -118) to bottom (222, -20)
-  // Inward perpendicular unit vector pointing into sleeve body:
-  // edge = (-26, 98), length = 101.39 -> inward normal ≈ (-0.9666, -0.2564)
-  const nx = -0.9666 * dir;
-  const ny = -0.2564;
+  // Extend outer ends past the clip boundary so the silhouette slices them razor-flush!
+  const ts = tStart <= 0.001 ? -0.16 : tStart;
+  const te = tEnd >= 0.999 ? 1.16 : tEnd;
 
-  const x0 = dir * (248 + (222 - 248) * tStart);
-  const y0 = -118 + (-20 - -118) * tStart;
-  const x1 = dir * (248 + (222 - 248) * tEnd);
-  const y1 = -118 + (-20 - -118) * tEnd;
+  // Also overshoot outward (-4px) so there is never an anti-alias hairline gap at the cuff edge
+  const [ox0, oy0] = sleeveCuffPoint(dir, ts, -4);
+  const [ox1, oy1] = sleeveCuffPoint(dir, te, -4);
+  const [ix1, iy1] = sleeveCuffPoint(dir, te, depth);
+  const [ix0, iy0] = sleeveCuffPoint(dir, ts, depth);
 
   ctx.beginPath();
-  ctx.moveTo(x0, y0);
-  ctx.lineTo(x1, y1);
-  ctx.lineTo(x1 + nx * depth, y1 + ny * depth);
-  ctx.lineTo(x0 + nx * depth, y0 + ny * depth);
+  ctx.moveTo(ox0, oy0);
+  ctx.lineTo(ox1, oy1);
+  ctx.lineTo(ix1, iy1);
+  ctx.lineTo(ix0, iy0);
   ctx.closePath();
   ctx.fillStyle = fill;
   ctx.fill();
-  if (stroke) {
-    ctx.strokeStyle = stroke;
-    ctx.lineWidth = 1.4;
+
+  if (innerSeamColor) {
+    // Stroke ONLY the inner cuff seam (and any internal split boundary if tStart > 0 or tEnd < 1)
+    ctx.strokeStyle = innerSeamColor;
+    ctx.lineWidth = 1.45;
+    ctx.beginPath();
+    ctx.moveTo(ix0, iy0);
+    ctx.lineTo(ix1, iy1);
+    if (tStart > 0.001) {
+      const [sx0, sy0] = sleeveCuffPoint(dir, tStart, -2);
+      const [sxi, syi] = sleeveCuffPoint(dir, tStart, depth);
+      ctx.moveTo(sx0, sy0);
+      ctx.lineTo(sxi, syi);
+    }
+    if (tEnd < 0.999) {
+      const [ex0, ey0] = sleeveCuffPoint(dir, tEnd, -2);
+      const [exi, eyi] = sleeveCuffPoint(dir, tEnd, depth);
+      ctx.moveTo(ex0, ey0);
+      ctx.lineTo(exi, eyi);
+    }
     ctx.stroke();
   }
 }
 
-/**
- * Helper to stroke a crisp line parallel to the angled sleeve cuff at `offsetInward` px inside the opening
- */
 function strokeSleeveCuffLine(
   ctx: CanvasRenderingContext2D,
   dir: -1 | 1,
@@ -338,15 +359,13 @@ function strokeSleeveCuffLine(
   tEnd: number,
   offsetInward: number,
   color: string,
-  lineWidth: number
+  lineWidth: number,
+  flushToEdges = true
 ) {
-  const nx = -0.9666 * dir;
-  const ny = -0.2564;
-
-  const x0 = dir * (248 + (222 - 248) * tStart) + nx * offsetInward;
-  const y0 = -118 + (-20 - -118) * tStart + ny * offsetInward;
-  const x1 = dir * (248 + (222 - 248) * tEnd) + nx * offsetInward;
-  const y1 = -118 + (-20 - -118) * tEnd + ny * offsetInward;
+  const ts = flushToEdges && tStart <= 0.001 ? -0.14 : tStart;
+  const te = flushToEdges && tEnd >= 0.999 ? 1.14 : tEnd;
+  const [x0, y0] = sleeveCuffPoint(dir, ts, offsetInward);
+  const [x1, y1] = sleeveCuffPoint(dir, te, offsetInward);
 
   ctx.strokeStyle = color;
   ctx.lineWidth = lineWidth;
@@ -357,7 +376,8 @@ function strokeSleeveCuffLine(
 }
 
 /**
- * Helper to draw Adidas 3 parallel stripes along the shoulder slope (±56,-204)->(±132,-174)->(±248,-118)
+ * Helper to draw Adidas 3 parallel stripes along the shoulder slope (±56,-204)->(±132,-174)->(±248,-118).
+ * Starting at startXAbs <= 50 tucks the stripes cleanly UNDER the collar (drawn later) with ZERO gap!
  */
 function drawShoulderThreeStripes(
   ctx: CanvasRenderingContext2D,
@@ -369,15 +389,11 @@ function drawShoulderThreeStripes(
   stripeGap: number,
   outlineColor?: string
 ) {
-  // Piecewise slope across shoulder/sleeve:
-  // x in [56..132]: y = -204 + (x - 56) * (30 / 76)
-  // x in [132..248]: y = -174 + (x - 132) * (56 / 116)
   const topEdgeY = (xAbs: number) =>
     xAbs <= 132
       ? -204 + ((xAbs - 56) / 76) * 30
       : -174 + ((xAbs - 132) / 116) * 56;
 
-  // Normal pointing downward-inward from shoulder slope
   const step = stripeWidth + stripeGap;
   for (let i = 0; i < 3; i++) {
     const dy = 7 + i * step;
@@ -393,14 +409,14 @@ function drawShoulderThreeStripes(
       ctx.moveTo(xA, yA);
       ctx.lineTo(xMid, yMid);
       ctx.lineTo(xB, yB);
-      ctx.lineTo(xB - dir * 1.6, yB + stripeWidth);
+      ctx.lineTo(xB - dir * 1.4, yB + stripeWidth);
       ctx.lineTo(xMid - dir * 1.0, yMid + stripeWidth);
       ctx.lineTo(xA - dir * 1.4, yA + stripeWidth);
     } else {
       ctx.moveTo(xA, yA);
       ctx.lineTo(xB, yB);
-      ctx.lineTo(xB - dir * 1.5, yB + stripeWidth);
-      ctx.lineTo(xA - dir * 1.5, yA + stripeWidth);
+      ctx.lineTo(xB - dir * 1.4, yB + stripeWidth);
+      ctx.lineTo(xA - dir * 1.4, yA + stripeWidth);
     }
     ctx.closePath();
     ctx.fillStyle = stripeColor;
@@ -414,8 +430,32 @@ function drawShoulderThreeStripes(
 }
 
 /**
+ * Shared exact curve helper for Adidas 2024 front sweeping piping & panel boundary
+ * so dark underarm wedge, cream upper side wing, dark lower hip wedge, and gold/cream piping
+ * all lock to the EXACT SAME mathematical path with ZERO gaps or overlaps!
+ */
+function traceAdidas2024FrontCurvePoints(dir: -1 | 1) {
+  // Single smooth continuous S-curve from collar corner (±48, -172) down to hem corner (±134, 198):
+  // Seg 1 (Upper Chest -> Armpit level): (±48,-172) -> C1(±94,-152), C2(±114,-96) -> (±111,-22)
+  // Seg 2 (Upper Side Wing):             (±111,-22) -> C1(±107,32),   C2(±104,78)  -> (±107,114)
+  // Seg 3 (Lower Hip Corner):            (±107,114) -> Q(±113,164)                -> (±134,198)
+  return {
+    start: [dir * 48, -172] as const,
+    c1a: [dir * 94, -152] as const,
+    c1b: [dir * 114, -96] as const,
+    armpitPt: [dir * 111, -22] as const,
+    c2a: [dir * 107, 32] as const,
+    c2b: [dir * 104, 78] as const,
+    midPt: [dir * 107, 114] as const,
+    q3: [dir * 113, 164] as const,
+    end: [dir * 134, 198] as const,
+  };
+}
+
+/**
  * Renders the subtle shaded back-hem crescent visible peeking underneath the curved front hem
  * (present on all 7 official pro flat-sketch reference sheets!)
+ * Uses translucent depth shading so colored side panels show through naturally onto the back hem lip!
  */
 export function drawProTemplateFrontBackHemLip(
   ctx: CanvasRenderingContext2D,
@@ -431,24 +471,24 @@ export function drawProTemplateFrontBackHemLip(
   ctx.clip();
   ctx.globalAlpha = easeOutCubic(baseFillProgress);
 
-  // Shaded inner back-hem lip peeking beneath the slightly higher front hem curve
   ctx.beginPath();
-  ctx.moveTo(-134, 200);
+  ctx.moveTo(-136, 199);
   ctx.bezierCurveTo(-104, 212, -46, 215, 0, 215);
-  ctx.bezierCurveTo(46, 215, 104, 212, 134, 200);
-  ctx.bezierCurveTo(108, 218, 50, 223, 0, 223);
-  ctx.bezierCurveTo(-50, 223, -108, 218, -134, 200);
+  ctx.bezierCurveTo(46, 215, 104, 212, 136, 199);
+  ctx.lineTo(136, 226);
+  ctx.lineTo(-136, 226);
   ctx.closePath();
-  ctx.fillStyle = shadeHex(c.body, hexLuminance(c.body) < 0.14 ? -12 : -36);
+  ctx.fillStyle =
+    hexLuminance(c.body) < 0.14 ? 'rgba(0, 0, 0, 0.34)' : 'rgba(18, 18, 22, 0.16)';
   ctx.fill();
 
   // Crisp front hem edge contour
   ctx.strokeStyle = c.ink;
   ctx.lineWidth = 1.65;
   ctx.beginPath();
-  ctx.moveTo(-134, 200);
+  ctx.moveTo(-136, 199);
   ctx.bezierCurveTo(-104, 212, -46, 215, 0, 215);
-  ctx.bezierCurveTo(46, 215, 104, 212, 134, 200);
+  ctx.bezierCurveTo(46, 215, 104, 212, 136, 199);
   ctx.stroke();
 
   ctx.restore();
@@ -456,7 +496,7 @@ export function drawProTemplateFrontBackHemLip(
 
 /**
  * Renders the exact unaltered brand panel cuts, sleeve blocks, cuffs, piping & back architecture
- * for each of the 7 official pro templates.
+ * for each of the 7 official pro templates with zero seam drift, gaps, or overshoots.
  */
 export function drawProTemplatePanelsAndSeams(
   ctx: CanvasRenderingContext2D,
@@ -475,38 +515,42 @@ export function drawProTemplatePanelsAndSeams(
   ctx.save();
   traceProTemplateSilhouette(ctx);
   ctx.clip();
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
 
   if (templateId === 'nike-2002') {
     // ═══════════════════════════════════════════════════════════════════
     // 1. NIKE 2002 WAVE (image_3f3c598c.png)
     // ═══════════════════════════════════════════════════════════════════
     for (const dir of [-1, 1] as const) {
+      const [gussetOuterX, gussetOuterY] = sleeveCuffPoint(dir, 0.74, 0);
+
       if (fillP > 0.01) {
         ctx.save();
         ctx.globalAlpha = fillP;
 
-        // Split sleeve cuff: TOP 74% dark contrast, BOTTOM 26% remains body color!
+        // Split sleeve cuff: TOP 74% dark contrast (flush to top edge!), BOTTOM 26% stays body color
         fillSleeveCuffBand(ctx, dir, 0, 0.74, 15, c.darkBlock, c.ink);
 
         if (view === 'front') {
-          // Curved boomerang dark side panel tapering cleanly to bottom hem corner
+          // Curved boomerang dark side panel — exact shared inner curve with accent piping
           ctx.beginPath();
           ctx.moveTo(dir * 134, 14);
-          ctx.quadraticCurveTo(dir * 110, 68, dir * 107, 102);
-          ctx.quadraticCurveTo(dir * 106, 144, dir * 134, 200);
-          ctx.quadraticCurveTo(dir * 119, 144, dir * 121, 104);
-          ctx.quadraticCurveTo(dir * 124, 72, dir * 134, 48);
+          ctx.quadraticCurveTo(dir * 108, 68, dir * 107, 104);
+          ctx.quadraticCurveTo(dir * 106, 148, dir * 134, 200);
+          ctx.quadraticCurveTo(dir * 119, 146, dir * 121, 104);
+          ctx.quadraticCurveTo(dir * 123, 72, dir * 134, 48);
           ctx.closePath();
           ctx.fillStyle = c.darkBlock;
           ctx.fill();
         } else {
-          // Back rear-armhole curved boomerang wedge sweeping from upper armhole to side edge
+          // Back rear-armhole curved boomerang wedge — exact shared inner curve with back piping!
           ctx.beginPath();
           ctx.moveTo(dir * 102, -112);
-          ctx.quadraticCurveTo(dir * 104, -56, dir * 134, -22);
-          ctx.lineTo(dir * 134, 18);
-          ctx.quadraticCurveTo(dir * 114, -4, dir * 100, -48);
-          ctx.quadraticCurveTo(dir * 96, -84, dir * 102, -112);
+          ctx.quadraticCurveTo(dir * 105, -58, dir * 136, -20);
+          ctx.lineTo(dir * 136, 18);
+          ctx.quadraticCurveTo(dir * 112, -8, dir * 100, -54);
+          ctx.quadraticCurveTo(dir * 97, -86, dir * 102, -112);
           ctx.closePath();
           ctx.fillStyle = c.darkBlock;
           ctx.fill();
@@ -518,60 +562,76 @@ export function drawProTemplatePanelsAndSeams(
         ctx.save();
         ctx.globalAlpha = seamP;
 
-        // Underarm horizontal-curved sleeve gusset seam meeting the split cuff cleanly at t = 0.74
-        const gussetOuterX = dir * (248 + (222 - 248) * 0.74);
-        const gussetOuterY = -118 + (-20 - -118) * 0.74;
+        // Underarm horizontal-curved sleeve gusset seam — clipped cleanly to sleeve outside armhole seam
+        // so it connects 100% flush to the curved armhole seam with ZERO floating gap!
+        ctx.save();
+        ctx.beginPath();
+        if (view === 'front') {
+          ctx.moveTo(dir * 134, -22);
+          ctx.bezierCurveTo(dir * 106, -42, dir * 112, -116, dir * 92, -148);
+          ctx.lineTo(dir * 112, -184);
+        } else {
+          ctx.moveTo(dir * 134, -22);
+          ctx.quadraticCurveTo(dir * 104, -118, dir * 98, -190);
+        }
+        ctx.lineTo(dir * 260, -130);
+        ctx.lineTo(dir * 240, 0);
+        ctx.closePath();
+        ctx.clip();
+
         ctx.strokeStyle = c.seamInk;
         ctx.lineWidth = 1.45;
         ctx.beginPath();
-        ctx.moveTo(dir * 134, -44);
-        ctx.quadraticCurveTo(dir * 182, -52, gussetOuterX, gussetOuterY);
+        ctx.moveTo(dir * 102, -46); // Overshoots into clip boundary so it hits armhole seam 100% flush!
+        ctx.quadraticCurveTo(dir * 168, -53, gussetOuterX + dir * 2, gussetOuterY);
         ctx.stroke();
+        ctx.restore();
 
-        // Lower 26% cuff hem line
-        strokeSleeveCuffLine(ctx, dir, 0.74, 1.0, 14, c.seamInk, 1.25);
+        // Lower 26% cuff hem seam flush from split point to bottom underarm edge
+        strokeSleeveCuffLine(ctx, dir, 0.74, 1.0, 15, c.seamInk, 1.3, true);
 
         if (view === 'front') {
-          // Curved armhole seam transitioning into crisp diagonal shoulder accent piping
+          // Curved armhole seam
           ctx.strokeStyle = c.seamInk;
-          ctx.lineWidth = 1.4;
+          ctx.lineWidth = 1.45;
           ctx.beginPath();
           ctx.moveTo(dir * 134, -22);
           ctx.bezierCurveTo(dir * 106, -42, dir * 112, -116, dir * 92, -148);
           ctx.stroke();
 
-          // Diagonal shoulder piping in accent color
+          // Diagonal shoulder accent piping extending cleanly to shoulder silhouette edge
           ctx.strokeStyle = c.piping;
           ctx.lineWidth = 2.6;
-          ctx.lineCap = 'round';
           ctx.beginPath();
-          ctx.moveTo(dir * 112, -182);
+          ctx.moveTo(dir * 114, -184);
           ctx.lineTo(dir * 92, -148);
           ctx.stroke();
 
-          // Thin accent inner piping hugging the entire curved boomerang side panel
-          ctx.strokeStyle = c.piping;
-          ctx.lineWidth = 2.3;
-          ctx.beginPath();
-          ctx.moveTo(dir * 134, 14);
-          ctx.quadraticCurveTo(dir * 109, 68, dir * 106, 102);
-          ctx.quadraticCurveTo(dir * 105, 144, dir * 134, 200);
-          ctx.stroke();
-        } else {
-          // Back curved raglan/armhole piping in accent color
+          // Thin accent inner piping hugging the EXACT inner curve of the front boomerang
           ctx.strokeStyle = c.piping;
           ctx.lineWidth = 2.4;
           ctx.beginPath();
-          ctx.moveTo(dir * 96, -188);
-          ctx.quadraticCurveTo(dir * 98, -124, dir * 102, -96);
-          ctx.quadraticCurveTo(dir * 106, -54, dir * 134, -10);
+          ctx.moveTo(dir * 134, 14);
+          ctx.quadraticCurveTo(dir * 108, 68, dir * 107, 104);
+          ctx.quadraticCurveTo(dir * 106, 148, dir * 134, 200);
+          ctx.stroke();
+        } else {
+          // Back curved armhole seam extending cleanly to shoulder silhouette
+          ctx.strokeStyle = c.seamInk;
+          ctx.lineWidth = 1.35;
+          ctx.beginPath();
+          ctx.moveTo(dir * 98, -190);
+          ctx.quadraticCurveTo(dir * 104, -118, dir * 134, -22);
           ctx.stroke();
 
-          ctx.strokeStyle = c.seamInk;
-          ctx.lineWidth = 1.3;
+          // Back accent piping following the EXACT inner edge of the dark rear-armhole wedge!
+          ctx.strokeStyle = c.piping;
+          ctx.lineWidth = 2.4;
           ctx.beginPath();
-          ctx.moveTo(dir * 100, -187);
-          ctx.quadraticCurveTo(dir * 104, -122, dir * 134, -22);
+          ctx.moveTo(dir * 98, -190);
+          ctx.quadraticCurveTo(dir * 98, -138, dir * 102, -112);
+          ctx.quadraticCurveTo(dir * 97, -86, dir * 100, -54);
+          ctx.quadraticCurveTo(dir * 112, -8, dir * 136, 18);
           ctx.stroke();
         }
         ctx.restore();
@@ -580,29 +640,33 @@ export function drawProTemplatePanelsAndSeams(
   } else if (templateId === 'adidas-polo-retro') {
     // ═══════════════════════════════════════════════════════════════════
     // 2. ADIDAS POLO RETRÔ (image_facd0314.png)
-    // Pure clean torso (NO side cutouts!), set-in sleeves, short shoulder stripes, striped ribbed cuffs
+    // Pure clean torso (NO side cutouts!), set-in sleeves, short shoulder stripes
+    // clipped RAZOR-FLUSH against the curved armhole seam!
     // ═══════════════════════════════════════════════════════════════════
     for (const dir of [-1, 1] as const) {
       if (fillP > 0.01) {
         ctx.save();
         ctx.globalAlpha = fillP;
 
-        // Subtle ribbed sleeve cuffs with parallel stripe
+        // Flush ribbed sleeve cuffs with edge-to-edge parallel stripe
         fillSleeveCuffBand(ctx, dir, 0, 1, 13, c.darkBlock, c.ink);
-        strokeSleeveCuffLine(ctx, dir, 0, 1, 6.5, c.lightAccent, 2.6);
+        strokeSleeveCuffLine(ctx, dir, 0, 1, 6.5, c.lightAccent, 2.6, true);
 
-        // Front-only short shoulder stripes stopping cleanly at the set-in armhole seam!
+        // Front-only short shoulder stripes clipped strictly INSIDE the torso armhole seam!
         if (view === 'front') {
-          drawShoulderThreeStripes(
-            ctx,
-            dir,
-            64,
-            116,
-            c.lightAccent,
-            3.6,
-            2.8,
-            c.seamInk
-          );
+          ctx.save();
+          ctx.beginPath();
+          ctx.moveTo(0, -220);
+          ctx.lineTo(dir * 116, -210);
+          ctx.lineTo(dir * 116, -181);
+          ctx.quadraticCurveTo(dir * 106, -102, dir * 134, -22);
+          ctx.lineTo(0, -22);
+          ctx.closePath();
+          ctx.clip();
+
+          // Start at x = 44 (tucked cleanly under polo lapel) and end at x = 122 (sliced flush by armhole clip!)
+          drawShoulderThreeStripes(ctx, dir, 44, 122, c.lightAccent, 3.6, 2.8, c.seamInk);
+          ctx.restore();
         }
         ctx.restore();
       }
@@ -610,11 +674,11 @@ export function drawProTemplatePanelsAndSeams(
       if (seamP > 0.01) {
         ctx.save();
         ctx.globalAlpha = seamP;
-        // Clean set-in armhole curve (both front and back)
+        // Clean set-in armhole curve (both front and back) drawn ON TOP of stripe ends for crisp finish
         ctx.strokeStyle = c.seamInk;
         ctx.lineWidth = 1.6;
         ctx.beginPath();
-        ctx.moveTo(dir * 116, -181);
+        ctx.moveTo(dir * 116, -183);
         ctx.quadraticCurveTo(dir * 106, -102, dir * 134, -22);
         ctx.stroke();
         ctx.restore();
@@ -623,6 +687,8 @@ export function drawProTemplatePanelsAndSeams(
   } else if (templateId === 'adidas-2024') {
     // ═══════════════════════════════════════════════════════════════════
     // 3. ADIDAS 2024 TIRO / EURO 24 (image_9eda318c.png)
+    // Shared exact S-curve boundary so underarm wedge, cream side wing,
+    // dark hip wedge, and continuous bright piping lock together with ZERO gaps!
     // ═══════════════════════════════════════════════════════════════════
     if (fillP > 0.01) {
       ctx.save();
@@ -631,10 +697,10 @@ export function drawProTemplatePanelsAndSeams(
       // Back: full-width dark contrast lower-back hem band
       if (view === 'back') {
         ctx.beginPath();
-        ctx.moveTo(-136, 126);
-        ctx.quadraticCurveTo(0, 134, 136, 126);
-        ctx.lineTo(136, 226);
-        ctx.lineTo(-136, 226);
+        ctx.moveTo(-138, 126);
+        ctx.quadraticCurveTo(0, 134, 138, 126);
+        ctx.lineTo(138, 226);
+        ctx.lineTo(-138, 226);
         ctx.closePath();
         ctx.fillStyle = c.darkBlock;
         ctx.fill();
@@ -644,37 +710,60 @@ export function drawProTemplatePanelsAndSeams(
       }
 
       for (const dir of [-1, 1] as const) {
-        // Dark underarm sleeve wedge (both front & back)
-        const wedgeOuterX = dir * (248 + (222 - 248) * 0.64);
-        const wedgeOuterY = -118 + (-20 - -118) * 0.64;
-        ctx.beginPath();
-        ctx.moveTo(dir * 134, -22);
-        ctx.quadraticCurveTo(dir * 114, -52, dir * 114, -76);
-        ctx.lineTo(wedgeOuterX, wedgeOuterY);
-        ctx.lineTo(dir * 222, -20);
-        ctx.closePath();
-        ctx.fillStyle = c.darkBlock;
-        ctx.fill();
-        ctx.strokeStyle = c.ink;
-        ctx.lineWidth = 1.4;
-        ctx.stroke();
-
-        // Bright lower cuff tab on the outer tip of the dark sleeve wedge
-        fillSleeveCuffBand(ctx, dir, 0.64, 1.0, 13, c.lightAccent, c.ink);
-        // Clean upper sleeve hem stitch line
-        strokeSleeveCuffLine(ctx, dir, 0, 0.64, 13, c.seamInk, 1.25);
+        const pt = traceAdidas2024FrontCurvePoints(dir);
+        const [wedgeOuterX, wedgeOuterY] = sleeveCuffPoint(dir, 0.64, 0);
 
         if (view === 'front') {
-          // 3 Adidas shoulder stripes stopping mid-sleeve!
-          drawShoulderThreeStripes(ctx, dir, 62, 188, c.lightAccent, 5.2, 4.0);
+          // 1. 3 Adidas shoulder stripes tucked seamlessly UNDER the collar edge (x=48..188)!
+          drawShoulderThreeStripes(ctx, dir, 48, 188, c.lightAccent, 5.2, 4.0);
 
-          // Upper sweeping cream side wing (wide at armpit, curving gracefully to point at y=112)
+          // Clip all 3 side/underarm blocks strictly to the EXACT mathematical exterior of the S-curve!
+          // This guarantees 0.00px gap or overlap between the dark wedge, side wing, hip wedge & piping!
+          ctx.save();
           ctx.beginPath();
-          ctx.moveTo(dir * 112, -26);
-          ctx.lineTo(dir * 134, -22);
-          ctx.lineTo(dir * 134, 24);
-          ctx.quadraticCurveTo(dir * 114, 62, dir * 107, 114);
-          ctx.quadraticCurveTo(dir * 102, 52, dir * 112, -26);
+          ctx.moveTo(pt.start[0], pt.start[1]);
+          ctx.bezierCurveTo(
+            pt.c1a[0],
+            pt.c1a[1],
+            pt.c1b[0],
+            pt.c1b[1],
+            pt.armpitPt[0],
+            pt.armpitPt[1]
+          );
+          ctx.bezierCurveTo(
+            pt.c2a[0],
+            pt.c2a[1],
+            pt.c2b[0],
+            pt.c2b[1],
+            pt.midPt[0],
+            pt.midPt[1]
+          );
+          ctx.quadraticCurveTo(pt.q3[0], pt.q3[1], pt.end[0], pt.end[1]);
+          ctx.lineTo(dir * 260, 226);
+          ctx.lineTo(dir * 260, -220);
+          ctx.closePath();
+          ctx.clip();
+
+          // 2. Dark underarm sleeve wedge — overshoots inward to x=96 so S-curve slices it razor-flush!
+          ctx.beginPath();
+          ctx.moveTo(dir * 96, -74);
+          ctx.lineTo(wedgeOuterX + dir * 4, wedgeOuterY);
+          ctx.lineTo(dir * 230, -16);
+          ctx.lineTo(dir * 96, -22);
+          ctx.closePath();
+          ctx.fillStyle = c.darkBlock;
+          ctx.fill();
+          ctx.strokeStyle = c.ink;
+          ctx.lineWidth = 1.4;
+          ctx.stroke();
+
+          // 3. Upper sweeping cream side wing — meets underarm wedge seamlessly at y = -22!
+          ctx.beginPath();
+          ctx.moveTo(dir * 96, -22);
+          ctx.lineTo(dir * 138, -22);
+          ctx.lineTo(dir * 138, 22);
+          ctx.quadraticCurveTo(dir * 116, 60, pt.midPt[0], pt.midPt[1]);
+          ctx.lineTo(dir * 96, 114);
           ctx.closePath();
           ctx.fillStyle = c.lightAccent;
           ctx.fill();
@@ -682,23 +771,51 @@ export function drawProTemplatePanelsAndSeams(
           ctx.lineWidth = 1.3;
           ctx.stroke();
 
-          // Dark lower hip corner wedge outside the lower sweeping curve
+          // 4. Dark lower hip corner wedge — meets upper wing seamlessly at pt.midPt!
           ctx.beginPath();
-          ctx.moveTo(dir * 107, 114);
-          ctx.quadraticCurveTo(dir * 124, 110, dir * 134, 102);
-          ctx.lineTo(dir * 134, 198);
-          ctx.quadraticCurveTo(dir * 112, 168, dir * 107, 114);
+          ctx.moveTo(dir * 96, 114);
+          ctx.lineTo(pt.midPt[0], pt.midPt[1]);
+          ctx.quadraticCurveTo(dir * 124, 110, dir * 138, 102);
+          ctx.lineTo(dir * 138, 226);
+          ctx.lineTo(dir * 96, 226);
           ctx.closePath();
           ctx.fillStyle = c.darkBlock;
           ctx.fill();
           ctx.strokeStyle = c.ink;
           ctx.lineWidth = 1.3;
           ctx.stroke();
+
+          ctx.restore();
         } else {
+          // Clip back dark underarm sleeve wedge strictly to the EXACT exterior of the back raglan seam!
+          ctx.save();
+          ctx.beginPath();
+          ctx.moveTo(dir * 52, -204);
+          ctx.bezierCurveTo(dir * 96, -174, dir * 114, -108, dir * 118, -22);
+          ctx.lineTo(dir * 118, 226);
+          ctx.lineTo(dir * 260, 226);
+          ctx.lineTo(dir * 260, -220);
+          ctx.closePath();
+          ctx.clip();
+
+          // Back dark underarm sleeve wedge — overshoots inward to x=96 so raglan curve slices it 100% flush!
+          ctx.beginPath();
+          ctx.moveTo(dir * 96, -74);
+          ctx.lineTo(wedgeOuterX + dir * 4, wedgeOuterY);
+          ctx.lineTo(dir * 230, -16);
+          ctx.lineTo(dir * 96, -22);
+          ctx.closePath();
+          ctx.fillStyle = c.darkBlock;
+          ctx.fill();
+          ctx.strokeStyle = c.ink;
+          ctx.lineWidth = 1.4;
+          ctx.stroke();
+
           // Back: slender cream upper-side peek below armpit
           ctx.beginPath();
-          ctx.moveTo(dir * 134, -22);
-          ctx.lineTo(dir * 134, 66);
+          ctx.moveTo(dir * 118, -22);
+          ctx.lineTo(dir * 138, -22);
+          ctx.lineTo(dir * 138, 66);
           ctx.quadraticCurveTo(dir * 124, 26, dir * 118, -22);
           ctx.closePath();
           ctx.fillStyle = c.lightAccent;
@@ -706,7 +823,14 @@ export function drawProTemplatePanelsAndSeams(
           ctx.strokeStyle = c.ink;
           ctx.lineWidth = 1.3;
           ctx.stroke();
+
+          ctx.restore();
         }
+
+        // Flush bright lower cuff tab on outer tip of dark sleeve wedge
+        fillSleeveCuffBand(ctx, dir, 0.64, 1.0, 13, c.lightAccent, c.ink);
+        // Clean upper sleeve hem seam line flush to top edge
+        strokeSleeveCuffLine(ctx, dir, 0, 0.64, 13, c.seamInk, 1.25, true);
       }
       ctx.restore();
     }
@@ -716,22 +840,36 @@ export function drawProTemplatePanelsAndSeams(
       ctx.globalAlpha = seamP;
       for (const dir of [-1, 1] as const) {
         if (view === 'front') {
-          // Signature continuous bright piping from collar corner down chest/side to hem!
+          const pt = traceAdidas2024FrontCurvePoints(dir);
+          // Signature continuous bright piping drawn along the EXACT shared S-curve!
           ctx.strokeStyle = c.lightAccent;
-          ctx.lineWidth = 2.8;
-          ctx.lineCap = 'round';
+          ctx.lineWidth = 2.9;
           ctx.beginPath();
-          ctx.moveTo(dir * 48, -172);
-          ctx.bezierCurveTo(dir * 96, -152, dir * 116, -98, dir * 110, -18);
-          ctx.bezierCurveTo(dir * 103, 56, dir * 104, 118, dir * 112, 154);
-          ctx.quadraticCurveTo(dir * 118, 178, dir * 134, 198);
+          ctx.moveTo(pt.start[0], pt.start[1]);
+          ctx.bezierCurveTo(
+            pt.c1a[0],
+            pt.c1a[1],
+            pt.c1b[0],
+            pt.c1b[1],
+            pt.armpitPt[0],
+            pt.armpitPt[1]
+          );
+          ctx.bezierCurveTo(
+            pt.c2a[0],
+            pt.c2a[1],
+            pt.c2b[0],
+            pt.c2b[1],
+            pt.midPt[0],
+            pt.midPt[1]
+          );
+          ctx.quadraticCurveTo(pt.q3[0], pt.q3[1], pt.end[0], pt.end[1]);
           ctx.stroke();
         } else {
           // Back raglan seams curving cleanly from neck to armpit
           ctx.strokeStyle = c.seamInk;
           ctx.lineWidth = 1.5;
           ctx.beginPath();
-          ctx.moveTo(dir * 52, -200);
+          ctx.moveTo(dir * 52, -204);
           ctx.bezierCurveTo(dir * 96, -174, dir * 114, -108, dir * 118, -22);
           ctx.stroke();
         }
@@ -748,11 +886,10 @@ export function drawProTemplatePanelsAndSeams(
 
       if (view === 'front') {
         // Signature asymmetric Total 90 diagonal contrast wedge on wearer's LEFT sleeve (dir = +1)
-        const cuffBotX = 248 + (222 - 248) * 0.34;
-        const cuffBotY = -118 + (-20 - -118) * 0.34;
+        const [cuffBotX, cuffBotY] = sleeveCuffPoint(1, 0.34, -4);
         ctx.beginPath();
-        ctx.moveTo(174, -84);
-        ctx.lineTo(248, -118);
+        ctx.moveTo(170, -76);
+        ctx.lineTo(256, -122); // Overshoot past outer corner so silhouette clips 100% flush!
         ctx.lineTo(cuffBotX, cuffBotY);
         ctx.closePath();
         ctx.fillStyle = c.panelContrast;
@@ -761,19 +898,19 @@ export function drawProTemplatePanelsAndSeams(
         ctx.lineWidth = 1.4;
         ctx.stroke();
 
-        // Thin contrast accent trim along both sleeve openings
-        fillSleeveCuffBand(ctx, -1, 0, 1, 5, c.panelContrast);
-        fillSleeveCuffBand(ctx, 1, 0, 1, 5, c.panelContrast);
+        // Flush thin contrast accent trim along both sleeve openings
+        fillSleeveCuffBand(ctx, -1, 0, 1, 5.5, c.panelContrast);
+        fillSleeveCuffBand(ctx, 1, 0, 1, 5.5, c.panelContrast);
       } else {
         // Iconic Total 90 massive solid arched upper-back shoulder yoke dome!
         ctx.beginPath();
-        ctx.moveTo(-56, -206);
-        ctx.lineTo(56, -206);
+        ctx.moveTo(-58, -214);
+        ctx.lineTo(58, -214);
         ctx.quadraticCurveTo(64, -176, 102, -148);
         ctx.quadraticCurveTo(106, -120, 96, -86);
         ctx.quadraticCurveTo(0, -138, -96, -86);
         ctx.quadraticCurveTo(-106, -120, -102, -148);
-        ctx.quadraticCurveTo(-64, -176, -56, -206);
+        ctx.quadraticCurveTo(-64, -176, -58, -214);
         ctx.closePath();
         ctx.fillStyle = c.panelContrast;
         ctx.fill();
@@ -791,19 +928,18 @@ export function drawProTemplatePanelsAndSeams(
       ctx.save();
       ctx.globalAlpha = seamP;
 
-      // Central T90 Pentagon / Shield piping (ending in crisp downward V chevron across lower torso!)
+      // Central T90 Pentagon / Shield piping (tucked cleanly under collar tabs!)
       ctx.strokeStyle = c.panelContrast;
       ctx.lineWidth = 2.4;
-      ctx.lineJoin = 'round';
       ctx.beginPath();
       if (view === 'front') {
-        ctx.moveTo(-66, -172);
-        ctx.quadraticCurveTo(-106, -144, -98, -98);
+        ctx.moveTo(-62, -176);
+        ctx.quadraticCurveTo(-106, -146, -98, -98);
         ctx.lineTo(-93, 126);
         ctx.lineTo(0, 154);
         ctx.lineTo(93, 126);
         ctx.lineTo(98, -98);
-        ctx.quadraticCurveTo(106, -144, 66, -172);
+        ctx.quadraticCurveTo(106, -146, 62, -176);
       } else {
         ctx.moveTo(-96, -86);
         ctx.lineTo(-92, 114);
@@ -813,27 +949,27 @@ export function drawProTemplatePanelsAndSeams(
       }
       ctx.stroke();
 
-      // Subtle dark structural tailoring seams continuing down to hem & across underarm sleeves
+      // Structural tailoring seams extending 100% flush to hem & underarm edges
       ctx.strokeStyle = c.seamInk;
       ctx.lineWidth = 1.3;
       for (const dir of [-1, 1] as const) {
         const lowerStartY = view === 'front' ? 126 : 114;
         ctx.beginPath();
         ctx.moveTo(dir * 93, lowerStartY);
-        ctx.lineTo(dir * 99, 212);
+        ctx.lineTo(dir * 100, 224); // Flush to curved hem edge!
         ctx.stroke();
 
-        // Horizontal sleeve gusset seam line
+        // Horizontal sleeve gusset seam meeting underarm edge cleanly
         ctx.beginPath();
-        ctx.moveTo(dir * 97, -86);
-        ctx.lineTo(dir * 168, -74);
-        ctx.lineTo(dir * 154, -21);
+        ctx.moveTo(dir * 96, -86);
+        ctx.lineTo(dir * 170, -76);
+        ctx.lineTo(dir * 154, -18); // Flush to underarm border!
         ctx.stroke();
 
         // Upper-outer sleeve diagonal dart seam
         ctx.beginPath();
-        ctx.moveTo(dir * 168, -74);
-        ctx.lineTo(dir * 248, -118);
+        ctx.moveTo(dir * 170, -76);
+        ctx.lineTo(dir * 252, -120);
         ctx.stroke();
       }
       ctx.restore();
@@ -848,18 +984,20 @@ export function drawProTemplatePanelsAndSeams(
 
       if (view === 'front') {
         for (const dir of [-1, 1] as const) {
+          const [midCuffX, midCuffY] = sleeveCuffPoint(dir, 0.56, -4);
+
           // 1. Wide sweeping side panel + upper raglan shoulder block (panelContrast)
           ctx.beginPath();
-          ctx.moveTo(dir * 54, -206);
+          ctx.moveTo(dir * 48, -214);
           ctx.lineTo(dir * 132, -174);
           ctx.lineTo(dir * 184, -149);
           ctx.lineTo(dir * 166, -86);
-          ctx.quadraticCurveTo(dir * 134, -84, dir * 134, -22);
-          ctx.lineTo(dir * 134, 206);
-          ctx.lineTo(dir * 102, 216);
+          ctx.quadraticCurveTo(dir * 134, -84, dir * 136, -22);
+          ctx.lineTo(dir * 136, 226);
+          ctx.lineTo(dir * 100, 226);
           ctx.quadraticCurveTo(dir * 106, 134, dir * 96, 62);
           ctx.quadraticCurveTo(dir * 90, -34, dir * 102, -96);
-          ctx.quadraticCurveTo(dir * 96, -158, dir * 54, -184);
+          ctx.quadraticCurveTo(dir * 96, -158, dir * 48, -184);
           ctx.closePath();
           ctx.fillStyle = c.panelContrast;
           ctx.fill();
@@ -867,12 +1005,23 @@ export function drawProTemplatePanelsAndSeams(
           ctx.lineWidth = 1.4;
           ctx.stroke();
 
-          // 2. Outer mid-to-cuff cream sleeve block (lightAccent)
-          const midCuffX = dir * (248 + (222 - 248) * 0.56);
-          const midCuffY = -118 + (-20 - -118) * 0.56;
+          // 2. Three Adidas shoulder stripes clipped strictly inside the upper shoulder block!
+          ctx.save();
+          ctx.beginPath();
+          ctx.moveTo(dir * 44, -214);
+          ctx.lineTo(dir * 132, -174);
+          ctx.lineTo(dir * 184, -149);
+          ctx.lineTo(dir * 166, -86);
+          ctx.lineTo(dir * 44, -150);
+          ctx.closePath();
+          ctx.clip();
+          drawShoulderThreeStripes(ctx, dir, 46, 186, c.lightAccent, 5.0, 3.8);
+          ctx.restore();
+
+          // 3. Outer mid-to-cuff cream sleeve block (lightAccent)
           ctx.beginPath();
           ctx.moveTo(dir * 184, -149);
-          ctx.lineTo(dir * 248, -118);
+          ctx.lineTo(dir * 254, -120);
           ctx.lineTo(midCuffX, midCuffY);
           ctx.quadraticCurveTo(dir * 198, -72, dir * 166, -86);
           ctx.closePath();
@@ -882,12 +1031,12 @@ export function drawProTemplatePanelsAndSeams(
           ctx.lineWidth = 1.4;
           ctx.stroke();
 
-          // 3. Dark underarm sleeve block (body color)
+          // 4. Dark underarm sleeve block (body color)
           ctx.beginPath();
-          ctx.moveTo(dir * 134, -22);
+          ctx.moveTo(dir * 134, -20);
           ctx.quadraticCurveTo(dir * 124, -64, dir * 166, -86);
           ctx.quadraticCurveTo(dir * 198, -72, midCuffX, midCuffY);
-          ctx.lineTo(dir * 222, -20);
+          ctx.lineTo(dir * 224, -18);
           ctx.closePath();
           ctx.fillStyle = c.body;
           ctx.fill();
@@ -895,13 +1044,13 @@ export function drawProTemplatePanelsAndSeams(
           ctx.lineWidth = 1.4;
           ctx.stroke();
 
-          // 4. Curved cream lower-side boomerang slash down to front hem!
+          // 5. Curved cream lower-side boomerang slash extending flush to bottom hem!
           ctx.beginPath();
-          ctx.moveTo(dir * 97, 62);
-          ctx.quadraticCurveTo(dir * 102, 132, dir * 134, 198);
-          ctx.lineTo(dir * 116, 212);
-          ctx.lineTo(dir * 100, 214);
-          ctx.quadraticCurveTo(dir * 108, 146, dir * 97, 62);
+          ctx.moveTo(dir * 96, 62);
+          ctx.quadraticCurveTo(dir * 102, 134, dir * 136, 198);
+          ctx.lineTo(dir * 136, 226);
+          ctx.lineTo(dir * 100, 226);
+          ctx.quadraticCurveTo(dir * 108, 146, dir * 96, 62);
           ctx.closePath();
           ctx.fillStyle = c.lightAccent;
           ctx.fill();
@@ -909,31 +1058,27 @@ export function drawProTemplatePanelsAndSeams(
           ctx.lineWidth = 1.3;
           ctx.stroke();
 
-          // 5. Three Adidas shoulder stripes stopping cleanly at the cream sleeve block seam!
-          drawShoulderThreeStripes(ctx, dir, 60, 180, c.lightAccent, 5.0, 3.8);
-
-          // 6. Double-stripe Teamgeist sleeve cuff
+          // 6. Double-stripe Teamgeist sleeve cuff flush edge-to-edge!
           fillSleeveCuffBand(ctx, dir, 0, 1, 11, c.lightAccent, c.ink);
-          strokeSleeveCuffLine(ctx, dir, 0, 1, 3.2, c.body, 2.2);
-          strokeSleeveCuffLine(ctx, dir, 0, 1, 8.2, c.body, 2.2);
+          strokeSleeveCuffLine(ctx, dir, 0, 1, 3.2, c.body, 2.2, true);
+          strokeSleeveCuffLine(ctx, dir, 0, 1, 8.2, c.body, 2.2, true);
         }
       } else {
         // BACK: Iconic Teamgeist 2006 massive sweeping U-Arch outer frame around central dark oval!
-        // Fill entire lower/outer frame in panelContrast first, then carve central dark oval & sleeves
         ctx.fillStyle = c.panelContrast;
-        ctx.fillRect(-140, -140, 280, 370);
+        ctx.fillRect(-142, -160, 284, 390);
 
         for (const dir of [-1, 1] as const) {
+          const [midCuffX, midCuffY] = sleeveCuffPoint(dir, 0.56, -4);
+
           // Back upper-outer cream sleeve sweeping smoothly from shoulder edge to cuff
-          const midCuffX = dir * (248 + (222 - 248) * 0.56);
-          const midCuffY = -118 + (-20 - -118) * 0.56;
           ctx.beginPath();
-          ctx.moveTo(dir * 52, -206);
+          ctx.moveTo(dir * 48, -214);
           ctx.lineTo(dir * 132, -174);
-          ctx.lineTo(dir * 248, -118);
+          ctx.lineTo(dir * 254, -120);
           ctx.lineTo(midCuffX, midCuffY);
           ctx.quadraticCurveTo(dir * 188, -74, dir * 144, -84);
-          ctx.quadraticCurveTo(dir * 112, -148, dir * 52, -206);
+          ctx.quadraticCurveTo(dir * 112, -148, dir * 48, -214);
           ctx.closePath();
           ctx.fillStyle = c.lightAccent;
           ctx.fill();
@@ -941,20 +1086,20 @@ export function drawProTemplatePanelsAndSeams(
           ctx.lineWidth = 1.4;
           ctx.stroke();
 
-          // Mid-sleeve vertical seam line inside back cream block
+          // Mid-sleeve seam line inside back cream block
           ctx.strokeStyle = c.seamInk;
           ctx.lineWidth = 1.25;
           ctx.beginPath();
-          ctx.moveTo(dir * 182, -148);
+          ctx.moveTo(dir * 182, -149);
           ctx.lineTo(dir * 166, -84);
           ctx.stroke();
 
           // Back dark underarm sleeve block
           ctx.beginPath();
-          ctx.moveTo(dir * 134, -22);
+          ctx.moveTo(dir * 134, -20);
           ctx.quadraticCurveTo(dir * 124, -64, dir * 166, -84);
           ctx.quadraticCurveTo(dir * 198, -72, midCuffX, midCuffY);
-          ctx.lineTo(dir * 222, -20);
+          ctx.lineTo(dir * 224, -18);
           ctx.closePath();
           ctx.fillStyle = c.body;
           ctx.fill();
@@ -962,11 +1107,12 @@ export function drawProTemplatePanelsAndSeams(
           ctx.lineWidth = 1.4;
           ctx.stroke();
 
-          // Slender cream crescent peek on upper back side just below armpit
+          // Slender cream crescent peek on upper back side (drawn BEFORE dark oval so oval slices cleanly!)
           ctx.beginPath();
-          ctx.moveTo(dir * 134, -22);
-          ctx.lineTo(dir * 134, 48);
-          ctx.quadraticCurveTo(dir * 116, 12, dir * 114, -22);
+          ctx.moveTo(dir * 106, -24);
+          ctx.lineTo(dir * 136, -24);
+          ctx.lineTo(dir * 136, 48);
+          ctx.quadraticCurveTo(dir * 114, 14, dir * 106, -24);
           ctx.closePath();
           ctx.fillStyle = c.lightAccent;
           ctx.fill();
@@ -976,18 +1122,18 @@ export function drawProTemplatePanelsAndSeams(
 
           // Striped cuffs matching front
           fillSleeveCuffBand(ctx, dir, 0, 1, 11, c.lightAccent, c.ink);
-          strokeSleeveCuffLine(ctx, dir, 0, 1, 3.2, c.body, 2.2);
-          strokeSleeveCuffLine(ctx, dir, 0, 1, 8.2, c.body, 2.2);
+          strokeSleeveCuffLine(ctx, dir, 0, 1, 3.2, c.body, 2.2, true);
+          strokeSleeveCuffLine(ctx, dir, 0, 1, 8.2, c.body, 2.2, true);
         }
 
         // Massive smooth dark central Teamgeist oval on back!
         ctx.beginPath();
-        ctx.moveTo(-48, -206);
-        ctx.lineTo(48, -206);
+        ctx.moveTo(-48, -214);
+        ctx.lineTo(48, -214);
         ctx.bezierCurveTo(106, -184, 114, -104, 112, 16);
         ctx.bezierCurveTo(110, 116, 68, 174, 0, 174);
         ctx.bezierCurveTo(-68, 174, -110, 116, -112, 16);
-        ctx.bezierCurveTo(-114, -104, -106, -184, -48, -206);
+        ctx.bezierCurveTo(-114, -104, -106, -184, -48, -214);
         ctx.closePath();
         ctx.fillStyle = c.body;
         ctx.fill();
@@ -1009,23 +1155,36 @@ export function drawProTemplatePanelsAndSeams(
   } else if (templateId === 'adidas-originals-90s') {
     // ═══════════════════════════════════════════════════════════════════
     // 6. ADIDAS ORIGINALS 90s POLO (image_304080e8.png)
-    // Full dark contrast set-in sleeves + bold cream horizontal underarm band
-    // + straight full-length vertical cream side panels (front & back!)
     // ═══════════════════════════════════════════════════════════════════
     if (fillP > 0.01) {
       ctx.save();
       ctx.globalAlpha = fillP;
 
       for (const dir of [-1, 1] as const) {
-        // 1. Full dark contrast set-in sleeve (upper ~72%)
+        const [bandOuterX, bandOuterY] = sleeveCuffPoint(dir, 0.72, -4);
+
+        // 1. Straight full-length vertical cream side panel (drawn FIRST so armhole sits cleanly on top!)
         ctx.beginPath();
-        ctx.moveTo(dir * 106, -188);
+        ctx.moveTo(dir * 108, -46);
+        ctx.lineTo(dir * 136, -46);
+        ctx.lineTo(dir * 136, 226);
+        ctx.lineTo(dir * 108, 226);
+        ctx.closePath();
+        ctx.fillStyle = c.lightAccent;
+        ctx.fill();
+        ctx.strokeStyle = c.ink;
+        ctx.lineWidth = 1.45;
+        ctx.stroke();
+
+        // 2. Full dark contrast set-in sleeve (upper ~72%)
+        ctx.beginPath();
+        ctx.moveTo(dir * 106, -192);
         ctx.lineTo(dir * 132, -174);
-        ctx.lineTo(dir * 248, -118);
-        ctx.lineTo(dir * 222, -20);
+        ctx.lineTo(dir * 254, -120);
+        ctx.lineTo(dir * 224, -18);
         ctx.lineTo(dir * 134, -22);
         ctx.quadraticCurveTo(dir * 116, -54, dir * 112, -108);
-        ctx.quadraticCurveTo(dir * 110, -152, dir * 106, -188);
+        ctx.quadraticCurveTo(dir * 110, -152, dir * 106, -192);
         ctx.closePath();
         ctx.fillStyle = c.darkBlock;
         ctx.fill();
@@ -1033,14 +1192,12 @@ export function drawProTemplatePanelsAndSeams(
         ctx.lineWidth = 1.5;
         ctx.stroke();
 
-        // 2. Bold cream horizontal underarm sleeve band (bottom ~28% of sleeve)
-        const bandOuterX = dir * (248 + (222 - 248) * 0.72);
-        const bandOuterY = -118 + (-20 - -118) * 0.72;
+        // 3. Bold cream horizontal underarm sleeve band flowing cleanly into the side panel!
         ctx.beginPath();
-        ctx.moveTo(dir * 134, -22);
+        ctx.moveTo(dir * 134, -20);
         ctx.lineTo(dir * 124, -44);
         ctx.quadraticCurveTo(dir * 178, -56, bandOuterX, bandOuterY);
-        ctx.lineTo(dir * 222, -20);
+        ctx.lineTo(dir * 224, -18);
         ctx.closePath();
         ctx.fillStyle = c.lightAccent;
         ctx.fill();
@@ -1048,47 +1205,32 @@ export function drawProTemplatePanelsAndSeams(
         ctx.lineWidth = 1.4;
         ctx.stroke();
 
-        // 3. Thin striped sleeve cuff tipping (dark + bright)
+        // 4. Flush thin striped sleeve cuff tipping (dark + bright)
         fillSleeveCuffBand(ctx, dir, 0, 1, 10, c.darkBlock, c.ink);
-        strokeSleeveCuffLine(ctx, dir, 0, 1, 4.5, c.lightAccent, 2.4);
-
-        // 4. Straight full-length vertical cream side panels (BOTH front & back!)
-        ctx.beginPath();
-        ctx.moveTo(dir * 108, -24);
-        ctx.lineTo(dir * 134, -22);
-        ctx.lineTo(dir * 134, 214);
-        ctx.lineTo(dir * 108, 214);
-        ctx.closePath();
-        ctx.fillStyle = c.lightAccent;
-        ctx.fill();
-        ctx.strokeStyle = c.ink;
-        ctx.lineWidth = 1.45;
-        ctx.stroke();
+        strokeSleeveCuffLine(ctx, dir, 0, 1, 4.5, c.lightAccent, 2.4, true);
       }
       ctx.restore();
     }
   } else if (templateId === 'puma-2024') {
     // ═══════════════════════════════════════════════════════════════════
     // 7. PUMA 2024 ULTRAWEAVE (image_21909201.png)
-    // Solid dark cuffs, curved vertical front tailoring seams,
-    // dark upper side gussets + diagonal cream waist stripe (front) / continuous curved cream back belt!
     // ═══════════════════════════════════════════════════════════════════
     if (fillP > 0.01) {
       ctx.save();
       ctx.globalAlpha = fillP;
 
       for (const dir of [-1, 1] as const) {
-        // Solid dark ribbed sleeve cuffs
+        // Flush solid dark ribbed sleeve cuffs
         fillSleeveCuffBand(ctx, dir, 0, 1, 14, c.darkBlock, c.ink);
 
         if (view === 'front') {
           // Dark upper side gusset (armpit down to waist diagonal slash)
           ctx.beginPath();
-          ctx.moveTo(dir * 120, -22);
-          ctx.lineTo(dir * 134, -22);
-          ctx.lineTo(dir * 134, 98);
+          ctx.moveTo(dir * 120, -24);
+          ctx.lineTo(dir * 136, -24);
+          ctx.lineTo(dir * 136, 98);
           ctx.lineTo(dir * 112, 74);
-          ctx.quadraticCurveTo(dir * 116, 26, dir * 120, -22);
+          ctx.quadraticCurveTo(dir * 116, 26, dir * 120, -24);
           ctx.closePath();
           ctx.fillStyle = c.darkBlock;
           ctx.fill();
@@ -1099,8 +1241,8 @@ export function drawProTemplatePanelsAndSeams(
           // Bold diagonal bright cream waist slash angling downward-outward
           ctx.beginPath();
           ctx.moveTo(dir * 112, 74);
-          ctx.lineTo(dir * 134, 98);
-          ctx.lineTo(dir * 134, 124);
+          ctx.lineTo(dir * 136, 98);
+          ctx.lineTo(dir * 136, 124);
           ctx.lineTo(dir * 110, 100);
           ctx.closePath();
           ctx.fillStyle = c.lightAccent;
@@ -1109,13 +1251,13 @@ export function drawProTemplatePanelsAndSeams(
           ctx.lineWidth = 1.35;
           ctx.stroke();
         } else {
-          // Back dark upper side gussets meeting the continuous curved cream belt!
+          // Back dark upper side gussets meeting the continuous curved cream belt cleanly!
           ctx.beginPath();
-          ctx.moveTo(dir * 122, -22);
-          ctx.lineTo(dir * 134, -22);
-          ctx.lineTo(dir * 134, 70);
-          ctx.lineTo(dir * 116, 78);
-          ctx.quadraticCurveTo(dir * 119, 26, dir * 122, -22);
+          ctx.moveTo(dir * 122, -24);
+          ctx.lineTo(dir * 136, -24);
+          ctx.lineTo(dir * 136, 72);
+          ctx.lineTo(dir * 116, 80);
+          ctx.quadraticCurveTo(dir * 119, 26, dir * 122, -24);
           ctx.closePath();
           ctx.fillStyle = c.darkBlock;
           ctx.fill();
@@ -1128,10 +1270,10 @@ export function drawProTemplatePanelsAndSeams(
       // Back: iconic continuous curved horizontal cream belt sweeping smoothly across lower-mid back!
       if (view === 'back') {
         ctx.beginPath();
-        ctx.moveTo(-136, 70);
-        ctx.quadraticCurveTo(0, 114, 136, 70);
-        ctx.lineTo(136, 94);
-        ctx.quadraticCurveTo(0, 138, -136, 94);
+        ctx.moveTo(-138, 70);
+        ctx.quadraticCurveTo(0, 114, 138, 70);
+        ctx.lineTo(138, 94);
+        ctx.quadraticCurveTo(0, 138, -138, 94);
         ctx.closePath();
         ctx.fillStyle = c.lightAccent;
         ctx.fill();
@@ -1148,23 +1290,23 @@ export function drawProTemplatePanelsAndSeams(
       ctx.strokeStyle = c.seamInk;
       ctx.lineWidth = 1.45;
       for (const dir of [-1, 1] as const) {
-        // Set-in sleeve armhole seam
+        // Set-in sleeve armhole seam flush to shoulder edge
         ctx.beginPath();
-        ctx.moveTo(dir * 112, -182);
+        ctx.moveTo(dir * 112, -184);
         ctx.quadraticCurveTo(dir * 102, -98, dir * 134, -22);
         ctx.stroke();
 
         if (view === 'front') {
-          // Subtle upper-shoulder horizontal yoke seam from collar split to armhole
+          // Subtle upper-shoulder horizontal yoke seam tucked under collar edge -> exact armhole top!
           ctx.beginPath();
-          ctx.moveTo(dir * 52, -190);
+          ctx.moveTo(dir * 48, -190);
           ctx.quadraticCurveTo(dir * 82, -190, dir * 112, -182);
           ctx.stroke();
 
           // Signature curved front vertical tailoring seam sweeping cleanly into the bottom hem
           ctx.beginPath();
           ctx.moveTo(dir * 120, -22);
-          ctx.bezierCurveTo(dir * 112, 48, dir * 106, 134, dir * 82, 214);
+          ctx.bezierCurveTo(dir * 112, 48, dir * 106, 134, dir * 80, 224);
           ctx.stroke();
         }
       }
@@ -1198,7 +1340,6 @@ export function drawProTemplateCollar(
   if (templateId === 'nike-2002') {
     // ═══════════════════════════════════════════════════════════════════
     // 1. NIKE 2002 WAVE COLLAR (image_3f3c598c.png)
-    // Rounded-V dark rib collar with iconic sharp small V-tip notch at center bottom!
     // ═══════════════════════════════════════════════════════════════════
     if (view === 'back') {
       ctx.beginPath();
@@ -1214,7 +1355,6 @@ export function drawProTemplateCollar(
       ctx.lineWidth = 2.0;
       ctx.stroke();
     } else {
-      // Interior back fabric visible inside neck opening
       ctx.beginPath();
       ctx.moveTo(-46, -205);
       ctx.quadraticCurveTo(0, -198, 46, -205);
@@ -1224,7 +1364,6 @@ export function drawProTemplateCollar(
       ctx.fillStyle = c.innerLining;
       ctx.fill();
 
-      // Interior dark back-neck collar rib band across top of opening
       ctx.beginPath();
       ctx.moveTo(-48, -206);
       ctx.quadraticCurveTo(0, -198, 48, -206);
@@ -1237,7 +1376,6 @@ export function drawProTemplateCollar(
       ctx.lineWidth = 1.6;
       ctx.stroke();
 
-      // Outer rounded-V rib collar with sharp small pointed V-tip at (0, -131)!
       ctx.beginPath();
       ctx.moveTo(-56, -204);
       ctx.lineTo(-44, -206);
@@ -1245,7 +1383,7 @@ export function drawProTemplateCollar(
       ctx.bezierCurveTo(22, -145, 40, -170, 44, -206);
       ctx.lineTo(56, -204);
       ctx.bezierCurveTo(53, -166, 30, -142, 12, -138);
-      ctx.lineTo(0, -131); // Iconic crisp Nike 2002 small V-tip notch!
+      ctx.lineTo(0, -131);
       ctx.lineTo(-12, -138);
       ctx.bezierCurveTo(-30, -142, -53, -166, -56, -204);
       ctx.closePath();
@@ -1258,31 +1396,36 @@ export function drawProTemplateCollar(
   } else if (templateId === 'adidas-polo-retro') {
     // ═══════════════════════════════════════════════════════════════════
     // 2. ADIDAS POLO RETRÔ COLLAR (image_facd0314.png)
-    // Open-V ribbed inset + crisp folded pointed lapels + edge stripe
     // ═══════════════════════════════════════════════════════════════════
     if (view === 'back') {
-      // Folded back polo collar sitting neatly above neck
-      ctx.beginPath();
-      ctx.moveTo(-48, -222);
-      ctx.quadraticCurveTo(0, -217, 48, -222);
-      ctx.lineTo(64, -198);
-      ctx.quadraticCurveTo(0, -187, -64, -198);
-      ctx.closePath();
+      const traceBackPolo = () => {
+        ctx.beginPath();
+        ctx.moveTo(-48, -222);
+        ctx.quadraticCurveTo(0, -217, 48, -222);
+        ctx.lineTo(64, -198);
+        ctx.quadraticCurveTo(0, -187, -64, -198);
+        ctx.closePath();
+      };
+      traceBackPolo();
       ctx.fillStyle = c.darkBlock;
       ctx.fill();
-      ctx.strokeStyle = c.ink;
-      ctx.lineWidth = 2.0;
-      ctx.stroke();
 
-      // Subtle parallel edge stripe along lower edge of folded back collar
+      ctx.save();
+      traceBackPolo();
+      ctx.clip();
       ctx.strokeStyle = c.lightAccent;
       ctx.lineWidth = 2.4;
       ctx.beginPath();
-      ctx.moveTo(-60, -202);
-      ctx.quadraticCurveTo(0, -192, 60, -202);
+      ctx.moveTo(-66, -202);
+      ctx.quadraticCurveTo(0, -191, 66, -202);
+      ctx.stroke();
+      ctx.restore();
+
+      traceBackPolo();
+      ctx.strokeStyle = c.ink;
+      ctx.lineWidth = 2.0;
       ctx.stroke();
     } else {
-      // Interior back collar stand & open neck lining
       ctx.beginPath();
       ctx.moveTo(-48, -212);
       ctx.quadraticCurveTo(0, -204, 48, -212);
@@ -1293,7 +1436,6 @@ export function drawProTemplateCollar(
       ctx.fillStyle = c.innerLining;
       ctx.fill();
 
-      // Horizontal inner neck back seam + subtle woven neck tag
       ctx.strokeStyle = c.seamInk;
       ctx.lineWidth = 1.3;
       ctx.beginPath();
@@ -1306,29 +1448,35 @@ export function drawProTemplateCollar(
       ctx.fillRect(-10, -190, 20, 11);
       ctx.strokeRect(-10, -190, 20, 11);
 
-      // Open V-cut ribbed frame below lapels converging at (0, -135)
-      ctx.beginPath();
-      ctx.moveTo(-34, -166);
-      ctx.lineTo(-23, -166);
-      ctx.lineTo(0, -144);
-      ctx.lineTo(23, -166);
-      ctx.lineTo(34, -166);
-      ctx.lineTo(9, -134);
-      ctx.lineTo(-9, -134);
-      ctx.closePath();
+      // Open V-cut ribbed frame clipped strictly to polygon!
+      const traceVRib = () => {
+        ctx.beginPath();
+        ctx.moveTo(-34, -168);
+        ctx.lineTo(-22, -168);
+        ctx.lineTo(0, -144);
+        ctx.lineTo(22, -168);
+        ctx.lineTo(34, -168);
+        ctx.lineTo(9, -134);
+        ctx.lineTo(-9, -134);
+        ctx.closePath();
+      };
+      traceVRib();
       ctx.fillStyle = c.darkBlock;
       ctx.fill();
+      ctx.save();
+      traceVRib();
+      ctx.clip();
+      ctx.strokeStyle = c.lightAccent;
+      ctx.lineWidth = 2.0;
+      ctx.beginPath();
+      ctx.moveTo(-30, -168);
+      ctx.lineTo(0, -138);
+      ctx.lineTo(30, -168);
+      ctx.stroke();
+      ctx.restore();
+      traceVRib();
       ctx.strokeStyle = c.ink;
       ctx.lineWidth = 1.8;
-      ctx.stroke();
-
-      // Subtle twin border line inside V-rib
-      ctx.strokeStyle = c.lightAccent;
-      ctx.lineWidth = 1.8;
-      ctx.beginPath();
-      ctx.moveTo(-29, -166);
-      ctx.lineTo(0, -138);
-      ctx.lineTo(29, -166);
       ctx.stroke();
 
       // Back top collar roll
@@ -1344,57 +1492,70 @@ export function drawProTemplateCollar(
       ctx.lineWidth = 1.8;
       ctx.stroke();
 
-      // Pointed folded polo lapels (left & right) leaving open V in center!
+      // Pointed folded polo lapels drawn ON TOP of V-rib with clipped inner tipping
       for (const dir of [-1, 1] as const) {
-        ctx.beginPath();
-        ctx.moveTo(dir * 50, -216);
-        ctx.lineTo(dir * 69, -192);
-        ctx.lineTo(dir * 56, -157);
-        ctx.lineTo(dir * 16, -162);
-        ctx.lineTo(dir * 42, -202);
-        ctx.closePath();
+        const traceLapel = () => {
+          ctx.beginPath();
+          ctx.moveTo(dir * 50, -216);
+          ctx.lineTo(dir * 69, -192);
+          ctx.lineTo(dir * 56, -157);
+          ctx.lineTo(dir * 16, -162);
+          ctx.lineTo(dir * 42, -202);
+          ctx.closePath();
+        };
+        traceLapel();
         ctx.fillStyle = c.darkBlock;
         ctx.fill();
-        ctx.strokeStyle = c.ink;
-        ctx.lineWidth = 2.0;
-        ctx.stroke();
 
-        // Crisp subtle edge stripe hugging outer & bottom edges of each lapel
+        ctx.save();
+        traceLapel();
+        ctx.clip();
         ctx.strokeStyle = c.lightAccent;
         ctx.lineWidth = 2.2;
         ctx.beginPath();
-        ctx.moveTo(dir * 64, -192);
+        ctx.moveTo(dir * 66, -196);
         ctx.lineTo(dir * 53, -162);
-        ctx.lineTo(dir * 20, -166);
+        ctx.lineTo(dir * 14, -167);
+        ctx.stroke();
+        ctx.restore();
+
+        traceLapel();
+        ctx.strokeStyle = c.ink;
+        ctx.lineWidth = 2.0;
         ctx.stroke();
       }
     }
   } else if (templateId === 'adidas-2024') {
     // ═══════════════════════════════════════════════════════════════════
     // 3. ADIDAS 2024 TIRO / EURO 24 COLLAR (image_9eda318c.png)
-    // Round crew collar with bright back-neck piping stepping vertically down
-    // left & right collar edges to join the sweeping torso piping seamlessly!
+    // Seamless collar-to-piping bridge with zero kink or black overlap!
     // ═══════════════════════════════════════════════════════════════════
     if (view === 'back') {
-      ctx.beginPath();
-      ctx.moveTo(-56, -204);
-      ctx.lineTo(-46, -212);
-      ctx.quadraticCurveTo(0, -202, 46, -212);
-      ctx.lineTo(56, -204);
-      ctx.quadraticCurveTo(0, -191, -56, -204);
-      ctx.closePath();
+      const traceBackBand = () => {
+        ctx.beginPath();
+        ctx.moveTo(-56, -204);
+        ctx.lineTo(-46, -212);
+        ctx.quadraticCurveTo(0, -202, 46, -212);
+        ctx.lineTo(56, -204);
+        ctx.quadraticCurveTo(0, -191, -56, -204);
+        ctx.closePath();
+      };
+      traceBackBand();
       ctx.fillStyle = c.body;
       ctx.fill();
+      ctx.save();
+      traceBackBand();
+      ctx.clip();
+      ctx.strokeStyle = c.lightAccent;
+      ctx.lineWidth = 3.2;
+      ctx.beginPath();
+      ctx.moveTo(-50, -210);
+      ctx.quadraticCurveTo(0, -200, 50, -210);
+      ctx.stroke();
+      ctx.restore();
+      traceBackBand();
       ctx.strokeStyle = c.ink;
       ctx.lineWidth = 1.9;
-      ctx.stroke();
-
-      // Bright top-edge piping stripe across back collar
-      ctx.strokeStyle = c.lightAccent;
-      ctx.lineWidth = 3.0;
-      ctx.beginPath();
-      ctx.moveTo(-47, -210);
-      ctx.quadraticCurveTo(0, -200, 47, -210);
       ctx.stroke();
     } else {
       // Shaded interior back-neck opening
@@ -1420,14 +1581,6 @@ export function drawProTemplateCollar(
       ctx.lineWidth = 1.5;
       ctx.stroke();
 
-      // Bright top-edge piping along back-neck strip
-      ctx.strokeStyle = c.lightAccent;
-      ctx.lineWidth = 2.6;
-      ctx.beginPath();
-      ctx.moveTo(-49, -205);
-      ctx.quadraticCurveTo(0, -199, 49, -205);
-      ctx.stroke();
-
       // Lower curved crew rib band (body color)
       ctx.beginPath();
       ctx.moveTo(-56, -204);
@@ -1441,31 +1594,23 @@ export function drawProTemplateCollar(
       ctx.fillStyle = c.body;
       ctx.fill();
       ctx.strokeStyle = c.ink;
-      ctx.lineWidth = 1.8;
+      ctx.lineWidth = 1.85;
       ctx.stroke();
 
-      // Iconic Euro 2024 vertical collar-side bright piping stepping out at (±48,-172)!
-      for (const dir of [-1, 1] as const) {
-        ctx.strokeStyle = c.lightAccent;
-        ctx.lineWidth = 3.2;
-        ctx.beginPath();
-        ctx.moveTo(dir * 52, -204);
-        ctx.lineTo(dir * 48, -172);
-        ctx.stroke();
-
-        ctx.strokeStyle = c.ink;
-        ctx.lineWidth = 1.1;
-        ctx.beginPath();
-        ctx.moveTo(dir * 56, -204);
-        ctx.lineTo(dir * 51, -172);
-        ctx.stroke();
-      }
+      // Unbroken continuous bright piping bridge across back-neck and down both collar sides
+      // meeting the exact front piping start (±48, -172) seamlessly!
+      ctx.strokeStyle = c.lightAccent;
+      ctx.lineWidth = 3.0;
+      ctx.beginPath();
+      ctx.moveTo(-48, -172);
+      ctx.lineTo(-52, -204);
+      ctx.quadraticCurveTo(0, -198, 52, -204);
+      ctx.lineTo(48, -172);
+      ctx.stroke();
     }
   } else if (templateId === 'nike-t90') {
     // ═══════════════════════════════════════════════════════════════════
     // 4. NIKE TOTAL 90 COLLAR (image_8a5d97da.png)
-    // Wide contrast rounded-V shield collar with outward-angled trapezoid tabs
-    // and crisp thin bright inner-V accent tip at center bottom!
     // ═══════════════════════════════════════════════════════════════════
     if (view === 'back') {
       ctx.beginPath();
@@ -1481,7 +1626,6 @@ export function drawProTemplateCollar(
       ctx.lineWidth = 2.0;
       ctx.stroke();
     } else {
-      // Shaded interior back fabric + neck tag
       ctx.beginPath();
       ctx.moveTo(-46, -205);
       ctx.quadraticCurveTo(0, -198, 46, -205);
@@ -1491,7 +1635,6 @@ export function drawProTemplateCollar(
       ctx.fillStyle = shadeHex(c.panelContrast, -22);
       ctx.fill();
 
-      // Back neck rib strip inside opening
       ctx.beginPath();
       ctx.moveTo(-48, -206);
       ctx.quadraticCurveTo(0, -199, 48, -206);
@@ -1504,65 +1647,78 @@ export function drawProTemplateCollar(
       ctx.lineWidth = 1.4;
       ctx.stroke();
 
-      // Small rectangular neck size label
       ctx.fillStyle = 'rgba(220, 220, 226, 0.45)';
       ctx.fillRect(-10, -189, 20, 10);
 
-      // Iconic Total 90 wide color-blocked collar with outward trapezoid tabs!
-      ctx.beginPath();
-      ctx.moveTo(-58, -204);
-      ctx.lineTo(-44, -205);
-      ctx.bezierCurveTo(-40, -169, -20, -150, 0, -143);
-      ctx.bezierCurveTo(20, -150, 40, -169, 44, -205);
-      ctx.lineTo(58, -204);
-      ctx.lineTo(68, -172); // Outward-angled T90 trapezoid tab!
-      ctx.quadraticCurveTo(36, -154, 0, -134); // Rounded-V shield bottom
-      ctx.quadraticCurveTo(-36, -154, -68, -172);
-      ctx.closePath();
+      const traceT90Collar = () => {
+        ctx.beginPath();
+        ctx.moveTo(-58, -204);
+        ctx.lineTo(-44, -205);
+        ctx.bezierCurveTo(-40, -169, -20, -150, 0, -143);
+        ctx.bezierCurveTo(20, -150, 40, -169, 44, -205);
+        ctx.lineTo(58, -204);
+        ctx.lineTo(68, -172);
+        ctx.quadraticCurveTo(36, -154, 0, -134);
+        ctx.quadraticCurveTo(-36, -154, -68, -172);
+        ctx.closePath();
+      };
+
+      traceT90Collar();
       ctx.fillStyle = c.panelContrast;
       ctx.fill();
+
+      // Clipped crisp bright inner-V accent trim at center bottom
+      ctx.save();
+      traceT90Collar();
+      ctx.clip();
+      ctx.strokeStyle = c.lightAccent;
+      ctx.lineWidth = 3.2;
+      ctx.beginPath();
+      ctx.moveTo(-25, -158);
+      ctx.quadraticCurveTo(-10, -147, 0, -142);
+      ctx.quadraticCurveTo(10, -147, 25, -158);
+      ctx.stroke();
+      ctx.restore();
+
+      traceT90Collar();
       ctx.strokeStyle = c.ink;
       ctx.lineWidth = 2.0;
-      ctx.stroke();
-
-      // Crisp bright inner-V accent trim at bottom center of T90 collar!
-      ctx.strokeStyle = c.lightAccent;
-      ctx.lineWidth = 3.0;
-      ctx.beginPath();
-      ctx.moveTo(-25, -157);
-      ctx.quadraticCurveTo(-10, -147, 0, -142);
-      ctx.quadraticCurveTo(10, -147, 25, -157);
       ctx.stroke();
     }
   } else if (templateId === 'adidas-teamgeist-06') {
     // ═══════════════════════════════════════════════════════════════════
     // 5. ADIDAS TEAMGEIST 06 COLLAR (image_8e6d08a3.png)
-    // Round crew collar with vertical 3-band striped side collar tabs (front)
-    // and continuous 3-stripe horizontal tipping across back collar!
     // ═══════════════════════════════════════════════════════════════════
     if (view === 'back') {
-      ctx.beginPath();
-      ctx.moveTo(-56, -204);
-      ctx.lineTo(-46, -213);
-      ctx.quadraticCurveTo(0, -203, 46, -213);
-      ctx.lineTo(56, -204);
-      ctx.quadraticCurveTo(0, -191, -56, -204);
-      ctx.closePath();
+      const traceBackBand = () => {
+        ctx.beginPath();
+        ctx.moveTo(-56, -204);
+        ctx.lineTo(-46, -213);
+        ctx.quadraticCurveTo(0, -203, 46, -213);
+        ctx.lineTo(56, -204);
+        ctx.quadraticCurveTo(0, -191, -56, -204);
+        ctx.closePath();
+      };
+      traceBackBand();
       ctx.fillStyle = c.body;
       ctx.fill();
-      ctx.strokeStyle = c.ink;
-      ctx.lineWidth = 2.0;
-      ctx.stroke();
 
-      // Continuous bright center stripe across back collar
+      ctx.save();
+      traceBackBand();
+      ctx.clip();
       ctx.strokeStyle = c.lightAccent;
       ctx.lineWidth = 3.8;
       ctx.beginPath();
-      ctx.moveTo(-50, -208);
-      ctx.quadraticCurveTo(0, -197, 50, -208);
+      ctx.moveTo(-58, -208);
+      ctx.quadraticCurveTo(0, -197, 58, -208);
+      ctx.stroke();
+      ctx.restore();
+
+      traceBackBand();
+      ctx.strokeStyle = c.ink;
+      ctx.lineWidth = 2.0;
       ctx.stroke();
     } else {
-      // Shaded interior back opening
       ctx.beginPath();
       ctx.moveTo(-46, -205);
       ctx.quadraticCurveTo(0, -199, 46, -205);
@@ -1572,7 +1728,6 @@ export function drawProTemplateCollar(
       ctx.fillStyle = c.innerLining;
       ctx.fill();
 
-      // Inner back-neck tape with subtle bright piping stripe
       ctx.beginPath();
       ctx.moveTo(-48, -206);
       ctx.quadraticCurveTo(0, -200, 48, -206);
@@ -1588,89 +1743,94 @@ export function drawProTemplateCollar(
       ctx.quadraticCurveTo(0, -195, 46, -199);
       ctx.stroke();
 
-      // Main sculpted dark round crew collar rib
-      ctx.beginPath();
-      ctx.moveTo(-56, -204);
-      ctx.lineTo(-43, -205);
-      ctx.bezierCurveTo(-41, -168, -22, -153, 0, -153);
-      ctx.bezierCurveTo(22, -153, 41, -168, 43, -205);
-      ctx.lineTo(56, -204);
-      ctx.bezierCurveTo(54, -158, 28, -140, 0, -140);
-      ctx.bezierCurveTo(-28, -140, -54, -158, -56, -204);
-      ctx.closePath();
+      const traceTeamgeistCollar = () => {
+        ctx.beginPath();
+        ctx.moveTo(-56, -204);
+        ctx.lineTo(-43, -205);
+        ctx.bezierCurveTo(-41, -168, -22, -153, 0, -153);
+        ctx.bezierCurveTo(22, -153, 41, -168, 43, -205);
+        ctx.lineTo(56, -204);
+        ctx.bezierCurveTo(54, -158, 28, -140, 0, -140);
+        ctx.bezierCurveTo(-28, -140, -54, -158, -56, -204);
+        ctx.closePath();
+      };
+
+      traceTeamgeistCollar();
       ctx.fillStyle = c.body;
       ctx.fill();
+
+      // Clipped Teamgeist vertical 3-band striped side collar insert tabs!
+      ctx.save();
+      traceTeamgeistCollar();
+      ctx.clip();
+      for (const dir of [-1, 1] as const) {
+        ctx.fillStyle = c.lightAccent;
+        ctx.fillRect(dir === -1 ? -60 : 38, -210, 22, 38);
+
+        ctx.strokeStyle = c.body;
+        ctx.lineWidth = 2.8;
+        ctx.beginPath();
+        ctx.moveTo(dir * 49.5, -208);
+        ctx.lineTo(dir * 45.5, -170);
+        ctx.stroke();
+
+        // Crisp split seam at bottom of striped tab (strictly inside clip!)
+        ctx.strokeStyle = c.ink;
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.moveTo(dir * 38, -172);
+        ctx.lineTo(dir * 58, -172);
+        ctx.stroke();
+      }
+      ctx.restore();
+
+      traceTeamgeistCollar();
       ctx.strokeStyle = c.ink;
       ctx.lineWidth = 2.0;
       ctx.stroke();
-
-      // Iconic Teamgeist vertical 3-band striped side collar insert tabs!
-      for (const dir of [-1, 1] as const) {
-        ctx.beginPath();
-        ctx.moveTo(dir * 55, -204);
-        ctx.lineTo(dir * 44, -205);
-        ctx.lineTo(dir * 40, -172);
-        ctx.lineTo(dir * 50, -170);
-        ctx.closePath();
-        ctx.fillStyle = c.lightAccent;
-        ctx.fill();
-        ctx.strokeStyle = c.ink;
-        ctx.lineWidth = 1.6;
-        ctx.stroke();
-
-        // Center dark stripe splitting each side collar tab into crisp 3-band rib
-        ctx.strokeStyle = c.body;
-        ctx.lineWidth = 2.6;
-        ctx.beginPath();
-        ctx.moveTo(dir * 49.5, -204.5);
-        ctx.lineTo(dir * 45, -171);
-        ctx.stroke();
-      }
     }
   } else if (templateId === 'adidas-originals-90s') {
     // ═══════════════════════════════════════════════════════════════════
     // 6. ADIDAS ORIGINALS 90s POLO COLLAR (image_304080e8.png)
-    // Wide structured dark fold-down polo collar with 3-band ribbed tipping
-    // (dark + body + cream) + matching flat-bottomed striped V-neck rib insert!
+    // Clipped 3-band lapel tipping & clipped V-rib so ZERO stripe corners ever poke out!
     // ═══════════════════════════════════════════════════════════════════
     if (view === 'back') {
-      // Structured tall dark folded back polo collar
-      ctx.beginPath();
-      ctx.moveTo(-48, -226);
-      ctx.quadraticCurveTo(0, -220, 48, -226);
-      ctx.lineTo(66, -196);
-      ctx.quadraticCurveTo(0, -184, -66, -196);
-      ctx.closePath();
+      const traceBack90s = () => {
+        ctx.beginPath();
+        ctx.moveTo(-48, -226);
+        ctx.quadraticCurveTo(0, -220, 48, -226);
+        ctx.lineTo(66, -196);
+        ctx.quadraticCurveTo(0, -184, -66, -196);
+        ctx.closePath();
+      };
+      traceBack90s();
       ctx.fillStyle = c.darkBlock;
       ctx.fill();
-      ctx.strokeStyle = c.ink;
-      ctx.lineWidth = 2.0;
-      ctx.stroke();
 
-      // 3-band horizontal tipping across bottom of back polo collar (body + cream!)
+      ctx.save();
+      traceBack90s();
+      ctx.clip();
       ctx.strokeStyle = c.body;
-      ctx.lineWidth = 4.2;
+      ctx.lineWidth = 4.4;
       ctx.beginPath();
-      ctx.moveTo(-63, -202);
-      ctx.quadraticCurveTo(0, -190, 63, -202);
+      ctx.moveTo(-70, -203);
+      ctx.quadraticCurveTo(0, -191, 70, -203);
       ctx.stroke();
 
       ctx.strokeStyle = c.lightAccent;
-      ctx.lineWidth = 3.8;
+      ctx.lineWidth = 4.0;
       ctx.beginPath();
-      ctx.moveTo(-65, -197);
-      ctx.quadraticCurveTo(0, -185, 65, -197);
+      ctx.moveTo(-70, -197);
+      ctx.quadraticCurveTo(0, -185, 70, -197);
       ctx.stroke();
+      ctx.restore();
 
-      // Crisp bottom outline
+      traceBack90s();
       ctx.strokeStyle = c.ink;
-      ctx.lineWidth = 1.6;
-      ctx.beginPath();
-      ctx.moveTo(-66, -195);
-      ctx.quadraticCurveTo(0, -183, 66, -195);
+      ctx.lineWidth = 2.0;
       ctx.stroke();
     } else {
-      // Interior back collar opening + small square neck tag
+      // Interior back collar opening + neck tag
       ctx.beginPath();
       ctx.moveTo(-48, -214);
       ctx.quadraticCurveTo(0, -207, 48, -214);
@@ -1682,7 +1842,6 @@ export function drawProTemplateCollar(
       ctx.fillStyle = c.innerLining;
       ctx.fill();
 
-      // Inner top dark back-collar stand
       ctx.beginPath();
       ctx.moveTo(-50, -218);
       ctx.quadraticCurveTo(0, -210, 50, -218);
@@ -1695,105 +1854,111 @@ export function drawProTemplateCollar(
       ctx.lineWidth = 1.8;
       ctx.stroke();
 
-      // Inner neck tag
       ctx.strokeStyle = c.seamInk;
       ctx.lineWidth = 1.1;
       ctx.strokeRect(-9, -189, 18, 10);
 
-      // Flat-bottomed striped V-neck rib insert directly between/below lapels!
-      // Outer dark V frame
+      // Flat-bottomed striped V-neck rib insert clipped strictly inside V-polygon!
+      const trace90sV = () => {
+        ctx.beginPath();
+        ctx.moveTo(-38, -166);
+        ctx.lineTo(-14, -124);
+        ctx.lineTo(14, -124);
+        ctx.lineTo(38, -166);
+        ctx.lineTo(16, -166);
+        ctx.lineTo(6, -142);
+        ctx.lineTo(-6, -142);
+        ctx.lineTo(-16, -166);
+        ctx.closePath();
+      };
+
+      // Dark center-bottom V triangle fill behind V-rib
       ctx.beginPath();
-      ctx.moveTo(-36, -162);
-      ctx.lineTo(-14, -124);
-      ctx.lineTo(14, -124);
-      ctx.lineTo(36, -162);
-      ctx.lineTo(18, -162);
-      ctx.lineTo(6, -140);
-      ctx.lineTo(-6, -140);
-      ctx.lineTo(-18, -162);
+      ctx.moveTo(-20, -166);
+      ctx.lineTo(-5, -139);
+      ctx.lineTo(5, -139);
+      ctx.lineTo(20, -166);
       ctx.closePath();
       ctx.fillStyle = c.darkBlock;
       ctx.fill();
-      ctx.strokeStyle = c.ink;
-      ctx.lineWidth = 1.8;
-      ctx.stroke();
 
-      // Middle body-color V stripe
+      trace90sV();
+      ctx.fillStyle = c.darkBlock;
+      ctx.fill();
+
+      ctx.save();
+      trace90sV();
+      ctx.clip();
       ctx.strokeStyle = c.body;
       ctx.lineWidth = 3.8;
       ctx.beginPath();
-      ctx.moveTo(-30, -162);
+      ctx.moveTo(-33, -168);
       ctx.lineTo(-10, -129);
       ctx.lineTo(10, -129);
-      ctx.lineTo(30, -162);
+      ctx.lineTo(33, -168);
       ctx.stroke();
 
-      // Inner bright cream V stripe
       ctx.strokeStyle = c.lightAccent;
-      ctx.lineWidth = 3.4;
+      ctx.lineWidth = 3.6;
       ctx.beginPath();
-      ctx.moveTo(-24, -162);
+      ctx.moveTo(-27, -168);
       ctx.lineTo(-7, -134);
       ctx.lineTo(7, -134);
-      ctx.lineTo(24, -162);
+      ctx.lineTo(27, -168);
+      ctx.stroke();
+      ctx.restore();
+
+      trace90sV();
+      ctx.strokeStyle = c.ink;
+      ctx.lineWidth = 1.85;
       ctx.stroke();
 
-      // Dark center-bottom V triangle fill inside the bright V
-      ctx.beginPath();
-      ctx.moveTo(-18, -162);
-      ctx.lineTo(-5, -139);
-      ctx.lineTo(5, -139);
-      ctx.lineTo(18, -162);
-      ctx.closePath();
-      ctx.fillStyle = c.darkBlock;
-      ctx.fill();
-
-      // Wide structured 90s fold-down polo lapels (left & right) with 3-band outer tipping!
+      // Wide structured 90s fold-down polo lapels drawn ON TOP of V-rib,
+      // with 3-band outer tipping strictly CLIPPED inside each lapel polygon!
       for (const dir of [-1, 1] as const) {
-        ctx.beginPath();
-        ctx.moveTo(dir * 50, -218);
-        ctx.lineTo(dir * 73, -184);
-        ctx.lineTo(dir * 61, -149);
-        ctx.lineTo(dir * 22, -156);
-        ctx.lineTo(dir * 42, -200);
-        ctx.closePath();
+        const traceLapel90s = () => {
+          ctx.beginPath();
+          ctx.moveTo(dir * 50, -218);
+          ctx.lineTo(dir * 73, -184);
+          ctx.lineTo(dir * 61, -149);
+          ctx.lineTo(dir * 20, -156);
+          ctx.lineTo(dir * 42, -200);
+          ctx.closePath();
+        };
+
+        traceLapel90s();
         ctx.fillStyle = c.darkBlock;
         ctx.fill();
-        ctx.strokeStyle = c.ink;
-        ctx.lineWidth = 2.0;
-        ctx.stroke();
 
-        // 3-band ribbed tipping along outer lapel edge (body + bright cream)
+        ctx.save();
+        traceLapel90s();
+        ctx.clip();
         ctx.strokeStyle = c.body;
-        ctx.lineWidth = 3.8;
+        ctx.lineWidth = 4.0;
         ctx.beginPath();
-        ctx.moveTo(dir * 64, -190);
-        ctx.lineTo(dir * 53, -152);
+        ctx.moveTo(dir * 65, -196);
+        ctx.lineTo(dir * 51, -145);
         ctx.stroke();
 
         ctx.strokeStyle = c.lightAccent;
-        ctx.lineWidth = 3.6;
+        ctx.lineWidth = 3.8;
         ctx.beginPath();
-        ctx.moveTo(dir * 69, -185);
-        ctx.lineTo(dir * 58, -150);
+        ctx.moveTo(dir * 71, -192);
+        ctx.lineTo(dir * 57, -145);
         ctx.stroke();
+        ctx.restore();
 
-        // Re-stroke lapel outer edge cleanly
+        traceLapel90s();
         ctx.strokeStyle = c.ink;
-        ctx.lineWidth = 1.8;
-        ctx.beginPath();
-        ctx.moveTo(dir * 50, -218);
-        ctx.lineTo(dir * 73, -184);
-        ctx.lineTo(dir * 61, -149);
-        ctx.lineTo(dir * 22, -156);
+        ctx.lineWidth = 2.0;
         ctx.stroke();
       }
     }
   } else if (templateId === 'puma-2024') {
     // ═══════════════════════════════════════════════════════════════════
     // 7. PUMA 2024 ULTRAWEAVE COLLAR (image_21909201.png)
-    // Two-tone split crew collar: dark rib on back/upper shoulders joining
-    // at crisp seam joints into a bright cream curved U-band across front 65%!
+    // Two-tone split crew collar with split seam strictly CLIPPED inside
+    // the collar band AND full crisp black outline around the entire U-band!
     // ═══════════════════════════════════════════════════════════════════
     if (view === 'back') {
       ctx.beginPath();
@@ -1832,42 +1997,46 @@ export function drawProTemplateCollar(
       ctx.lineWidth = 1.6;
       ctx.stroke();
 
-      // Full U crew collar shape clipped cleanly for crisp two-tone split!
-      ctx.save();
-      ctx.beginPath();
-      ctx.moveTo(-56, -204);
-      ctx.lineTo(-44, -205);
-      ctx.bezierCurveTo(-41, -169, -22, -154, 0, -154);
-      ctx.bezierCurveTo(22, -154, 41, -169, 44, -205);
-      ctx.lineTo(56, -204);
-      ctx.bezierCurveTo(53, -159, 28, -141, 0, -141);
-      ctx.bezierCurveTo(-28, -141, -53, -159, -56, -204);
-      ctx.closePath();
-      ctx.fillStyle = c.lightAccent; // Bright cream front 65% U-band!
+      const tracePumaCollarBand = () => {
+        ctx.beginPath();
+        ctx.moveTo(-56, -204);
+        ctx.lineTo(-44, -205);
+        ctx.bezierCurveTo(-41, -169, -22, -154, 0, -154);
+        ctx.bezierCurveTo(22, -154, 41, -169, 44, -205);
+        ctx.lineTo(56, -204);
+        ctx.bezierCurveTo(53, -159, 28, -141, 0, -141);
+        ctx.bezierCurveTo(-28, -141, -53, -159, -56, -204);
+        ctx.closePath();
+      };
+
+      // 1. Fill bright front U-band
+      tracePumaCollarBand();
+      ctx.fillStyle = c.lightAccent;
       ctx.fill();
 
-      // Dark upper shoulder/neck segments above crisp split seams at y = -180!
+      // 2. Clip strictly INSIDE the collar band for dark upper tabs + split joint seams!
       ctx.save();
+      tracePumaCollarBand();
       ctx.clip();
       ctx.fillStyle = c.darkBlock;
-      ctx.fillRect(-60, -212, 120, 32); // Upper collar split cleanly at y = -180
+      ctx.fillRect(-62, -214, 124, 34); // Cleanly covers y <= -180 inside the band!
+
+      // Crisp split joint seams mathematically guaranteed NEVER to protrude outside collar!
+      ctx.strokeStyle = c.ink;
+      ctx.lineWidth = 1.7;
+      ctx.beginPath();
+      ctx.moveTo(-60, -180);
+      ctx.lineTo(-38, -180);
+      ctx.moveTo(38, -180);
+      ctx.lineTo(60, -180);
+      ctx.stroke();
       ctx.restore();
 
-      // Crisp split joint seams separating dark upper tabs from bright front U-band
-      ctx.strokeStyle = c.ink;
-      ctx.lineWidth = 1.6;
-      ctx.beginPath();
-      ctx.moveTo(-55, -180);
-      ctx.lineTo(-41, -180);
-      ctx.moveTo(41, -180);
-      ctx.lineTo(55, -180);
-      ctx.stroke();
-
-      // Crisp full collar outline
+      // 3. Crisp continuous outer + inner black outline around the ENTIRE two-tone collar!
+      tracePumaCollarBand();
       ctx.strokeStyle = c.ink;
       ctx.lineWidth = 2.0;
       ctx.stroke();
-      ctx.restore();
     }
   }
 
@@ -1876,11 +2045,12 @@ export function drawProTemplateCollar(
 
 /**
  * Tailored double-needle stitching along curved bottom hem & angled sleeve cuffs
- * matching the athletic proportions of all 7 pro templates.
+ * matching the exact cuff depth of each official template so stitches never collide with seams.
  */
 export function drawProTemplateStitching(
   ctx: CanvasRenderingContext2D,
   concept: JerseyConcept,
+  templateId: ProTemplateId,
   view: 'front' | 'back',
   outlineProgress: number,
   baseFillProgress: number
@@ -1895,17 +2065,17 @@ export function drawProTemplateStitching(
   const stitchColor =
     hexLuminance(c.body) < 0.14
       ? 'rgba(255, 255, 255, 0.24)'
-      : 'rgba(20, 20, 24, 0.42)';
+      : 'rgba(20, 20, 24, 0.40)';
 
   ctx.strokeStyle = stitchColor;
-  ctx.lineWidth = 1.25;
-  ctx.setLineDash([3.8, 2.8]);
+  ctx.lineWidth = 1.2;
+  ctx.setLineDash([3.6, 2.8]);
 
-  // Curved bottom hem twin-needle stitch following droptail curve cleanly
+  // Curved bottom hem twin-needle stitch following droptail curve cleanly edge-to-edge
   const hemYOffset = view === 'front' ? -10 : -7;
-  for (const dy of [0, 3.8]) {
+  for (const dy of [0, 3.6]) {
     ctx.beginPath();
-    ctx.moveTo(-132, 200 + hemYOffset + dy);
+    ctx.moveTo(-134, 200 + hemYOffset + dy);
     ctx.bezierCurveTo(
       -102,
       212 + hemYOffset + dy,
@@ -1919,15 +2089,28 @@ export function drawProTemplateStitching(
       216 + hemYOffset + dy,
       102,
       212 + hemYOffset + dy,
-      132,
+      134,
       200 + hemYOffset + dy
     );
     ctx.stroke();
   }
 
-  // Angled sleeve cuff topstitch parallel to (±248,-118) -> (±222,-20)
-  for (const dir of [-1, 1] as const) {
-    strokeSleeveCuffLine(ctx, dir, 0.03, 0.97, 15.5, stitchColor, 1.1);
+  // Sleeve cuff topstitch placed cleanly 3px inward from each template's specific cuff width!
+  // On nike-2002, the lower 26% already has a crisp cuff hem seam at offset 15, so stitch only on cuff-banded templates
+  const cuffStitchOffset: Record<ProTemplateId, number | null> = {
+    'nike-2002': null,
+    'adidas-polo-retro': 16.5,
+    'adidas-2024': 16.5,
+    'nike-t90': 14.5,
+    'adidas-teamgeist-06': 14.5,
+    'adidas-originals-90s': 13.5,
+    'puma-2024': 17.5,
+  };
+  const stitchOffset = cuffStitchOffset[templateId];
+  if (stitchOffset !== null) {
+    for (const dir of [-1, 1] as const) {
+      strokeSleeveCuffLine(ctx, dir, 0, 1, stitchOffset, stitchColor, 1.1, true);
+    }
   }
   ctx.setLineDash([]);
 

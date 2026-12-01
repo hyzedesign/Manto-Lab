@@ -2224,22 +2224,40 @@ export function drawJerseyFlatSketch(
     ctx.restore();
   }
 
-  // Two-layer studio flat-lay shadow (soft ambient + crisp contact depth)
-  if (baseFillProgress > 0.35) {
-    const shadowAlpha = easeOutCubic(baseFillProgress);
+  // Realistic 3-layer studio flat-lay drop shadow (soft ambient + directional cast + crisp table contact)
+  // Makes the jersey look physically laid out on the off-white studio surface
+  if (baseFillProgress > 0.25) {
+    const shadowAlpha = easeOutCubic(clamp01((baseFillProgress - 0.25) / 0.75));
+
+    // Layer 1: Broad soft ambient studio shadow
     ctx.save();
-    ctx.shadowColor = 'rgba(15, 15, 18, 0.12)';
-    ctx.shadowBlur = 24;
-    ctx.shadowOffsetY = 12;
+    ctx.shadowColor = 'rgba(18, 18, 22, 0.16)';
+    ctx.shadowBlur = 42;
+    ctx.shadowOffsetX = 6;
+    ctx.shadowOffsetY = 22;
     traceActiveSilhouette(ctx);
     ctx.fillStyle = concept.palette.primary;
     ctx.globalAlpha = shadowAlpha;
     ctx.fill();
     ctx.restore();
 
+    // Layer 2: Mid-range directional flat-lay depth shadow
     ctx.save();
-    ctx.shadowColor = 'rgba(15, 15, 18, 0.08)';
-    ctx.shadowBlur = 6;
+    ctx.shadowColor = 'rgba(16, 16, 20, 0.14)';
+    ctx.shadowBlur = 18;
+    ctx.shadowOffsetX = 3;
+    ctx.shadowOffsetY = 10;
+    traceActiveSilhouette(ctx);
+    ctx.fillStyle = concept.palette.primary;
+    ctx.globalAlpha = shadowAlpha;
+    ctx.fill();
+    ctx.restore();
+
+    // Layer 3: Subtle crisp fabric-to-paper contact shadow
+    ctx.save();
+    ctx.shadowColor = 'rgba(12, 12, 16, 0.12)';
+    ctx.shadowBlur = 5;
+    ctx.shadowOffsetX = 1;
     ctx.shadowOffsetY = 3;
     traceActiveSilhouette(ctx);
     ctx.fillStyle = concept.palette.primary;
@@ -2274,7 +2292,7 @@ export function drawJerseyFlatSketch(
     );
     drawProTemplateFrontBackHemLip(ctx, concept, view, baseFillProgress);
     drawFabricFoldsAndShading(ctx, concept, view, baseFillProgress, true);
-    drawProTemplateStitching(ctx, concept, view, outlineProgress, baseFillProgress);
+    drawProTemplateStitching(ctx, concept, proTemplateId, view, outlineProgress, baseFillProgress);
   } else {
     // Custom atelier pipeline
     if (concept.panelStyle !== 'raglan-arch') {
