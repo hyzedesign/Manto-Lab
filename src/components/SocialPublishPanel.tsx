@@ -1060,13 +1060,13 @@ export const SocialPublishPanel: React.FC<SocialPublishPanelProps> = ({
         </div>
 
         {publishError && (
-          <div className="text-xs text-[#B91C1C] bg-[#FEF2F2] border border-[#FECACA] rounded-lg px-3.5 py-2.5">
+          <div className="text-xs text-[#B91C1C] bg-[#FEF2F2] border border-[#FECACA] rounded-lg px-3.5 py-2.5 break-words [overflow-wrap:anywhere]">
             {publishError}
           </div>
         )}
 
         {publishResults && (
-          <div className="flex flex-col gap-2 bg-[#F8F8F6] border border-[#E4E4E0] rounded-xl p-3.5">
+          <div className="flex flex-col gap-2 bg-[#F8F8F6] border border-[#E4E4E0] rounded-xl p-3.5 overflow-hidden">
             <span className="text-xs font-semibold text-[#111113]">
               Resultado da publicação
             </span>
@@ -1086,16 +1086,16 @@ export const SocialPublishPanel: React.FC<SocialPublishPanelProps> = ({
               return (
                 <div
                   key={platform}
-                  className="flex flex-col gap-0.5 text-xs py-1.5 border-t border-[#ECECE7] first:border-t-0"
+                  className="flex flex-col gap-1 text-xs py-1.5 border-t border-[#ECECE7] first:border-t-0 min-w-0"
                 >
-                  <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2 min-w-0">
                     <span className="font-medium text-[#111113]">{label}</span>
-                    {r.ok ? (
+                    {r.ok && (
                       <a
                         href={r.url}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1 text-[#15803D] font-medium hover:underline"
+                        className="inline-flex items-center gap-1 text-[#15803D] font-medium hover:underline shrink-0"
                       >
                         {r.coverApplied &&
                         (platform === 'youtube' ||
@@ -1105,12 +1105,15 @@ export const SocialPublishPanel: React.FC<SocialPublishPanelProps> = ({
                           : 'Publicado com sucesso'}
                         <ExternalLink className="w-3 h-3" />
                       </a>
-                    ) : (
-                      <span className="text-[#B91C1C]">{r.error || 'Falha ao publicar'}</span>
                     )}
                   </div>
+                  {!r.ok && (
+                    <span className="text-[#B91C1C] leading-relaxed break-words [overflow-wrap:anywhere]">
+                      {r.error || 'Falha ao publicar'}
+                    </span>
+                  )}
                   {r.ok && r.note && (
-                    <span className="text-[11px] text-[#6B6B72]">{r.note}</span>
+                    <span className="text-[11px] text-[#6B6B72] break-words">{r.note}</span>
                   )}
                 </div>
               );

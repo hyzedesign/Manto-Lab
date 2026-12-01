@@ -421,10 +421,22 @@ async function exportWithMediaRecorderFallback(
   const chunks: BlobPart[] = [];
 
   return await new Promise<ExportedVideoResult>((resolve, reject) => {
-    const recorder = new MediaRecorder(combinedStream, {
-      mimeType,
-      videoBitsPerSecond: 6_500_000,
-    });
+    let recorder: MediaRecorder;
+    try {
+      recorder = new MediaRecorder(combinedStream, {
+        mimeType,
+        videoBitsPerSecond: 6_500_000,
+      });
+    } catch {
+      try {
+        recorder = new MediaRecorder(combinedStream, { mimeType });
+      } catch {
+        recorder = new MediaRecorder(combinedStream);
+      }
+    }
+
+    const actualMime = recorder.mimeType || mimeType;
+    const actualExt: 'mp4' | 'webm' = actualMime.toLowerCase().includes('webm') ? 'webm' : ext;
 
     let timerId: number | null = null;
     let settled = false;
@@ -472,12 +484,12 @@ async function exportWithMediaRecorderFallback(
       cleanup();
       if (settled) return;
       settled = true;
-      const blob = new Blob(chunks, { type: mimeType });
+      const blob = new Blob(chunks, { type: actualMime });
       onProgress?.(100, 'Vídeo pronto!');
       resolve({
         blob,
-        ext,
-        mimeType,
+        ext: actualExt,
+        mimeType: actualMime,
         durationSec: videoDurationSec,
         encoder: 'mediarecorder',
       });
@@ -538,9 +550,15 @@ export async function exportStudioVideoMp4(
     options.narrationEnabled
   );
 
-  const videoConfig = await findSupportedH264Config();
-  if (videoConfig) {
-    const audioConfig = await findSupportedAacConfig();
+  // Require BOTH H.264 VideoEncoder and AAC AudioEncoder for WebCodecs MP4.
+  // On iOS Safari, VideoEncoder exists without AAC AudioEncoder — falling back to
+  // native MediaRecorder ("video/mp4") preserves H.264 + AAC audio tracks required by Instagram Reels.
+  const [videoConfig, audioConfig] = await Promise.all([
+    findSupportedH264Config(),
+    findSupportedAacConfig(),
+  ]);
+
+  if (videoConfig && audioConfig) {
     try {
       return await exportWithWebCodecsMp4(options, videoDurationSec, videoConfig, audioConfig);
     } catch (err) {

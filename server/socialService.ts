@@ -622,35 +622,57 @@ async function maybeRefreshMetaLongLivedToken(session: SessionRecord): Promise<v
 interface TempMediaEntry {
   buffer: Buffer;
   mimeType: string;
+  ext: 'jpg' | 'mp4';
   expiresAt: number;
 }
 
 const tempMediaStore = new Map<string, TempMediaEntry>();
 const TEMP_MEDIA_TTL_MS = 20 * 60 * 1000; // 20 minutes
+const MAX_TEMP_MEDIA_BYTES = 200 * 1024 * 1024; // 200 MB cap across cached covers/videos
 
-function storeTempCoverMedia(buffer: Buffer, mimeType: string, baseUrl: string): string | null {
+function pruneTempMediaStore(incomingBytes = 0): void {
+  const now = Date.now();
+  let totalBytes = 0;
+  for (const [k, v] of tempMediaStore.entries()) {
+    if (v.expiresAt <= now) {
+      tempMediaStore.delete(k);
+    } else {
+      totalBytes += v.buffer.length;
+    }
+  }
+  while (
+    tempMediaStore.size >= 16 ||
+    (tempMediaStore.size > 0 && totalBytes + incomingBytes > MAX_TEMP_MEDIA_BYTES)
+  ) {
+    const firstKey = tempMediaStore.keys().next().value;
+    if (!firstKey) break;
+    const removed = tempMediaStore.get(firstKey);
+    if (removed) {
+      totalBytes -= removed.buffer.length;
+    }
+    tempMediaStore.delete(firstKey);
+  }
+}
+
+function storeTempMedia(
+  buffer: Buffer,
+  mimeType: string,
+  ext: 'jpg' | 'mp4',
+  baseUrl: string
+): string | null {
   // Meta Graph API requires a publicly reachable HTTPS URL (never localhost/private IP)
   if (!/^https:\/\//i.test(baseUrl) || /localhost|127\.0\.0\.1/i.test(baseUrl)) {
     return null;
   }
-  const now = Date.now();
-  for (const [k, v] of tempMediaStore.entries()) {
-    if (v.expiresAt <= now) {
-      tempMediaStore.delete(k);
-    }
-  }
-  while (tempMediaStore.size >= 30) {
-    const firstKey = tempMediaStore.keys().next().value;
-    if (!firstKey) break;
-    tempMediaStore.delete(firstKey);
-  }
+  pruneTempMediaStore(buffer.length);
   const token = crypto.randomBytes(24).toString('hex');
   tempMediaStore.set(token, {
     buffer,
-    mimeType: mimeType || 'image/jpeg',
-    expiresAt: now + TEMP_MEDIA_TTL_MS,
+    mimeType: mimeType || (ext === 'mp4' ? 'video/mp4' : 'image/jpeg'),
+    ext,
+    expiresAt: Date.now() + TEMP_MEDIA_TTL_MS,
   });
-  return `${baseUrl}/api/social/temp-media/${token}.jpg`;
+  return `${baseUrl}/api/social/temp-media/${token}.${ext}`;
 }
 
 async function publishToYouTube(
@@ -778,177 +800,125 @@ async function publishToFacebookPage(
   title: string,
   caption: string,
   coverBuffer?: Buffer,
-  coverMimeType?: string
+  coverMimeType?: string,
+  videoPublicUrl?: string | null
 ): Promise<{ id: string; url: string; coverApplied: boolean }> {
   await maybeRefreshMetaLongLivedToken(session);
   const page = getSelectedMetaPage(session);
   const ext = mimeType.includes('webm') ? 'webm' : 'mp4';
+  const safeTitle = title.trim().slice(0, 120);
+  const safeCaption = caption.trim().slice(0, 2200);
+  const endpoint = `https://graph-video.facebook.com/${META_GRAPH_VERSION}/${encodeURIComponent(page.pageId)}/videos`;
 
+  // Step 1: Upload video WITHOUT legacy deprecated `thumb` field (causes Graph API v21 #100 errors)
   const form = new FormData();
   form.append('access_token', page.pageAccessToken);
-  form.append('title', title.trim().slice(0, 120));
-  form.append('description', caption.trim().slice(0, 2200));
+  form.append('title', safeTitle);
+  form.append('description', safeCaption);
   form.append(
     'source',
     new Blob([new Uint8Array(videoBuffer)], { type: mimeType || 'video/mp4' }),
     `manto-lab-9x16.${ext}`
   );
-  if (coverBuffer && coverBuffer.length > 500) {
-    form.append(
-      'thumb',
-      new Blob([new Uint8Array(coverBuffer)], { type: coverMimeType || 'image/jpeg' }),
-      'capa-sem-spoiler.jpg'
-    );
+
+  let videoId: string | undefined;
+  let lastErrorMsg = '';
+
+  const res = await fetch(endpoint, {
+    method: 'POST',
+    body: form,
+  });
+  const data = (await res.json().catch(() => ({}))) as {
+    id?: string;
+    error?: { message?: string };
+  };
+  if (res.ok && data.id) {
+    videoId = data.id;
+  } else {
+    lastErrorMsg = data.error?.message || `Facebook recusou a publicação (${res.status}).`;
   }
 
-  const res = await fetch(
-    `https://graph-video.facebook.com/${META_GRAPH_VERSION}/${encodeURIComponent(page.pageId)}/videos`,
-    {
+  // Fallback: if multipart upload failed and we have a public HTTPS MP4 URL, let Facebook pull via file_url
+  if (!videoId && videoPublicUrl) {
+    const urlRes = await fetch(endpoint, {
       method: 'POST',
-      body: form,
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        access_token: page.pageAccessToken,
+        title: safeTitle,
+        description: safeCaption,
+        file_url: videoPublicUrl,
+      }),
+    });
+    const urlData = (await urlRes.json().catch(() => ({}))) as {
+      id?: string;
+      error?: { message?: string };
+    };
+    if (urlRes.ok && urlData.id) {
+      videoId = urlData.id;
+    } else if (urlData.error?.message) {
+      lastErrorMsg = urlData.error.message;
     }
-  );
-
-  const data = (await res.json()) as { id?: string; error?: { message?: string } };
-  if (!res.ok || !data.id) {
-    throw new Error(
-      data.error?.message || `Facebook recusou a publicação (${res.status}).`
-    );
   }
 
-  let coverApplied = Boolean(coverBuffer && coverBuffer.length > 500);
+  if (!videoId) {
+    throw new Error(lastErrorMsg || 'Facebook recusou a publicação do vídeo.');
+  }
 
-  // Reinforce preferred thumbnail via Facebook /{video-id}/thumbnails endpoint
+  // Step 2: Apply custom cover cleanly via /{video-id}/thumbnails (with short retry while Facebook initializes node)
+  let coverApplied = false;
   if (coverBuffer && coverBuffer.length > 500) {
-    try {
-      const thumbForm = new FormData();
-      thumbForm.append('access_token', page.pageAccessToken);
-      thumbForm.append('is_preferred', 'true');
-      thumbForm.append(
-        'source',
-        new Blob([new Uint8Array(coverBuffer)], { type: coverMimeType || 'image/jpeg' }),
-        'capa-sem-spoiler.jpg'
-      );
-      const tRes = await fetch(
-        `https://graph.facebook.com/${META_GRAPH_VERSION}/${encodeURIComponent(data.id)}/thumbnails`,
-        {
-          method: 'POST',
-          body: thumbForm,
-        }
-      );
-      if (tRes.ok) {
-        coverApplied = true;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      if (attempt > 0) {
+        await new Promise((r) => setTimeout(r, 2000));
       }
-    } catch {
-      // Initial thumb upload on /videos already attached the cover
+      try {
+        const thumbForm = new FormData();
+        thumbForm.append('access_token', page.pageAccessToken);
+        thumbForm.append('is_preferred', 'true');
+        thumbForm.append(
+          'source',
+          new Blob([new Uint8Array(coverBuffer)], { type: coverMimeType || 'image/jpeg' }),
+          'capa-sem-spoiler.jpg'
+        );
+        const tRes = await fetch(
+          `https://graph.facebook.com/${META_GRAPH_VERSION}/${encodeURIComponent(videoId)}/thumbnails`,
+          {
+            method: 'POST',
+            body: thumbForm,
+          }
+        );
+        if (tRes.ok) {
+          coverApplied = true;
+          break;
+        }
+      } catch {
+        // Retry once on transient network issue
+      }
     }
   }
 
   return {
-    id: data.id,
-    url: `https://www.facebook.com/${page.pageId}/videos/${data.id}`,
+    id: videoId,
+    url: `https://www.facebook.com/${page.pageId}/videos/${videoId}`,
     coverApplied,
   };
 }
 
-async function publishToInstagramReels(
-  session: SessionRecord,
-  videoBuffer: Buffer,
-  mimeType: string,
-  caption: string,
-  coverPublicUrl?: string | null
-): Promise<{ id: string; url: string; coverApplied: boolean }> {
-  await maybeRefreshMetaLongLivedToken(session);
-  const page = getSelectedMetaPage(session);
-  if (!page.instagramId) {
-    throw new Error(
-      'Esta Página do Facebook não possui uma conta Profissional do Instagram vinculada.'
-    );
-  }
-
-  if (mimeType.includes('webm')) {
-    throw new Error(
-      'O Instagram Reels aceita apenas MP4 (H.264/AAC). Use o botão Renderizar Vídeo MP4 no painel.'
-    );
-  }
-
-  const igUserId = encodeURIComponent(page.instagramId);
-  const token = page.pageAccessToken;
-
-  // Step 1: Create resumable Reels container with explicit cover_url (and thumb_offset: 0 fallback)
-  let coverApplied = false;
-  const createContainer = async (useCoverUrl: boolean) => {
-    const bodyPayload: Record<string, unknown> = {
-      media_type: 'REELS',
-      upload_type: 'resumable',
-      caption: caption.trim().slice(0, 2200),
-      share_to_feed: true,
-      access_token: token,
-    };
-    if (useCoverUrl && coverPublicUrl) {
-      bodyPayload.cover_url = coverPublicUrl;
-    } else {
-      // Frame 0 of our exported MP4 is the exact spoiler-free cover
-      bodyPayload.thumb_offset = 0;
-    }
-
-    const r = await fetch(`https://graph.facebook.com/${META_GRAPH_VERSION}/${igUserId}/media`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(bodyPayload),
-    });
-    const d = (await r.json()) as {
-      id?: string;
-      uri?: string;
-      error?: { message?: string };
-    };
-    return { ok: r.ok, status: r.status, data: d };
-  };
-
-  let createAttempt = await createContainer(Boolean(coverPublicUrl));
-  if (createAttempt.ok && coverPublicUrl) {
-    coverApplied = true;
-  } else if (!createAttempt.ok && coverPublicUrl) {
-    // Retry cleanly with thumb_offset=0 (Frame 0 cover) if Meta couldn't reach cover_url
-    createAttempt = await createContainer(false);
-    if (createAttempt.ok) {
-      coverApplied = true;
-    }
-  }
-
-  const createData = createAttempt.data;
-  if (!createAttempt.ok || !createData.id || !createData.uri) {
-    throw new Error(
-      createData.error?.message ||
-        `Instagram não autorizou o container de Reels (${createAttempt.status}).`
-    );
-  }
-
-  // Step 2: Upload binary MP4 to Meta rupload endpoint
-  const uploadRes = await fetch(createData.uri, {
-    method: 'POST',
-    headers: {
-      Authorization: `OAuth ${token}`,
-      offset: '0',
-      file_size: String(videoBuffer.length),
-      'Content-Type': 'application/octet-stream',
-    },
-    body: new Uint8Array(videoBuffer),
-  });
-
-  if (!uploadRes.ok) {
-    const errText = await uploadRes.text();
-    throw new Error(`Falha ao enviar o vídeo ao Instagram (${uploadRes.status}): ${errText.slice(0, 180)}`);
-  }
-
-  // Step 3: Poll container processing status (up to ~75s)
+async function pollAndPublishInstagramReel(
+  igUserId: string,
+  creationId: string,
+  token: string,
+  instagramUsername?: string
+): Promise<{ id: string; url: string }> {
+  // Poll container processing status (up to ~105s)
   let ready = false;
-  for (let attempt = 0; attempt < 25; attempt++) {
+  for (let attempt = 0; attempt < 35; attempt++) {
     await new Promise((r) => setTimeout(r, 3000));
     const statusRes = await fetch(
-      `https://graph.facebook.com/${META_GRAPH_VERSION}/${encodeURIComponent(createData.id)}?fields=status_code,status&access_token=${encodeURIComponent(token)}`
+      `https://graph.facebook.com/${META_GRAPH_VERSION}/${encodeURIComponent(creationId)}?fields=status_code,status&access_token=${encodeURIComponent(token)}`
     );
-    const statusData = (await statusRes.json()) as {
+    const statusData = (await statusRes.json().catch(() => ({}))) as {
       status_code?: string;
       status?: string;
     };
@@ -967,32 +937,37 @@ async function publishToInstagramReels(
     throw new Error('O processamento do Reel no Instagram excedeu o tempo limite.');
   }
 
-  // Step 4: Publish container
+  // Publish container
   const pubRes = await fetch(
     `https://graph.facebook.com/${META_GRAPH_VERSION}/${igUserId}/media_publish`,
     {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        creation_id: createData.id,
+        creation_id: creationId,
         access_token: token,
       }),
     }
   );
 
-  const pubData = (await pubRes.json()) as { id?: string; error?: { message?: string } };
+  const pubData = (await pubRes.json().catch(() => ({}))) as {
+    id?: string;
+    error?: { message?: string };
+  };
   if (!pubRes.ok || !pubData.id) {
-    throw new Error(pubData.error?.message || `Falha ao publicar o Reel no Instagram (${pubRes.status}).`);
+    throw new Error(
+      pubData.error?.message || `Falha ao publicar o Reel no Instagram (${pubRes.status}).`
+    );
   }
 
-  let permalink = page.instagramUsername
-    ? `https://www.instagram.com/${page.instagramUsername}/reels/`
+  let permalink = instagramUsername
+    ? `https://www.instagram.com/${instagramUsername}/reels/`
     : 'https://www.instagram.com/';
   try {
     const linkRes = await fetch(
       `https://graph.facebook.com/${META_GRAPH_VERSION}/${encodeURIComponent(pubData.id)}?fields=permalink&access_token=${encodeURIComponent(token)}`
     );
-    const linkData = (await linkRes.json()) as { permalink?: string };
+    const linkData = (await linkRes.json().catch(() => ({}))) as { permalink?: string };
     if (linkData.permalink && /^https:\/\//i.test(linkData.permalink)) {
       permalink = linkData.permalink;
     }
@@ -1000,7 +975,149 @@ async function publishToInstagramReels(
     // fallback profile reels link is fine
   }
 
-  return { id: pubData.id, url: permalink, coverApplied };
+  return { id: pubData.id, url: permalink };
+}
+
+async function publishToInstagramReels(
+  session: SessionRecord,
+  videoBuffer: Buffer,
+  mimeType: string,
+  caption: string,
+  coverPublicUrl?: string | null,
+  videoPublicUrl?: string | null
+): Promise<{ id: string; url: string; coverApplied: boolean }> {
+  await maybeRefreshMetaLongLivedToken(session);
+  const page = getSelectedMetaPage(session);
+  if (!page.instagramId) {
+    throw new Error(
+      'Esta Página do Facebook não possui uma conta Profissional do Instagram vinculada.'
+    );
+  }
+
+  if (mimeType.includes('webm')) {
+    throw new Error(
+      'O Instagram Reels aceita apenas MP4 (H.264/AAC). Use o botão Renderizar Vídeo MP4 no painel.'
+    );
+  }
+
+  const igUserId = encodeURIComponent(page.instagramId);
+  const token = page.pageAccessToken;
+  const safeCaption = caption.trim().slice(0, 2200);
+  let lastError: Error | null = null;
+
+  // Primary strategy (public HTTPS server like Hostinger): asynchronous video_url ingestion.
+  // Avoids Meta rupload.facebook.com 400 ProcessingFailedError and supports cover_url cleanly.
+  if (videoPublicUrl) {
+    const coverModes = coverPublicUrl ? [true, false] : [false];
+    for (const useCoverUrl of coverModes) {
+      try {
+        const bodyPayload: Record<string, unknown> = {
+          media_type: 'REELS',
+          video_url: videoPublicUrl,
+          caption: safeCaption,
+          share_to_feed: true,
+          access_token: token,
+        };
+        // Never send cover_url and thumb_offset together
+        if (useCoverUrl && coverPublicUrl) {
+          bodyPayload.cover_url = coverPublicUrl;
+        } else {
+          bodyPayload.thumb_offset = 0;
+        }
+
+        const createRes = await fetch(
+          `https://graph.facebook.com/${META_GRAPH_VERSION}/${igUserId}/media`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(bodyPayload),
+          }
+        );
+        const createData = (await createRes.json().catch(() => ({}))) as {
+          id?: string;
+          error?: { message?: string };
+        };
+
+        if (!createRes.ok || !createData.id) {
+          throw new Error(
+            createData.error?.message ||
+              `Instagram não autorizou o container de Reels (${createRes.status}).`
+          );
+        }
+
+        const published = await pollAndPublishInstagramReel(
+          igUserId,
+          createData.id,
+          token,
+          page.instagramUsername
+        );
+        return { ...published, coverApplied: true };
+      } catch (err) {
+        lastError = err instanceof Error ? err : new Error(String(err));
+      }
+    }
+  }
+
+  // Fallback strategy: resumable binary upload (used on localhost or if video_url ingestion fails).
+  // Omit cover_url in resumable mode (uses Frame 0 via thumb_offset: 0) to avoid rupload conflicts.
+  try {
+    const createRes = await fetch(
+      `https://graph.facebook.com/${META_GRAPH_VERSION}/${igUserId}/media`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          media_type: 'REELS',
+          upload_type: 'resumable',
+          caption: safeCaption,
+          share_to_feed: true,
+          thumb_offset: 0,
+          access_token: token,
+        }),
+      }
+    );
+    const createData = (await createRes.json().catch(() => ({}))) as {
+      id?: string;
+      uri?: string;
+      error?: { message?: string };
+    };
+    if (!createRes.ok || !createData.id || !createData.uri) {
+      throw new Error(
+        createData.error?.message ||
+          `Instagram não autorizou o upload resumível (${createRes.status}).`
+      );
+    }
+
+    const uploadRes = await fetch(createData.uri, {
+      method: 'POST',
+      headers: {
+        Authorization: `OAuth ${token}`,
+        offset: '0',
+        file_size: String(videoBuffer.length),
+      },
+      body: new Uint8Array(videoBuffer),
+    });
+
+    if (!uploadRes.ok) {
+      const errText = await uploadRes.text();
+      throw new Error(
+        `Falha ao enviar o vídeo ao Instagram (${uploadRes.status}): ${errText.slice(0, 180)}`
+      );
+    }
+
+    const published = await pollAndPublishInstagramReel(
+      igUserId,
+      createData.id,
+      token,
+      page.instagramUsername
+    );
+    return { ...published, coverApplied: true };
+  } catch (fallbackErr) {
+    if (lastError) {
+      throw lastError;
+    }
+    throw fallbackErr;
+  }
 }
 
 async function publishToInstagramStory(
@@ -1153,24 +1270,85 @@ async function publishToFacebookStory(
 export function registerSocialRoutes(app: Express): void {
   loadVaultFromDisk();
 
-  // Serves temporary signed JPEG covers so Meta Graph API can fetch cover_url & Story image_url
-  app.get('/api/social/temp-media/:token.jpg', (req, res) => {
-    const token = typeof req.params.token === 'string' ? req.params.token : '';
-    if (!/^[a-f0-9]{48}$/.test(token)) {
+  // Serves temporary signed JPEG covers & MP4 videos with full HTTP Range (206) support for Meta crawlers
+  const serveTempMedia = (req: Request, res: Response) => {
+    const filename = typeof req.params.filename === 'string' ? req.params.filename : '';
+    const parsed = /^([a-f0-9]{48})\.(jpg|mp4)$/i.exec(filename);
+    if (!parsed) {
       res.status(404).end();
       return;
     }
+    const token = parsed[1].toLowerCase();
+    const ext = parsed[2].toLowerCase() as 'jpg' | 'mp4';
     const entry = tempMediaStore.get(token);
-    if (!entry || entry.expiresAt <= Date.now()) {
-      tempMediaStore.delete(token);
+    if (!entry || entry.ext !== ext || entry.expiresAt <= Date.now()) {
+      if (entry && entry.expiresAt <= Date.now()) {
+        tempMediaStore.delete(token);
+      }
       res.status(404).end();
       return;
     }
-    res.setHeader('Content-Type', entry.mimeType || 'image/jpeg');
+
+    const total = entry.buffer.length;
+    res.setHeader('Content-Type', entry.mimeType);
+    res.setHeader('Accept-Ranges', 'bytes');
     res.setHeader('Cache-Control', 'public, max-age=600');
-    res.setHeader('Content-Length', String(entry.buffer.length));
+
+    const rangeHeader = typeof req.headers.range === 'string' ? req.headers.range.trim() : '';
+    if (rangeHeader) {
+      const match = /^bytes=(\d*)-(\d*)$/i.exec(rangeHeader);
+      if (!match) {
+        res.status(416).setHeader('Content-Range', `bytes */${total}`).end();
+        return;
+      }
+      let start: number;
+      let end: number;
+      if (match[1] === '' && match[2] !== '') {
+        const suffixLen = Number.parseInt(match[2], 10);
+        if (!Number.isFinite(suffixLen) || suffixLen <= 0) {
+          res.status(416).setHeader('Content-Range', `bytes */${total}`).end();
+          return;
+        }
+        start = Math.max(0, total - suffixLen);
+        end = total - 1;
+      } else {
+        start = Number.parseInt(match[1], 10);
+        end = match[2] !== '' ? Number.parseInt(match[2], 10) : total - 1;
+      }
+
+      if (
+        !Number.isFinite(start) ||
+        !Number.isFinite(end) ||
+        start < 0 ||
+        start >= total ||
+        end < start
+      ) {
+        res.status(416).setHeader('Content-Range', `bytes */${total}`).end();
+        return;
+      }
+      end = Math.min(end, total - 1);
+      const chunkLen = end - start + 1;
+      res.status(206);
+      res.setHeader('Content-Range', `bytes ${start}-${end}/${total}`);
+      res.setHeader('Content-Length', String(chunkLen));
+      if (req.method === 'HEAD') {
+        res.end();
+        return;
+      }
+      res.send(entry.buffer.subarray(start, end + 1));
+      return;
+    }
+
+    res.setHeader('Content-Length', String(total));
+    if (req.method === 'HEAD') {
+      res.end();
+      return;
+    }
     res.send(entry.buffer);
-  });
+  };
+
+  app.get('/api/social/temp-media/:filename', serveTempMedia);
+  app.head('/api/social/temp-media/:filename', serveTempMedia);
 
   const upload = multer({
     storage: multer.memoryStorage(),
@@ -1724,15 +1902,23 @@ export function registerSocialRoutes(app: Express): void {
         req.body.publishStory === true;
 
       const baseUrl = getAppBaseUrl(req);
+      const isWebmVideo = (file.mimetype || '').toLowerCase().includes('webm');
+      const needsPublicVideoUrl =
+        !isWebmVideo &&
+        (parsedPlatforms.includes('instagram') || parsedPlatforms.includes('facebook'));
+      const videoPublicUrl = needsPublicVideoUrl
+        ? storeTempMedia(file.buffer, 'video/mp4', 'mp4', baseUrl)
+        : null;
       const coverPublicUrl = coverFile?.buffer
-        ? storeTempCoverMedia(coverFile.buffer, coverFile.mimetype || 'image/jpeg', baseUrl)
+        ? storeTempMedia(coverFile.buffer, coverFile.mimetype || 'image/jpeg', 'jpg', baseUrl)
         : null;
       const storyCoverPublicUrl = storyCoverFile?.buffer
         ? storyCoverFile === coverFile && coverPublicUrl
           ? coverPublicUrl
-          : storeTempCoverMedia(
+          : storeTempMedia(
               storyCoverFile.buffer,
               storyCoverFile.mimetype || 'image/jpeg',
+              'jpg',
               baseUrl
             )
         : null;
@@ -1781,7 +1967,8 @@ export function registerSocialRoutes(app: Express): void {
                   title,
                   caption,
                   coverFile?.buffer,
-                  coverFile?.mimetype
+                  coverFile?.mimetype,
+                  videoPublicUrl
                 );
                 results.facebook = {
                   ok: true,
@@ -1795,7 +1982,8 @@ export function registerSocialRoutes(app: Express): void {
                   file.buffer,
                   file.mimetype,
                   caption,
-                  coverPublicUrl
+                  coverPublicUrl,
+                  videoPublicUrl
                 );
                 results.instagram = {
                   ok: true,
