@@ -12,6 +12,7 @@ import {
   BRAZILIAN_CLUBS,
   buildDefaultStageCaptions,
   buildLocalConcept,
+  buildVariedLocalNarration,
   getDailyClub,
   getDateKey,
 } from './data/clubs';
@@ -22,6 +23,8 @@ import {
   JerseyTemplateId,
   KitEdition,
   NarrationVoice,
+  NarrativeStyleId,
+  NarrativeStylePreference,
   NumberFontStyle,
   ReferenceTemplate,
   SavedConceptEntry,
@@ -75,6 +78,7 @@ interface GeminiConceptResponse {
     creativePitch: string;
     kitEdition: KitEdition;
     templateId?: JerseyTemplateId;
+    narrativeStyle?: NarrativeStyleId;
     palette: JerseyConcept['palette'];
     collarStyle: JerseyConcept['collarStyle'];
     panelStyle: JerseyConcept['panelStyle'];
@@ -89,6 +93,7 @@ interface GeminiConceptResponse {
     fusion: JerseyConcept['fusion'];
     narrationScript: string;
     stageHighlights: {
+      hookHeadline?: string;
       blueprintNote: string;
       blocksNote: string;
       futuristicNote: string;
@@ -96,6 +101,21 @@ interface GeminiConceptResponse {
     };
     socialCaption: string;
     hashtags: string[];
+  };
+  error?: string;
+}
+
+interface GeminiScriptResponse {
+  narrativeStyle?: NarrativeStyleId;
+  narrativeStyleLabel?: string;
+  narrationScript?: string;
+  socialCaption?: string;
+  stageHighlights?: {
+    hookHeadline?: string;
+    blueprintNote: string;
+    blocksNote: string;
+    futuristicNote: string;
+    ctaNote: string;
   };
   error?: string;
 }
@@ -261,6 +281,11 @@ export default function App() {
   const [isGeneratingConcept, setIsGeneratingConcept] = useState(false);
   const [conceptError, setConceptError] = useState<string | null>(null);
 
+  const [narrativeStyle, setNarrativeStyle] = useState<NarrativeStylePreference>('auto');
+  const [isGeneratingScript, setIsGeneratingScript] = useState(false);
+  const [scriptError, setScriptError] = useState<string | null>(null);
+  const recentNarrativeStylesRef = useRef<NarrativeStyleId[]>([]);
+
   const [narrationVoice, setNarrationVoice] = useState<NarrationVoice>('Charon');
   const [narrationBase64, setNarrationBase64] = useState<string | null>(null);
   const [narrationEnabled, setNarrationEnabled] = useState<boolean>(true);
@@ -363,10 +388,19 @@ export default function App() {
     }
   }, []);
 
+  const recordUsedNarrativeStyle = useCallback((style?: NarrativeStyleId) => {
+    if (!style) return;
+    recentNarrativeStylesRef.current = [
+      style,
+      ...recentNarrativeStylesRef.current.filter((s) => s !== style),
+    ].slice(0, 4);
+  }, []);
+
   const generateConceptWithGemini = useCallback(
     async (club: BrazilianClub, reference?: ReferenceTemplate, edition?: KitEdition) => {
       setIsGeneratingConcept(true);
       setConceptError(null);
+      setScriptError(null);
       setNarrationBase64(null);
       setNarrationError(null);
       setRecordedVideo(null);
@@ -388,6 +422,8 @@ export default function App() {
             club,
             kitEdition: edition ?? 'tradicional',
             activeTemplateId: lockedTemplateId,
+            narrativeStyle,
+            avoidStyles: recentNarrativeStylesRef.current,
             referenceHint: reference
               ? `${reference.title}: ${reference.subtitle} (gola=${reference.collarStyle}, recorte=${reference.panelStyle}, escudo=${reference.crestPosition})`
               : lockedTemplateMeta
@@ -402,7 +438,14 @@ export default function App() {
         }
 
         const ai = data.concept;
-        const stageCaptions = buildDefaultStageCaptions(club, ai.conceptTitle, ai.fusion);
+        recordUsedNarrativeStyle(ai.narrativeStyle);
+
+        const stageCaptions = buildDefaultStageCaptions(
+          club,
+          ai.conceptTitle,
+          ai.fusion,
+          ai.stageHighlights?.hookHeadline
+        );
         if (ai.stageHighlights) {
           stageCaptions[1].detail = ai.stageHighlights.blueprintNote;
           stageCaptions[2].detail = ai.stageHighlights.blocksNote;
@@ -421,6 +464,7 @@ export default function App() {
           division: club.division,
           kitEdition: edition ?? ai.kitEdition ?? 'tradicional',
           templateId: resolvedTemplateId,
+          narrativeStyle: ai.narrativeStyle,
           conceptTitle: ai.conceptTitle,
           editionSubtitle: ai.editionSubtitle,
           creativePitch: ai.creativePitch,
@@ -463,35 +507,45 @@ export default function App() {
         setIsGeneratingConcept(false);
       }
     },
-    [concept.templateId]
+    [concept.templateId, narrativeStyle, recordUsedNarrativeStyle]
   );
 
-  const handleSelectClub = useCallback((club: BrazilianClub) => {
-    setSelectedClub(club);
-    setConcept((prev) => {
-      const base = buildLocalConcept(club);
-      if (isProTemplate(prev.templateId)) {
-        const meta = getProTemplateMeta(prev.templateId);
-        return {
-          ...base,
-          templateId: prev.templateId,
-          crestPosition: meta?.defaultCrestPosition ?? base.crestPosition,
-        };
-      }
-      return base;
-    });
-    setNarrationBase64(null);
-    setRecordedVideo(null);
-    setRenderError(null);
-    setConceptError(null);
-    setNarrationError(null);
-    setActiveQueuedEntryId(null);
-    setSavedQueueNotice(null);
-    setQueueSaveError(null);
-    setRepostDraft(null);
-    setCoverHeadline('');
-    setCurrentTime(VIDEO_DURATION_SEC);
-  }, []);
+  const handleSelectClub = useCallback(
+    (club: BrazilianClub) => {
+      setSelectedClub(club);
+      setConcept((prev) => {
+        const activeTemplate = isProTemplate(prev.templateId) ? prev.templateId : undefined;
+        const base = buildLocalConcept(club, undefined, 'tradicional', {
+          templateId: activeTemplate,
+          narrativeStyle: narrativeStyle === 'auto' ? undefined : narrativeStyle,
+          avoidStyles: recentNarrativeStylesRef.current,
+        });
+        recordUsedNarrativeStyle(base.narrativeStyle);
+        if (activeTemplate) {
+          const meta = getProTemplateMeta(activeTemplate);
+          return {
+            ...base,
+            templateId: activeTemplate,
+            crestPosition: meta?.defaultCrestPosition ?? base.crestPosition,
+          };
+        }
+        return base;
+      });
+      setNarrationBase64(null);
+      setRecordedVideo(null);
+      setRenderError(null);
+      setConceptError(null);
+      setScriptError(null);
+      setNarrationError(null);
+      setActiveQueuedEntryId(null);
+      setSavedQueueNotice(null);
+      setQueueSaveError(null);
+      setRepostDraft(null);
+      setCoverHeadline('');
+      setCurrentTime(VIDEO_DURATION_SEC);
+    },
+    [narrativeStyle, recordUsedNarrativeStyle]
+  );
 
   const handleDrawRandom = useCallback(() => {
     if (isDrawing) return;
@@ -509,6 +563,7 @@ export default function App() {
 
     setIsDrawing(true);
     setConceptError(null);
+    setScriptError(null);
     setRecordedVideo(null);
     setRenderError(null);
     setActiveQueuedEntryId(null);
@@ -528,20 +583,122 @@ export default function App() {
       if (ticks < maxTicks) {
         const previewClub = list[Math.floor(Math.random() * list.length)];
         setSelectedClub(previewClub);
-        setConcept(buildLocalConcept(previewClub));
+        setConcept(
+          buildLocalConcept(previewClub, undefined, 'tradicional', {
+            avoidStyles: recentNarrativeStylesRef.current,
+          })
+        );
       } else {
         if (drawTimerRef.current !== null) {
           window.clearInterval(drawTimerRef.current);
           drawTimerRef.current = null;
         }
         setSelectedClub(winner);
-        setConcept(buildLocalConcept(winner));
+        const winnerLocal = buildLocalConcept(winner, undefined, 'tradicional', {
+          narrativeStyle: narrativeStyle === 'auto' ? undefined : narrativeStyle,
+          avoidStyles: recentNarrativeStylesRef.current,
+        });
+        recordUsedNarrativeStyle(winnerLocal.narrativeStyle);
+        setConcept(winnerLocal);
         setIsDrawing(false);
         setCurrentTime(VIDEO_DURATION_SEC);
         void generateConceptWithGemini(winner);
       }
     }, 85);
-  }, [activePage, divisionFilter, generateConceptWithGemini, isDrawing, navigateToPage, selectedClub.id]);
+  }, [
+    activePage,
+    divisionFilter,
+    generateConceptWithGemini,
+    isDrawing,
+    narrativeStyle,
+    navigateToPage,
+    recordUsedNarrativeStyle,
+    selectedClub.id,
+  ]);
+
+  const handleRegenerateScript = useCallback(async () => {
+    setIsGeneratingScript(true);
+    setScriptError(null);
+    try {
+      const avoidList =
+        narrativeStyle === 'auto'
+          ? Array.from(
+              new Set([
+                ...(concept.narrativeStyle ? [concept.narrativeStyle] : []),
+                ...recentNarrativeStylesRef.current,
+              ])
+            )
+          : [];
+
+      const res = await fetch('/api/script', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          club: selectedClub,
+          concept: {
+            conceptTitle: concept.conceptTitle,
+            kitEdition: concept.kitEdition,
+            templateId: concept.templateId,
+            collarStyle: concept.collarStyle,
+            panelStyle: concept.panelStyle,
+            patternStyle: concept.patternStyle,
+            detailStyle: concept.detailStyle,
+            crestPosition: concept.crestPosition,
+            crestColorMode: concept.crestColorMode,
+            chestWordmark: concept.chestWordmark,
+            backName: concept.backName,
+            backNumber: concept.backNumber,
+          },
+          narrativeStyle,
+          avoidStyles: avoidList,
+          previousScript: concept.narrationScript,
+        }),
+      });
+
+      const data = (await res.json()) as GeminiScriptResponse;
+      if (!res.ok || !data.narrationScript) {
+        throw new Error(data.error || 'Falha ao gerar nova narrativa com IA.');
+      }
+
+      recordUsedNarrativeStyle(data.narrativeStyle);
+      setConcept((prev) => {
+        const nextCaptions = prev.stageCaptions.map((cap) => ({ ...cap }));
+        if (data.stageHighlights) {
+          if (nextCaptions[0] && data.stageHighlights.hookHeadline) {
+            nextCaptions[0].headline = data.stageHighlights.hookHeadline;
+          }
+          if (nextCaptions[1] && data.stageHighlights.blueprintNote) {
+            nextCaptions[1].detail = data.stageHighlights.blueprintNote;
+          }
+          if (nextCaptions[2] && data.stageHighlights.blocksNote) {
+            nextCaptions[2].detail = data.stageHighlights.blocksNote;
+          }
+          if (nextCaptions[3] && data.stageHighlights.futuristicNote) {
+            nextCaptions[3].detail = data.stageHighlights.futuristicNote;
+          }
+          if (nextCaptions[4] && data.stageHighlights.ctaNote) {
+            nextCaptions[4].detail = data.stageHighlights.ctaNote;
+          }
+        }
+        return {
+          ...prev,
+          narrativeStyle: data.narrativeStyle ?? prev.narrativeStyle,
+          narrationScript: data.narrationScript ?? prev.narrationScript,
+          socialCaption: data.socialCaption || prev.socialCaption,
+          stageCaptions: nextCaptions,
+        };
+      });
+      setNarrationBase64(null);
+      setRecordedVideo(null);
+      setSavedQueueNotice(null);
+    } catch (err) {
+      setScriptError(
+        err instanceof Error ? err.message : 'Não foi possível criar uma nova narrativa.'
+      );
+    } finally {
+      setIsGeneratingScript(false);
+    }
+  }, [concept, narrativeStyle, recordUsedNarrativeStyle, selectedClub]);
 
   const handleGenerateNarration = useCallback(async (): Promise<string | null> => {
     setIsGeneratingNarration(true);
@@ -673,6 +830,9 @@ export default function App() {
 
   const handleUpdateConcept = useCallback((patch: Partial<JerseyConcept>) => {
     setConcept((prev) => ({ ...prev, ...patch }));
+    if (patch.narrationScript !== undefined) {
+      setNarrationBase64(null);
+    }
     const affectsVideo = Object.keys(patch).some(
       (k) => k !== 'socialCaption' && k !== 'hashtags'
     );
@@ -699,12 +859,8 @@ export default function App() {
   const handleApplyKitEdition = useCallback(
     (edition: KitEdition) => {
       const { palette, crestColorMode } = applyKitEditionPalette(selectedClub, edition);
-      setConcept((prev) => ({
-        ...prev,
-        kitEdition: edition,
-        palette,
-        crestColorMode,
-        conceptTitle:
+      setConcept((prev) => {
+        const nextTitle =
           edition === 'all-black'
             ? `${selectedClub.name} All-Black`
             : edition === 'all-white'
@@ -713,13 +869,46 @@ export default function App() {
                 ? `${selectedClub.name} Herança ${selectedClub.founded}`
                 : edition === 'futurista'
                   ? `${selectedClub.name} Próxima Era`
-                  : `Manto ${selectedClub.nickname}`,
-      }));
+                  : `Manto ${selectedClub.nickname}`;
+        const refreshed = buildVariedLocalNarration({
+          club: selectedClub,
+          conceptTitle: nextTitle,
+          kitEdition: edition,
+          templateId: prev.templateId,
+          collarStyle: prev.collarStyle,
+          panelStyle: prev.panelStyle,
+          patternStyle: prev.patternStyle,
+          detailStyle: prev.detailStyle,
+          crestPosition: prev.crestPosition,
+          crestColorMode,
+          backNumber: prev.backNumber,
+          style: narrativeStyle === 'auto' ? undefined : narrativeStyle,
+          avoidStyles: recentNarrativeStylesRef.current,
+        });
+        recordUsedNarrativeStyle(refreshed.narrativeStyle);
+        return {
+          ...prev,
+          kitEdition: edition,
+          palette,
+          crestColorMode,
+          conceptTitle: nextTitle,
+          narrativeStyle: refreshed.narrativeStyle,
+          narrationScript: refreshed.narrationScript,
+          socialCaption: refreshed.socialCaption,
+          stageCaptions: buildDefaultStageCaptions(
+            selectedClub,
+            nextTitle,
+            prev.fusion,
+            refreshed.hookHeadline
+          ),
+        };
+      });
+      setNarrationBase64(null);
       setRecordedVideo(null);
       setSavedQueueNotice(null);
       setQueueSaveError(null);
     },
-    [selectedClub]
+    [narrativeStyle, recordUsedNarrativeStyle, selectedClub]
   );
 
   const handleUploadCustomCrest = useCallback(
@@ -1189,6 +1378,11 @@ export default function App() {
                   onUploadCustomCrest={(url) => void handleUploadCustomCrest(url)}
                   onResetCustomCrest={handleResetCustomCrest}
                   hasCustomCrest={hasCustomClubCrest(selectedClub.id)}
+                  narrativeStyle={narrativeStyle}
+                  onNarrativeStyleChange={setNarrativeStyle}
+                  onRegenerateScript={() => void handleRegenerateScript()}
+                  isGeneratingScript={isGeneratingScript}
+                  scriptError={scriptError}
                   narrationVoice={narrationVoice}
                   onNarrationVoiceChange={setNarrationVoice}
                   onGenerateNarration={() => void handleGenerateNarration()}
@@ -1213,6 +1407,11 @@ export default function App() {
                 onUploadCustomCrest={(url) => void handleUploadCustomCrest(url)}
                 onResetCustomCrest={handleResetCustomCrest}
                 hasCustomCrest={hasCustomClubCrest(selectedClub.id)}
+                narrativeStyle={narrativeStyle}
+                onNarrativeStyleChange={setNarrativeStyle}
+                onRegenerateScript={() => void handleRegenerateScript()}
+                isGeneratingScript={isGeneratingScript}
+                scriptError={scriptError}
                 narrationVoice={narrationVoice}
                 onNarrationVoiceChange={setNarrationVoice}
                 onGenerateNarration={() => void handleGenerateNarration()}

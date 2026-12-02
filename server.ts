@@ -195,35 +195,185 @@ async function startServer() {
     }
   });
 
+  interface NarrativeArchetypeSpec {
+    id:
+      | 'historia-tradicao'
+      | 'street-drop'
+      | 'arquibancada'
+      | 'bastidores-design'
+      | 'desafio-nota'
+      | 'classico-futuro'
+      | 'orgulho-cidade'
+      | 'edicao-colecionador';
+    label: string;
+    voiceTone: string;
+    openingIdea: string;
+    closingIdea: string;
+  }
+
+  const NARRATIVE_ARCHETYPES: NarrativeArchetypeSpec[] = [
+    {
+      id: 'historia-tradicao',
+      label: 'História & Tradição',
+      voiceTone: 'Tom reverente, elegante e autêntico de quem respeita o peso do escudo e o ano de fundação do clube.',
+      openingIdea: 'Abrir citando o ano de fundação, a tradição ou o peso histórico da camisa do clube.',
+      closingIdea: 'Perguntar se a releitura honra a história do clube e convidar a seguir e comentar o próximo time.',
+    },
+    {
+      id: 'street-drop',
+      label: 'Estética Street / Drop',
+      voiceTone: 'Tom moderno de streetwear / blokecore, direto, confiante e cheio de estilo urbano.',
+      openingIdea: 'Abrir com impacto sobre usar essa camisa fora do estádio / no rolê / como peça de rua.',
+      closingIdea: 'Perguntar se usaria no dia a dia fora de campo e chamar pra seguir e sugerir o próximo clube.',
+    },
+    {
+      id: 'arquibancada',
+      label: 'Arquibancada & Paixão',
+      voiceTone: 'Tom empolgado, próximo da torcida, falando direto com quem canta na arquibancada.',
+      openingIdea: 'Abrir falando diretamente com a torcida ou usando o apelido/mascote do clube.',
+      closingIdea: 'Perguntar se a arquibancada aprova esse manto e pedir pra seguir e deixar a nota nos comentários.',
+    },
+    {
+      id: 'bastidores-design',
+      label: 'Bastidores do Designer',
+      voiceTone: 'Tom criativo de estúdio, mostrando o raciocínio de design por trás do traçado e das proporções.',
+      openingIdea: 'Abrir levando quem assiste pra dentro da prancheta/estúdio enquanto o projeto nasce.',
+      closingIdea: 'Perguntar qual escudo merece ir pra prancheta amanhã e convidar a seguir o perfil.',
+    },
+    {
+      id: 'desafio-nota',
+      label: 'Desafio & Nota 0–10',
+      voiceTone: 'Tom provocativo e dinâmico de Reels/Shorts que gera curiosidade e comentários imediatos.',
+      openingIdea: 'Abrir com uma pergunta-desafio curta sobre acertar ou ousar na camisa daquele clube.',
+      closingIdea: 'Pedir uma nota sincera de zero a dez nos comentários e chamar pra seguir pro próximo episódio.',
+    },
+    {
+      id: 'classico-futuro',
+      label: 'Clássico vs. Futuro',
+      voiceTone: 'Tom editorial contrastando raízes retrô do futebol brasileiro com estética limpa do futuro.',
+      openingIdea: 'Abrir conectando o passado glorioso do clube com uma leitura visual contemporânea.',
+      closingIdea: 'Perguntar se esse choque entre clássico e futurista funcionou e convidar a seguir a página.',
+    },
+    {
+      id: 'orgulho-cidade',
+      label: 'Orgulho da Cidade',
+      voiceTone: 'Tom regional autêntico valorizando a cidade, o estado e a identidade cultural onde o clube nasceu.',
+      openingIdea: 'Abrir trazendo a cidade/estado ou o apelido local do clube direto para a tela.',
+      closingIdea: 'Chamar quem representa aquela cidade ou estado nos comentários e convidar a seguir.',
+    },
+    {
+      id: 'edicao-colecionador',
+      label: 'Edição de Colecionador',
+      voiceTone: 'Tom exclusivo de lançamento limitado / peça rara numerada que todo torcedor gostaria de ter.',
+      openingIdea: 'Abrir imaginando essa peça como um lançamento especial limitado de colecionador.',
+      closingIdea: 'Perguntar se iria direto pra coleção ou pro guarda-roupa e pedir pra seguir e indicar o próximo.',
+    },
+  ];
+
+  const pickServerArchetype = (
+    requested?: string,
+    avoidStyles?: string[]
+  ): NarrativeArchetypeSpec => {
+    if (requested && requested !== 'auto') {
+      const exact = NARRATIVE_ARCHETYPES.find((a) => a.id === requested);
+      if (exact) return exact;
+    }
+    const avoid = new Set(Array.isArray(avoidStyles) ? avoidStyles : []);
+    const candidates = NARRATIVE_ARCHETYPES.filter((a) => !avoid.has(a.id));
+    const pool = candidates.length > 0 ? candidates : NARRATIVE_ARCHETYPES;
+    return pool[Math.floor(Math.random() * pool.length)];
+  };
+
+  const TEMPLATE_LABELS_PT: Record<string, string> = {
+    custom: 'molde autoral 2D',
+    'nike-2002': 'molde clássico 2002 (gola arredondada limpa e recortes laterais contínuos)',
+    'adidas-polo-retro': 'molde polo retrô clássico com punhos largos',
+    'adidas-2024': 'molde moderno 2024 com três faixas nos ombros e recortes curvos',
+    'nike-t90': 'molde inspirado nos anos 2000 com linhas curvas marcantes',
+    'adidas-teamgeist-06': 'molde estilo 2006 com arcos frontais e mangas estruturadas',
+    'adidas-originals-90s': 'molde retrô anos 90 com três faixas nos ombros e gola clássica',
+    'puma-2024': 'molde atlético contemporâneo com ombros limpos e recortes laterais',
+  };
+
+  const COLLAR_LABELS_PT: Record<string, string> = {
+    'polo-striped': 'gola polo listrada',
+    'crew-rib-modern': 'gola redonda canelada',
+    'polo-placket': 'gola polo com vista retrô',
+    'mandarin-notch': 'gola padre com recorte em V',
+    'crew-striped-piping': 'gola careca com friso duplo',
+  };
+
+  const PANEL_LABELS_PT: Record<string, string> = {
+    'clean-none': 'laterais limpas sem recortes extras',
+    'lateral-stripe': 'faixas laterais marcantes',
+    'tapered-pro-sides': 'laterais curvas esportivas',
+    'piping-frame-pro': 'moldura com vivo fino',
+    'aura-hourglass': 'recortes laterais em ampulheta',
+    'raglan-classic': 'mangas raglan clássicas',
+    'raglan-arch': 'recorte raglan arqueado',
+  };
+
+  const PATTERN_LABELS_PT: Record<string, string> = {
+    'solid-clean': 'base lisa limpa',
+    'chest-horizontal-band': 'faixa horizontal no peito',
+    'vertical-pinstripes': 'risca de giz vertical',
+    'bold-vertical-stripes': 'listras verticais clássicas',
+    'double-pinstripe-pro': 'listras duplas com filete',
+    'horizontal-hoops': 'faixas horizontais',
+    'diagonal-sash': 'faixa diagonal',
+    'diagonal-sash-reverse': 'faixa diagonal invertida',
+    'gradient-fade': 'degradê vertical suave',
+    'halftone-band': 'efeito reticulado moderno',
+    'half-and-half': 'visual meio a meio',
+    'jacquard-weave': 'trama jacquard tonal',
+    'honeycomb-hoops': 'textura colmeia tonal',
+    'azulejo-mosaic': 'mosaico geométrico tonal',
+  };
+
+  const VIDEO_TIMELINE_SYNC_RULES = `SINCRONIA OBRIGATÓRIA COM AS 5 CENAS DO VÍDEO (~18 a 19 segundos totais):
+O roteiro falado (narrationScript) precisa ter ENTRE 38 e 46 PALAVRAS no total, dividido naturalmente em 5 frases/momentos curtos nesta ORDEM EXATA para casar segundo a segundo com o que acontece na tela:
+- ATO 1 [0.0s–2.5s · Abertura na tela]: Gancho curto e original apresentando o clube (~7–9 palavras).
+- ATO 2 [2.5s–6.0s · Traçado 2D na tela]: A caneta vetorial desenha a silhueta, a gola e os recortes/template reais da camisa (~8–10 palavras).
+- ATO 3 [6.0s–10.2s · Pintura na tela]: O cursor aplica as cores, edição e padronagem/listras reais no corpo da camisa (~9–11 palavras).
+- ATO 4 [10.2s–14.4s · Escudo e digitação na tela]: O escudo carimba no peito e o nome/número são digitados nas costas (~8–10 palavras).
+- ATO 5 [14.4s–19.0s · Reveal final frente e costas]: Fechamento com reação e chamada natural para comentar/seguir (~7–9 palavras).
+
+PROIBIÇÕES ABSOLUTAS (para nunca ficar repetitivo):
+- NUNCA use frases prontas clichês como: "Como seriam as camisas dos times se fossem feitas por mim?", "Hoje o sorteio trouxe...", "No molde 2D crio a gola estruturada, aplico as cores..." ou "Já segue a página e comenta qual clube você quer ver amanhã!" de forma idêntica.
+- Escreva como um criador brasileiro real falando em Reels/TikTok/Shorts: fluido, natural, variado e específico para esta camisa. Sem emojis, sem hashtags e sem marcações de tempo no texto falado.`;
+
   app.post('/api/concept', async (req, res) => {
     try {
-      const { club, referenceHint, kitEdition, activeTemplateId } = req.body as {
-        club?: {
-          id: string;
-          name: string;
-          shortName: string;
-          chestWordmark: string;
-          defaultBackName: string;
-          division: string;
-          city: string;
-          state: string;
-          founded: number;
-          nickname: string;
-          mascot: string;
-          iconicNumber: string;
-          colors: {
-            primary: string;
-            secondary: string;
-            accent: string;
-            trim: string;
-            collar: string;
-            boardTint: string;
+      const { club, referenceHint, kitEdition, activeTemplateId, narrativeStyle, avoidStyles } =
+        req.body as {
+          club?: {
+            id: string;
+            name: string;
+            shortName: string;
+            chestWordmark: string;
+            defaultBackName: string;
+            division: string;
+            city: string;
+            state: string;
+            founded: number;
+            nickname: string;
+            mascot: string;
+            iconicNumber: string;
+            colors: {
+              primary: string;
+              secondary: string;
+              accent: string;
+              trim: string;
+              collar: string;
+              boardTint: string;
+            };
           };
+          referenceHint?: string;
+          kitEdition?: string;
+          activeTemplateId?: string;
+          narrativeStyle?: string;
+          avoidStyles?: string[];
         };
-        referenceHint?: string;
-        kitEdition?: string;
-        activeTemplateId?: string;
-      };
 
       if (!club || !club.name) {
         res.status(400).json({ error: 'Dados do clube são obrigatórios.' });
@@ -231,23 +381,30 @@ async function startServer() {
       }
 
       const ai = getGeminiClient();
+      const archetype = pickServerArchetype(narrativeStyle, avoidStyles);
 
       const prompt = `Crie um conceito PROFISSIONAL e REALISTA de camisa de futebol 2D (molde técnico flat-sketch frente e costas estilo CorelDRAW) para o clube brasileiro:
 - Clube: ${club.name} (${club.division})
 - Cidade/Estado: ${club.city}, ${club.state}
 - Fundação: ${club.founded}
-- Apelido: ${club.nickname}
+- Apelido: ${club.nickname} · Mascote: ${club.mascot}
 - Cores oficiais base: primária ${club.colors.primary}, secundária ${club.colors.secondary}, destaque ${club.colors.accent}, friso ${club.colors.trim}
 - Número icônico sugerido: ${club.iconicNumber}
 - Edição desejada: ${kitEdition || 'tradicional'} (pode ser tradicional, all-black, all-white, retro ou futurista)
 ${referenceHint ? `- Referência de modelagem escolhida: ${referenceHint}` : ''}
+
+ESTILO NARRATIVO ESCOLHIDO PARA ESTE VÍDEO: "${archetype.label}" (${archetype.id})
+- Tom de voz: ${archetype.voiceTone}
+- Ideia de abertura: ${archetype.openingIdea}
+- Ideia de fechamento: ${archetype.closingIdea}
 
 REGRAS OBRIGATÓRIAS DE DESIGN FUTEBOLÍSTICO:
 1. O conceito DEVE fazer total sentido com a história e cultura real do ${club.name}. PROIBIDO sugerir elementos infantis, carinhas, solzinhos, chamas aleatórias ou desenhos sem nexo.
 2. Funda 3 pilares reais de camisas profissionais: CLÁSSICO (gola polo listrada, gola polo com vista retrô, gola padre recorte V, gola redonda friso duplo ou punhos trabalhados), ATUAL (recortes laterais anatômicos, faixa lateral limpa, moldura com vivo, uma faixa horizontal passando atrás do escudo, trama jacquard/colmeia/mosaico, degradê limpo, escudo oficial no peito esquerdo ou centralizado) e FUTURISTA (geometria limpa, painéis ergonômicos tipo ampulheta, halftone reticulado ou conceito All-Black / All-White monocromático quando adequado).
 3. Se a edição for "all-black", use paleta toda em tons de preto/grafite sofisticados e crestColorMode="all-black". Se for "all-white", use branco/off-white/prata e crestColorMode="all-white". Caso contrário, respeite fielmente as cores do clube e garanta alto contraste entre primary, secondary e accent/trim.
 4. ATENÇÃO AOS NOMES E TIPOGRAFIA NA CAMISA: Defina "chestWordmark" como o nome POPULAR e CONCISO do clube (ex: "${club.chestWordmark || club.name.toUpperCase()}", MÁXIMO 14 caracteres — NUNCA escreva nomes burocráticos longos como "ASSOCIAÇÃO CHAPECOENSE DE FUTEBOL" ou "CLUBE DE REGATAS DO FLAMENGO" para não ficar pequeno ou cortado!). Defina "backName" também curto (máx 12 caracteres, ex: "${club.defaultBackName || club.shortName}"). Para "fontStyle", priorize fontes com pegada street/retrô de futebol ("greek-freak", "lt-glockenspiel", "mexican-fiesta", "kelvinized", "retro-arch-serif", "street-blackletter", "vintage-slab-arch", "street-script", "y2k-street-wide", além de "classic-serif" ou "pro-grotesque") variando o estilo de acordo com a identidade do clube!
-5. O campo narrationScript deve ser em português brasileiro natural e direto, com EXATAMENTE 34 a 42 palavras (para caber naturalmente em ~17 a 19 segundos em ritmo normal de fala, sem correr nem ser cortado), começando EXATAMENTE com: "Como seriam as camisas dos times se fossem feitas por mim?", destacando rapidamente os detalhes da camisa criada e TERMINANDO OBRIGATORIAMENTE com uma chamada curta para seguir a página (ex: "Já segue a página e comenta qual clube você quer ver amanhã!").`;
+5. ${VIDEO_TIMELINE_SYNC_RULES}
+6. O campo "socialCaption" também deve seguir o estilo "${archetype.label}" com texto original, envolvente e específico para esta camisa (sem repetir frases prontas genéricas).`;
 
       const responseSchema = {
         type: Type.OBJECT,
@@ -395,16 +552,22 @@ REGRAS OBRIGATÓRIAS DE DESIGN FUTEBOLÍSTICO:
           },
           narrationScript: {
             type: Type.STRING,
+            description:
+              'Narração única em PT-BR (38 a 46 palavras) sincronizada com os 5 atos do vídeo, sem clichês repetidos.',
           },
           stageHighlights: {
             type: Type.OBJECT,
             properties: {
+              hookHeadline: {
+                type: Type.STRING,
+                description: 'Frase curta de abertura para a tela inicial (máx 6 palavras).',
+              },
               blueprintNote: { type: Type.STRING },
               blocksNote: { type: Type.STRING },
               futuristicNote: { type: Type.STRING },
               ctaNote: { type: Type.STRING },
             },
-            required: ['blueprintNote', 'blocksNote', 'futuristicNote', 'ctaNote'],
+            required: ['hookHeadline', 'blueprintNote', 'blocksNote', 'futuristicNote', 'ctaNote'],
           },
           socialCaption: {
             type: Type.STRING,
@@ -449,7 +612,7 @@ REGRAS OBRIGATÓRIAS DE DESIGN FUTEBOLÍSTICO:
                 ? { thinkingConfig: { thinkingLevel: ThinkingLevel.LOW } }
                 : {}),
               systemInstruction:
-                'Você é um designer sênior de uniformes de futebol profissional (estilo Adidas/Nike/Umbro/Kappa pro flat-sketch 2D no CorelDRAW). Nunca invente elementos infantis ou desconexos. Responda apenas no JSON estruturado em português do Brasil.',
+                'Você é um designer sênior de uniformes de futebol profissional e roteirista criativo de Reels/Shorts no Brasil. Crie conceitos realistas e narrativas sempre originais, naturais e em sincronia exata com o vídeo. Responda apenas no JSON estruturado em português do Brasil.',
               responseMimeType: 'application/json',
               responseSchema,
             },
@@ -464,9 +627,12 @@ REGRAS OBRIGATÓRIAS DE DESIGN FUTEBOLÍSTICO:
       }
 
       const parsed = JSON.parse(raw);
-      if (parsed && typeof parsed === 'object' && parsed.palette && typeof parsed.palette === 'object') {
-        const effectiveEdition = kitEdition || parsed.kitEdition || 'tradicional';
-        parsed.palette.boardTint = effectiveEdition === 'all-white' ? '#E5E3DC' : '#ECEBE6';
+      if (parsed && typeof parsed === 'object') {
+        parsed.narrativeStyle = archetype.id;
+        if (parsed.palette && typeof parsed.palette === 'object') {
+          const effectiveEdition = kitEdition || parsed.kitEdition || 'tradicional';
+          parsed.palette.boardTint = effectiveEdition === 'all-white' ? '#E5E3DC' : '#ECEBE6';
+        }
       }
       res.json({ concept: parsed });
     } catch (error: unknown) {
@@ -480,6 +646,170 @@ REGRAS OBRIGATÓRIAS DE DESIGN FUTEBOLÍSTICO:
       }
       const message =
         error instanceof Error ? error.message : 'Erro desconhecido ao gerar conceito com IA.';
+      res.status(500).json({ error: message });
+    }
+  });
+
+  app.post('/api/script', async (req, res) => {
+    try {
+      const { club, concept, narrativeStyle, avoidStyles, previousScript } = req.body as {
+        club?: {
+          id: string;
+          name: string;
+          division: string;
+          city: string;
+          state: string;
+          founded: number;
+          nickname: string;
+          mascot: string;
+          iconicNumber: string;
+        };
+        concept?: {
+          conceptTitle?: string;
+          kitEdition?: string;
+          templateId?: string;
+          collarStyle?: string;
+          panelStyle?: string;
+          patternStyle?: string;
+          detailStyle?: string;
+          crestPosition?: string;
+          crestColorMode?: string;
+          chestWordmark?: string;
+          backName?: string;
+          backNumber?: string;
+        };
+        narrativeStyle?: string;
+        avoidStyles?: string[];
+        previousScript?: string;
+      };
+
+      if (!club || !club.name || !concept) {
+        res.status(400).json({ error: 'Dados do clube e da camisa são obrigatórios.' });
+        return;
+      }
+
+      const ai = getGeminiClient();
+      const archetype = pickServerArchetype(narrativeStyle, avoidStyles);
+
+      const templateDesc =
+        concept.templateId && concept.templateId !== 'custom'
+          ? TEMPLATE_LABELS_PT[concept.templateId] || concept.templateId
+          : `${COLLAR_LABELS_PT[concept.collarStyle || ''] || 'gola esportiva'} com ${
+              PANEL_LABELS_PT[concept.panelStyle || ''] || 'recortes laterais'
+            }`;
+      const patternDesc =
+        PATTERN_LABELS_PT[concept.patternStyle || ''] || concept.patternStyle || 'base limpa';
+      const crestDesc = `${
+        concept.crestColorMode === 'all-black'
+          ? 'escudo black-out'
+          : concept.crestColorMode === 'all-white'
+            ? 'escudo all-white'
+            : concept.crestColorMode === 'gold'
+              ? 'escudo dourado'
+              : concept.crestColorMode === 'monochrome'
+                ? 'escudo monocromático'
+                : 'escudo oficial'
+      } ${concept.crestPosition === 'center' ? 'centralizado no peito' : 'no lado esquerdo do peito'}`;
+
+      const prompt = `Escreva uma NOVA narrativa autêntica e em sincronia exata com o vídeo de 19 segundos para esta camisa já montada no estúdio:
+
+DADOS REAIS DO CLUBE:
+- Clube: ${club.name} (${club.division})
+- Cidade/Estado: ${club.city}, ${club.state}
+- Fundação: ${club.founded}
+- Apelido: ${club.nickname} · Mascote: ${club.mascot}
+
+DETALHES EXATOS DA CAMISA QUE APARECEM NO VÍDEO:
+- Nome do conceito: ${concept.conceptTitle || `Conceito ${club.name}`}
+- Edição: ${concept.kitEdition || 'tradicional'}
+- Estrutura/Molde desenhado no Ato 2: ${templateDesc}
+- Padronagem/Visual pintado no Ato 3: ${patternDesc} (edição ${concept.kitEdition || 'tradicional'})
+- Identidade aplicada no Ato 4: ${crestDesc}, nome "${concept.chestWordmark || club.name}" na frente e "${concept.backName || club.name}" número ${concept.backNumber || club.iconicNumber} nas costas.
+
+ESTILO NARRATIVO OBRIGATÓRIO: "${archetype.label}" (${archetype.id})
+- Tom de voz: ${archetype.voiceTone}
+- Ideia de abertura: ${archetype.openingIdea}
+- Ideia de fechamento: ${archetype.closingIdea}
+
+${VIDEO_TIMELINE_SYNC_RULES}
+${
+  previousScript
+    ? `\nROTEIRO ANTERIOR (PROIBIDO repetir a abertura, estrutura ou expressões dele — crie uma abordagem totalmente diferente):\n"${previousScript.slice(0, 420)}"`
+    : ''
+}
+
+Crie também uma "socialCaption" original no mesmo estilo (sem hashtags, pois serão anexadas automaticamente) e "stageHighlights" curtos para os subtítulos da tela.`;
+
+      const responseSchema = {
+        type: Type.OBJECT,
+        properties: {
+          narrationScript: {
+            type: Type.STRING,
+            description:
+              'Texto falado em português brasileiro natural (38 a 46 palavras) seguindo os 5 atos do vídeo.',
+          },
+          socialCaption: {
+            type: Type.STRING,
+            description: 'Legenda envolvente e única para Instagram Reels, TikTok e YouTube Shorts.',
+          },
+          stageHighlights: {
+            type: Type.OBJECT,
+            properties: {
+              hookHeadline: { type: Type.STRING },
+              blueprintNote: { type: Type.STRING },
+              blocksNote: { type: Type.STRING },
+              futuristicNote: { type: Type.STRING },
+              ctaNote: { type: Type.STRING },
+            },
+            required: ['hookHeadline', 'blueprintNote', 'blocksNote', 'futuristicNote', 'ctaNote'],
+          },
+        },
+        required: ['narrationScript', 'socialCaption', 'stageHighlights'],
+      };
+
+      const response = await generateWithRetryAndFailover(
+        (model) =>
+          ai.models.generateContent({
+            model,
+            contents: prompt,
+            config: {
+              ...(model === 'gemini-4-hydrogen'
+                ? { thinkingConfig: { thinkingLevel: ThinkingLevel.LOW } }
+                : {}),
+              systemInstruction:
+                'Você é um roteirista brasileiro especialista em vídeos curtos (Reels, TikTok, Shorts) sobre design de camisas de futebol. Cada vídeo precisa soar único, natural, humano e perfeitamente sincronizado com o que acontece na tela. Responda apenas JSON em português do Brasil.',
+              responseMimeType: 'application/json',
+              responseSchema,
+            },
+          }),
+        ['gemini-4-hydrogen', 'gemini-3.1-flash-lite']
+      );
+
+      const raw = (response.text ?? '').trim();
+      if (!raw) {
+        res.status(502).json({ error: 'Resposta vazia ao gerar nova narrativa.' });
+        return;
+      }
+
+      const parsed = JSON.parse(raw);
+      res.json({
+        narrativeStyle: archetype.id,
+        narrativeStyleLabel: archetype.label,
+        narrationScript: parsed.narrationScript,
+        socialCaption: parsed.socialCaption,
+        stageHighlights: parsed.stageHighlights,
+      });
+    } catch (error: unknown) {
+      console.error('[/api/script] Error:', error);
+      if (isTransientDemandError(error)) {
+        res.status(503).json({
+          error:
+            'O serviço de IA está com alta demanda neste instante. Aguarde alguns segundos e clique em "Nova Narrativa IA" novamente.',
+        });
+        return;
+      }
+      const message =
+        error instanceof Error ? error.message : 'Erro desconhecido ao gerar nova narrativa.';
       res.status(500).json({ error: message });
     }
   });

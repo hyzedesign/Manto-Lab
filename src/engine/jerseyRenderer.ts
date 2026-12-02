@@ -2991,7 +2991,7 @@ export function renderVideoFrame(
     ctx.textBaseline = 'top';
     drawWrappedText(
       ctx,
-      'Como seriam as camisas dos times se fossem feitas por mim?',
+      concept.stageCaptions[0]?.headline || `Novo conceito para o ${concept.clubName}`,
       CANVAS_WIDTH / 2,
       510,
       900,
@@ -3439,7 +3439,12 @@ export function renderVideoFrame(
 
     ctx.fillStyle = '#D4D4D8';
     ctx.font = '400 26px "Plus Jakarta Sans", system-ui, sans-serif';
-    ctx.fillText('Comente seu clube da Série A, B ou C e avalie de 0 a 10.', 104, 1720, 870);
+    ctx.fillText(
+      concept.stageCaptions[4]?.detail || 'Comente seu clube da Série A, B ou C e avalie de 0 a 10.',
+      104,
+      1720,
+      870
+    );
     ctx.restore();
   }
 }

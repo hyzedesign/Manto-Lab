@@ -1,10 +1,17 @@
 import {
   BrazilianClub,
   ClubPalette,
+  CollarStyle,
   CrestColorMode,
+  CrestPosition,
+  DetailStyle,
   FontStyle,
   JerseyConcept,
+  JerseyTemplateId,
   KitEdition,
+  NarrativeStyleId,
+  PanelStyle,
+  PatternStyle,
   ReferenceTemplate,
   StageCaption,
 } from '../types/jersey';
@@ -2352,10 +2359,239 @@ export function applyKitEditionPalette(
   };
 }
 
+export const NARRATIVE_STYLE_OPTIONS: Array<{
+  value: NarrativeStyleId;
+  label: string;
+}> = [
+  { value: 'historia-tradicao', label: 'História & Tradição' },
+  { value: 'street-drop', label: 'Estética Street / Drop' },
+  { value: 'arquibancada', label: 'Arquibancada & Paixão' },
+  { value: 'bastidores-design', label: 'Bastidores do Designer' },
+  { value: 'desafio-nota', label: 'Desafio & Nota 0–10' },
+  { value: 'classico-futuro', label: 'Clássico vs. Futuro' },
+  { value: 'orgulho-cidade', label: 'Orgulho da Cidade' },
+  { value: 'edicao-colecionador', label: 'Edição de Colecionador' },
+];
+
+export const ALL_NARRATIVE_STYLE_IDS: NarrativeStyleId[] = NARRATIVE_STYLE_OPTIONS.map(
+  (o) => o.value
+);
+
+const TEMPLATE_NARRATIVE_PHRASES: Record<JerseyTemplateId, string> = {
+  custom: '',
+  'nike-2002': 'molde clássico de 2002 com gola limpa e linhas laterais',
+  'adidas-polo-retro': 'corte polo retrô com punhos largos',
+  'adidas-2024': 'modelagem moderna com recortes laterais anatômicos',
+  'nike-t90': 'recorte curvo inspirado nos anos 2000',
+  'adidas-teamgeist-06': 'linhas arqueadas no peito estilo 2006',
+  'adidas-originals-90s': 'silhueta retrô dos anos 90 com três faixas',
+  'puma-2024': 'corte atlético contemporâneo com ombros limpos',
+};
+
+const COLLAR_NARRATIVE_PHRASES: Record<CollarStyle, string> = {
+  'polo-striped': 'gola polo listrada',
+  'crew-rib-modern': 'gola redonda canelada',
+  'polo-placket': 'gola polo com vista retrô',
+  'mandarin-notch': 'gola padre com recorte em V',
+  'crew-striped-piping': 'gola careca com friso duplo',
+};
+
+const PANEL_NARRATIVE_PHRASES: Record<PanelStyle, string> = {
+  'clean-none': 'caimento limpo sem recortes laterais',
+  'lateral-stripe': 'faixas laterais marcantes',
+  'tapered-pro-sides': 'laterais curvas esportivas',
+  'piping-frame-pro': 'moldura com vivo fino nas laterais',
+  'aura-hourglass': 'recortes ergonômicos em ampulheta',
+  'raglan-classic': 'mangas raglan clássicas',
+  'raglan-arch': 'recorte raglan arqueado',
+};
+
+const PATTERN_NARRATIVE_PHRASES: Record<PatternStyle, string> = {
+  'solid-clean': 'base lisa de alto contraste',
+  'chest-horizontal-band': 'faixa horizontal atravessando o peito',
+  'vertical-pinstripes': 'risca de giz vertical elegante',
+  'bold-vertical-stripes': 'listras verticais de presença',
+  'double-pinstripe-pro': 'listras duplas com filete fino',
+  'horizontal-hoops': 'faixas horizontais clássicas',
+  'diagonal-sash': 'faixa transversal icônica',
+  'diagonal-sash-reverse': 'faixa diagonal invertida',
+  'gradient-fade': 'degradê vertical suave',
+  'halftone-band': 'efeito reticulado moderno',
+  'half-and-half': 'visual meio a meio marcante',
+  'jacquard-weave': 'trama jacquard discreta no tecido',
+  'honeycomb-hoops': 'textura colmeia tonal',
+  'azulejo-mosaic': 'mosaico geométrico tonal',
+};
+
+function describeSilhouetteForSpeech(params: {
+  templateId?: JerseyTemplateId;
+  collarStyle: CollarStyle;
+  panelStyle: PanelStyle;
+}): string {
+  const tpl = params.templateId && params.templateId !== 'custom'
+    ? TEMPLATE_NARRATIVE_PHRASES[params.templateId]
+    : '';
+  if (tpl) return tpl;
+  return `${COLLAR_NARRATIVE_PHRASES[params.collarStyle]} e ${PANEL_NARRATIVE_PHRASES[params.panelStyle]}`;
+}
+
+function describeColorsForSpeech(params: {
+  club: BrazilianClub;
+  kitEdition: KitEdition;
+  patternStyle: PatternStyle;
+}): string {
+  const pattern = PATTERN_NARRATIVE_PHRASES[params.patternStyle];
+  if (params.kitEdition === 'all-black') {
+    return `paleta all-black fosca com ${pattern}`;
+  }
+  if (params.kitEdition === 'all-white') {
+    return `estética all-white limpa com ${pattern}`;
+  }
+  if (params.kitEdition === 'retro') {
+    return `tons clássicos retrô do ${params.club.nickname} em ${pattern}`;
+  }
+  if (params.kitEdition === 'futurista') {
+    return `cores oficiais em leitura futurista com ${pattern}`;
+  }
+  return `cores do ${params.club.nickname} combinadas com ${pattern}`;
+}
+
+function describeIdentityForSpeech(params: {
+  crestPosition: CrestPosition;
+  crestColorMode: CrestColorMode;
+  backNumber: string;
+}): string {
+  const crestFinish =
+    params.crestColorMode === 'all-black'
+      ? 'escudo black-out'
+      : params.crestColorMode === 'all-white'
+        ? 'escudo all-white'
+        : params.crestColorMode === 'gold'
+          ? 'escudo dourado'
+          : params.crestColorMode === 'monochrome'
+            ? 'escudo monocromático'
+            : 'escudo oficial';
+  const pos = params.crestPosition === 'center' ? 'centralizado no peito' : 'no lado do coração';
+  const num = params.backNumber || '10';
+  return `${crestFinish} ${pos} e a camisa ${num} nas costas`;
+}
+
+export function pickNextNarrativeStyle(
+  seedKey: string,
+  avoidStyles: NarrativeStyleId[] = []
+): NarrativeStyleId {
+  const pool = ALL_NARRATIVE_STYLE_IDS.filter((id) => !avoidStyles.includes(id));
+  const candidates = pool.length > 0 ? pool : ALL_NARRATIVE_STYLE_IDS;
+  let hash = 2166136261;
+  for (let i = 0; i < seedKey.length; i++) {
+    hash ^= seedKey.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return candidates[Math.abs(hash) % candidates.length];
+}
+
+export function buildVariedLocalNarration(params: {
+  club: BrazilianClub;
+  conceptTitle: string;
+  kitEdition: KitEdition;
+  templateId?: JerseyTemplateId;
+  collarStyle: CollarStyle;
+  panelStyle: PanelStyle;
+  patternStyle: PatternStyle;
+  detailStyle?: DetailStyle;
+  crestPosition: CrestPosition;
+  crestColorMode: CrestColorMode;
+  backNumber: string;
+  style?: NarrativeStyleId;
+  avoidStyles?: NarrativeStyleId[];
+}): {
+  narrativeStyle: NarrativeStyleId;
+  narrationScript: string;
+  socialCaption: string;
+  hookHeadline: string;
+} {
+  const { club, conceptTitle } = params;
+  const style =
+    params.style ??
+    pickNextNarrativeStyle(`${club.id}-${params.kitEdition}-${Date.now() % 97}`, params.avoidStyles);
+
+  const silhouette = describeSilhouetteForSpeech(params);
+  const colors = describeColorsForSpeech(params);
+  const identity = describeIdentityForSpeech(params);
+
+  switch (style) {
+    case 'historia-tradicao':
+      return {
+        narrativeStyle: style,
+        hookHeadline: `${club.name} desde ${club.founded}`,
+        narrationScript: `Desde ${club.founded}, o ${club.name} carrega uma camisa de respeito. Começo riscando o ${silhouette}. Em seguida, trago as ${colors}. Finalizo com ${identity}. Essa releitura honra a história do clube? Segue a página e comenta o próximo time!`,
+        socialCaption: `Homenagem à história de ${club.founded} do ${club.name}: nasce o conceito "${conceptTitle}", com ${silhouette} e ${colors}. Você usaria esse manto no estádio? Segue o perfil e pede o próximo clube nos comentários!`,
+      };
+
+    case 'street-drop':
+      return {
+        narrativeStyle: style,
+        hookHeadline: `Drop de rua: ${club.name}`,
+        narrationScript: `Esse manto do ${club.name} já nasceria pra dominar as ruas! No vetor, monto um ${silhouette}. Agora entram as ${colors} dando peso visual. Fecho o drop com ${identity}. Usaria fora do estádio? Segue aí e marca o próximo clube!`,
+        socialCaption: `Estética blokecore no talo para o ${club.name} (${club.division}): conceito "${conceptTitle}" desenhado com ${silhouette}. Iria de rolê com essa camisa ou só no dia de jogo? Segue a página e comenta qual time vem agora!`,
+      };
+
+    case 'arquibancada':
+      return {
+        narrativeStyle: style,
+        hookHeadline: `Alô, torcida do ${club.name}!`,
+        narrationScript: `Torcida do ${club.name}, segura essa ideia de manto novo! Primeiro desenho o ${silhouette} frente e costas. Depois preencho com ${colors} de arrepiar. Carimbo o ${identity}. Aprovado na arquibancada? Deixa sua nota e segue pra ver o próximo!`,
+        socialCaption: `Alô torcida do ${club.nickname}! Desenhamos o conceito "${conceptTitle}" pensando na força da arquibancada de ${club.city}. Passou no teste da torcida? Comenta sua nota de 0 a 10 e segue a página!`,
+      };
+
+    case 'bastidores-design':
+      return {
+        narrativeStyle: style,
+        hookHeadline: `Prancheta aberta: ${club.name}`,
+        narrationScript: `Abri a prancheta hoje pra repensar o uniforme do ${club.name}. Escolhi um ${silhouette} pra dar caimento profissional. Na pintura, apliquei ${colors}. Pra fechar a peça, ${identity}. Qual clube merece entrar na bancada amanhã? Já segue o perfil!`,
+        socialCaption: `Bastidores do traçado 2D para o ${club.name} (${club.city}, ${club.state}): unimos ${silhouette} e ${colors} no conceito "${conceptTitle}". Qual time você quer ver na prancheta no próximo episódio?`,
+      };
+
+    case 'desafio-nota':
+      return {
+        narrativeStyle: style,
+        hookHeadline: `Qual nota pro ${club.name}?`,
+        narrationScript: `Será que eu acertei a mão recriando a camisa do ${club.name}? Começo estruturando o ${silhouette}. Agora jogo as ${colors} pra dar identidade. Completo o visual com ${identity}. De zero a dez, qual nota você dá? Segue e comenta o próximo!`,
+        socialCaption: `Desafio lançado: recriamos o manto do ${club.name} no conceito "${conceptTitle}". Acertamos ou você mudaria algum detalhe? Deixa sua nota de 0 a 10 nos comentários e já segue a página!`,
+      };
+
+    case 'classico-futuro':
+      return {
+        narrativeStyle: style,
+        hookHeadline: `Raiz ${club.founded} · Futuro`,
+        narrationScript: `Misturei a raiz de ${club.founded} do ${club.name} com um toque do futuro. A base nasce no ${silhouette}. Na sequência, aplico ${colors}. O acabamento fica por conta do ${identity}. Curtiu esse equilíbrio? Segue a página e pede o próximo clube!`,
+        socialCaption: `Entre a tradição de ${club.founded} e o design contemporâneo: nasceu "${conceptTitle}" para o ${club.name}. Essa fusão funcionou? Segue o perfil e comenta qual escudo merece esse tratamento!`,
+      };
+
+    case 'orgulho-cidade':
+      return {
+        narrativeStyle: style,
+        hookHeadline: `De ${club.city} para a prancheta`,
+        narrationScript: `Direto de ${club.city} para a prancheta: hoje o projeto é do ${club.nickname}! Traço primeiro o ${silhouette}. Logo depois entram as ${colors}. Encerro com ${identity}. Quem representa ${club.state} aí nos comentários? Já segue pra não perder o próximo!`,
+        socialCaption: `Direto de ${club.city} (${club.state}) para o estúdio 2D: o ${club.name} ganhou o conceito "${conceptTitle}". Torcedores do ${club.nickname}, aprovaram o resultado? Comenta aí e segue a página!`,
+      };
+
+    case 'edicao-colecionador':
+    default:
+      return {
+        narrativeStyle: 'edicao-colecionador',
+        hookHeadline: `Edição Especial · ${club.name}`,
+        narrationScript: `Imagina uma edição limitada de colecionador para o ${club.name}! O molde ganha ${silhouette}. Na camada de cor, entram ${colors}. Pra selar a peça numerada, ${identity}. Ia direto pra sua coleção? Segue a página e comenta o próximo manto!`,
+        socialCaption: `Se o ${club.name} lançasse a edição limitada "${conceptTitle}", você colocava na coleção? Criado no molde 2D com ${silhouette} e ${colors}. Segue a página e comenta qual clube vem depois!`,
+      };
+  }
+}
+
 export function buildDefaultStageCaptions(
   club: BrazilianClub,
   conceptTitle: string,
-  fusion: { classico: string; atual: string; futurista: string }
+  fusion: { classico: string; atual: string; futurista: string },
+  hookHeadline?: string
 ): StageCaption[] {
   return [
     {
@@ -2363,8 +2599,8 @@ export function buildDefaultStageCaptions(
       startSec: 0,
       endSec: 2.5,
       label: 'Abertura',
-      headline: 'Como seriam as camisas dos times se fossem feitas por mim?',
-      detail: `Sorteio do dia: ${club.name} (${club.division})`,
+      headline: hookHeadline || `Novo conceito para o ${club.name}`,
+      detail: `${club.name} · ${club.division} (${club.city}, ${club.state})`,
     },
     {
       id: 'blueprint',
@@ -2404,7 +2640,12 @@ export function buildDefaultStageCaptions(
 export function buildLocalConcept(
   club: BrazilianClub,
   reference?: ReferenceTemplate,
-  edition: KitEdition = 'tradicional'
+  edition: KitEdition = 'tradicional',
+  options?: {
+    templateId?: JerseyTemplateId;
+    narrativeStyle?: NarrativeStyleId;
+    avoidStyles?: NarrativeStyleId[];
+  }
 ): JerseyConcept {
   const collarStyle = reference ? reference.collarStyle : club.defaultCollar;
   const panelStyle = reference ? reference.panelStyle : club.defaultPanel;
@@ -2455,7 +2696,21 @@ export function buildLocalConcept(
     futurista: `Construção limpa de alta definição com geometria técnica nas laterais e tipografia autoral frente e costas`,
   };
 
-  const narrationScript = `Como seriam as camisas dos times se fossem feitas por mim? Hoje o sorteio trouxe o ${club.name}. No molde 2D crio a gola estruturada, aplico as cores do ${club.nickname}, escudo oficial e tipografia. Já segue a página e comenta qual clube você quer ver amanhã!`;
+  const varied = buildVariedLocalNarration({
+    club,
+    conceptTitle,
+    kitEdition: edition,
+    templateId: options?.templateId,
+    collarStyle,
+    panelStyle,
+    patternStyle,
+    detailStyle,
+    crestPosition,
+    crestColorMode,
+    backNumber: club.iconicNumber,
+    style: options?.narrativeStyle,
+    avoidStyles: options?.avoidStyles,
+  });
 
   return {
     id: `${club.id}-${Date.now()}`,
@@ -2463,6 +2718,8 @@ export function buildLocalConcept(
     clubName: club.name,
     division: club.division,
     kitEdition: edition,
+    templateId: options?.templateId ?? 'custom',
+    narrativeStyle: varied.narrativeStyle,
     conceptTitle,
     editionSubtitle: `Conceito 2D · ${club.city}, ${club.state}`,
     creativePitch: `Releitura profissional para o ${club.name} combinando gola clássica estruturada, recortes ergonômicos atuais e acabamento geométrico limpo.`,
@@ -2478,9 +2735,9 @@ export function buildLocalConcept(
     chestWordmark: club.chestWordmark,
     backName: club.defaultBackName,
     fusion,
-    narrationScript,
-    stageCaptions: buildDefaultStageCaptions(club, conceptTitle, fusion),
-    socialCaption: `Como seriam as camisas dos times se fossem feitas por mim? Hoje foi a vez do ${club.name} (${club.division}) ganhar o conceito "${conceptTitle}" no molde 2D. Já segue a página para acompanhar os próximos clubes e comenta qual time você quer ver amanhã!`,
+    narrationScript: varied.narrationScript,
+    stageCaptions: buildDefaultStageCaptions(club, conceptTitle, fusion, varied.hookHeadline),
+    socialCaption: varied.socialCaption,
     hashtags: [
       `#${club.name.replace(/[^a-zA-Z0-9]/g, '')}`,
       '#CamisaDeTime',

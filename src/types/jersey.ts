@@ -57,6 +57,18 @@ export type NumberFontStyle = 'auto' | 'athletic-condensed' | FontStyle;
 
 export type NarrationVoice = 'Charon' | 'Fenrir' | 'Puck' | 'Kore' | 'Zephyr';
 
+export type NarrativeStyleId =
+  | 'historia-tradicao'
+  | 'street-drop'
+  | 'arquibancada'
+  | 'bastidores-design'
+  | 'desafio-nota'
+  | 'classico-futuro'
+  | 'orgulho-cidade'
+  | 'edicao-colecionador';
+
+export type NarrativeStylePreference = 'auto' | NarrativeStyleId;
+
 export type CrestPosition = 'left' | 'center';
 
 export type CrestColorMode = 'official' | 'monochrome' | 'all-black' | 'all-white' | 'gold';
@@ -152,6 +164,7 @@ export interface JerseyConcept {
   division: Division;
   kitEdition: KitEdition;
   templateId?: JerseyTemplateId;
+  narrativeStyle?: NarrativeStyleId;
   conceptTitle: string;
   editionSubtitle: string;
   creativePitch: string;
