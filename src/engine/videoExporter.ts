@@ -250,8 +250,6 @@ async function exportWithWebCodecsMp4(
   }
 
   const target = new ArrayBufferTarget();
-  // Always mux the exact 48kHz stereo WAV audio track on the server via FFmpeg AAC-LC (`-c:a aac`)
-  // instead of browser WebCodecs AudioEncoder (which drops/corrupts AAC on Opera GX & Windows).
   const muxer = new Muxer({
     target,
     video: {
@@ -263,10 +261,14 @@ async function exportWithWebCodecsMp4(
     firstTimestampBehavior: 'offset',
   });
 
+  // Keep lightweight references to encoded H.264 packets so if the server hits a shared-hosting
+  // FFmpeg thread limit during /api/video/finalize, we can mux AAC-LC locally in <0.4s without re-rendering.
+  const cachedVideoPackets: Array<{ chunk: EncodedVideoChunk; meta?: EncodedVideoChunkMetadata }> = [];
   let encoderError: Error | null = null;
 
   const videoEncoder = new VideoEncoder({
     output: (chunk, meta) => {
+      cachedVideoPackets.push({ chunk, meta });
       muxer.addVideoChunk(chunk, meta);
     },
     error: (err) => {
@@ -274,8 +276,6 @@ async function exportWithWebCodecsMp4(
     },
   });
   videoEncoder.configure(videoConfig);
-
-  void audioConfig;
 
   // Dedicated offscreen 1080x1920 canvas (never affected by React re-renders or mobile tab switches)
   const offscreen = document.createElement('canvas');
@@ -360,12 +360,92 @@ async function exportWithWebCodecsMp4(
     throw new Error('O arquivo MP4 gerado ficou incompleto.');
   }
 
-  // ALWAYS mux our rendered 48kHz stereo WAV audio (narration + foley) with the H.264 video
-  // on the server via FFmpeg into a 100% YouTube/Facebook/Instagram-certified H.264 + AAC-LC MP4!
+  // Primary: mux rendered 48kHz stereo WAV audio with H.264 video via server FFmpeg AAC-LC (`-c:v copy -c:a aac`)
   const audioWavBlob = encodeAudioBufferToWavBlob(renderedAudio);
 
   onProgress?.(98, 'Mixando narração AAC-LC no MP4...');
-  const finalBlob = await finalizeVideoOnServer(rawBlob, 'mp4', audioWavBlob, signal);
+  let finalBlob: Blob;
+  try {
+    finalBlob = await finalizeVideoOnServer(rawBlob, 'mp4', audioWavBlob, signal);
+  } catch (serverErr) {
+    if (serverErr instanceof DOMException && serverErr.name === 'AbortError') {
+      throw serverErr;
+    }
+    if (!audioConfig || typeof AudioEncoder === 'undefined' || typeof AudioData === 'undefined') {
+      throw serverErr;
+    }
+    console.warn('[videoExporter] Server finalize failed, muxing AAC-LC locally via WebCodecs:', serverErr);
+    onProgress?.(99, 'Mixando áudio AAC-LC localmente...');
+
+    const localTarget = new ArrayBufferTarget();
+    const localMuxer = new Muxer({
+      target: localTarget,
+      video: {
+        codec: 'avc',
+        width: CANVAS_WIDTH,
+        height: CANVAS_HEIGHT,
+      },
+      audio: {
+        codec: 'aac',
+        numberOfChannels: AUDIO_CHANNELS,
+        sampleRate: AUDIO_SAMPLE_RATE,
+      },
+      fastStart: 'in-memory',
+      firstTimestampBehavior: 'offset',
+    });
+
+    for (const pkt of cachedVideoPackets) {
+      localMuxer.addVideoChunk(pkt.chunk, pkt.meta);
+    }
+
+    let audioErr: Error | null = null;
+    const audioEncoder = new AudioEncoder({
+      output: (chunk, meta) => {
+        localMuxer.addAudioChunk(chunk, meta);
+      },
+      error: (err) => {
+        audioErr = err instanceof Error ? err : new Error(String(err));
+      },
+    });
+    audioEncoder.configure(audioConfig);
+
+    try {
+      const ch0 = renderedAudio.getChannelData(0);
+      const ch1 = renderedAudio.numberOfChannels > 1 ? renderedAudio.getChannelData(1) : ch0;
+      const chunkFrames = 1024;
+      for (let offset = 0; offset < renderedAudio.length; offset += chunkFrames) {
+        if (audioErr) throw audioErr;
+        const count = Math.min(chunkFrames, renderedAudio.length - offset);
+        const planar = new Float32Array(count * 2);
+        planar.set(ch0.subarray(offset, offset + count), 0);
+        planar.set(ch1.subarray(offset, offset + count), count);
+        const ad = new AudioData({
+          format: 'f32-planar',
+          sampleRate: renderedAudio.sampleRate,
+          numberOfFrames: count,
+          numberOfChannels: 2,
+          timestamp: Math.round((offset / renderedAudio.sampleRate) * 1_000_000),
+          data: planar,
+        });
+        audioEncoder.encode(ad);
+        ad.close();
+      }
+      await audioEncoder.flush();
+      if (audioErr) throw audioErr;
+    } finally {
+      try {
+        if (audioEncoder.state !== 'closed') audioEncoder.close();
+      } catch {
+        // ignore
+      }
+    }
+
+    localMuxer.finalize();
+    finalBlob = new Blob([localTarget.buffer], { type: 'video/mp4' });
+    if (finalBlob.size < 15_000) {
+      throw serverErr;
+    }
+  }
 
   onProgress?.(100, 'Vídeo MP4 com áudio pronto!');
   return {

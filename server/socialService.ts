@@ -7,6 +7,7 @@ import type { Express, Request, Response } from 'express';
 import multer from 'multer';
 import {
   computeVideoSha256,
+  isReadyH264AacMp4,
   isVideoHashFinalized,
   normalizeVideoForSocial,
 } from './videoNormalizer';
@@ -2904,7 +2905,7 @@ export function registerSocialRoutes(app: Express): void {
 
         if (needsVideo) {
           try {
-            if (!isVideoHashFinalized(fullVideoSha256)) {
+            if (!isVideoHashFinalized(fullVideoSha256) && !isReadyH264AacMp4(file.buffer)) {
               for (const k of tasksToRun) {
                 if (k === 'youtube' || k === 'facebook' || k === 'instagram') {
                   updateTask(k, { stage: 'Convertendo MP4 padrão H.264/AAC...' });
