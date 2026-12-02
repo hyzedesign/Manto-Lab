@@ -664,9 +664,6 @@ export default function App() {
       setConcept((prev) => {
         const nextCaptions = prev.stageCaptions.map((cap) => ({ ...cap }));
         if (data.stageHighlights) {
-          if (nextCaptions[0] && data.stageHighlights.hookHeadline) {
-            nextCaptions[0].headline = data.stageHighlights.hookHeadline;
-          }
           if (nextCaptions[1] && data.stageHighlights.blueprintNote) {
             nextCaptions[1].detail = data.stageHighlights.blueprintNote;
           }

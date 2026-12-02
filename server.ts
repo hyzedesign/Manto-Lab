@@ -330,17 +330,34 @@ async function startServer() {
     'azulejo-mosaic': 'mosaico geométrico tonal',
   };
 
-  const VIDEO_TIMELINE_SYNC_RULES = `SINCRONIA OBRIGATÓRIA COM AS 5 CENAS DO VÍDEO (~18 a 19 segundos totais):
-O roteiro falado (narrationScript) precisa ter ENTRE 38 e 46 PALAVRAS no total, dividido naturalmente em 5 frases/momentos curtos nesta ORDEM EXATA para casar segundo a segundo com o que acontece na tela:
-- ATO 1 [0.0s–2.5s · Abertura na tela]: Gancho curto e original apresentando o clube (~7–9 palavras).
-- ATO 2 [2.5s–6.0s · Traçado 2D na tela]: A caneta vetorial desenha a silhueta, a gola e os recortes/template reais da camisa (~8–10 palavras).
-- ATO 3 [6.0s–10.2s · Pintura na tela]: O cursor aplica as cores, edição e padronagem/listras reais no corpo da camisa (~9–11 palavras).
-- ATO 4 [10.2s–14.4s · Escudo e digitação na tela]: O escudo carimba no peito e o nome/número são digitados nas costas (~8–10 palavras).
-- ATO 5 [14.4s–19.0s · Reveal final frente e costas]: Fechamento com reação e chamada natural para comentar/seguir (~7–9 palavras).
+  const SIGNATURE_CATCHPHRASE_SERVER =
+    'Como seriam as camisas dos times se fossem feitas por mim?';
 
-PROIBIÇÕES ABSOLUTAS (para nunca ficar repetitivo):
-- NUNCA use frases prontas clichês como: "Como seriam as camisas dos times se fossem feitas por mim?", "Hoje o sorteio trouxe...", "No molde 2D crio a gola estruturada, aplico as cores..." ou "Já segue a página e comenta qual clube você quer ver amanhã!" de forma idêntica.
-- Escreva como um criador brasileiro real falando em Reels/TikTok/Shorts: fluido, natural, variado e específico para esta camisa. Sem emojis, sem hashtags e sem marcações de tempo no texto falado.`;
+  const ensureSignatureCatchphrase = (rawScript: unknown): string => {
+    const clean = typeof rawScript === 'string' ? rawScript.trim() : '';
+    if (!clean) return SIGNATURE_CATCHPHRASE_SERVER;
+    const normalized = clean
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '');
+    if (normalized.startsWith('como seriam as camisas dos times se fossem feitas por mim')) {
+      return clean;
+    }
+    return `${SIGNATURE_CATCHPHRASE_SERVER} ${clean}`;
+  };
+
+  const VIDEO_TIMELINE_SYNC_RULES = `BORDÃO OBRIGATÓRIO + SINCRONIA EXATA COM AS 5 CENAS DO VÍDEO (DURAÇÃO TOTAL 20 A 25 SEGUNDOS):
+1. O campo narrationScript DEVE COMEÇAR EXATAMENTE COM O BORDÃO DA PÁGINA:
+   "Como seriam as camisas dos times se fossem feitas por mim?"
+2. LOGO APÓS o bordão inicial, crie uma narrativa TOTALMENTE ORIGINAL e concisa seguindo o estilo escolhido — PROIBIDO repetir fórmulas prontas como "Hoje o sorteio trouxe...", "No molde 2D crio a gola estruturada, aplico as cores..." ou "Já segue a página e comenta qual clube você quer ver amanhã!" de forma idêntica.
+3. TAMANHO RIGOROSO: O texto INTEIRO (já contando as 11 palavras do bordão inicial!) deve ter ENTRE 40 e 48 PALAVRAS NO TOTAL (para a voz durar exatamente 20 a 24 segundos, sem passar de 25 segundos!).
+4. ORDEM EXATA DOS 5 ATOS NA TELA:
+- ATO 1 [0.0s–3.5s · Tela de abertura]: EXATAMENTE o bordão "Como seriam as camisas dos times se fossem feitas por mim?" (11 palavras).
+- ATO 2 [3.5s–7.8s · Traçado 2D na tela]: Entrada criativa do clube + molde/gola reais desenhados na tela (~8–10 palavras).
+- ATO 3 [7.8s–12.6s · Pintura na tela]: Cores, edição e padronagem/listras aplicadas no corpo da camisa (~8–10 palavras).
+- ATO 4 [12.6s–17.2s · Escudo e digitação na tela]: Escudo no peito + nome/número nas costas (~7–9 palavras).
+- ATO 5 [17.2s–23.0s · Reveal final frente e costas]: Reação curta + chamada variada para comentar e seguir (~6–8 palavras).
+- Sem emojis, sem hashtags e sem marcações de tempo no texto falado. Português brasileiro natural e fluido.`;
 
   app.post('/api/concept', async (req, res) => {
     try {
@@ -553,7 +570,7 @@ REGRAS OBRIGATÓRIAS DE DESIGN FUTEBOLÍSTICO:
           narrationScript: {
             type: Type.STRING,
             description:
-              'Narração única em PT-BR (38 a 46 palavras) sincronizada com os 5 atos do vídeo, sem clichês repetidos.',
+              'Narração em PT-BR com EXATAMENTE 40 a 48 palavras no total (para durar 20–24s), começando obrigatoriamente com "Como seriam as camisas dos times se fossem feitas por mim?" e desenvolvendo uma história única sincronizada aos 5 atos.',
           },
           stageHighlights: {
             type: Type.OBJECT,
@@ -629,6 +646,7 @@ REGRAS OBRIGATÓRIAS DE DESIGN FUTEBOLÍSTICO:
       const parsed = JSON.parse(raw);
       if (parsed && typeof parsed === 'object') {
         parsed.narrativeStyle = archetype.id;
+        parsed.narrationScript = ensureSignatureCatchphrase(parsed.narrationScript);
         if (parsed.palette && typeof parsed.palette === 'object') {
           const effectiveEdition = kitEdition || parsed.kitEdition || 'tradicional';
           parsed.palette.boardTint = effectiveEdition === 'all-white' ? '#E5E3DC' : '#ECEBE6';
@@ -711,7 +729,7 @@ REGRAS OBRIGATÓRIAS DE DESIGN FUTEBOLÍSTICO:
                 : 'escudo oficial'
       } ${concept.crestPosition === 'center' ? 'centralizado no peito' : 'no lado esquerdo do peito'}`;
 
-      const prompt = `Escreva uma NOVA narrativa autêntica e em sincronia exata com o vídeo de 19 segundos para esta camisa já montada no estúdio:
+      const prompt = `Escreva uma NOVA narrativa autêntica, enxuta (20 a 24 segundos) e em sincronia exata com o vídeo para esta camisa já montada no estúdio:
 
 DADOS REAIS DO CLUBE:
 - Clube: ${club.name} (${club.division})
@@ -728,13 +746,13 @@ DETALHES EXATOS DA CAMISA QUE APARECEM NO VÍDEO:
 
 ESTILO NARRATIVO OBRIGATÓRIO: "${archetype.label}" (${archetype.id})
 - Tom de voz: ${archetype.voiceTone}
-- Ideia de abertura: ${archetype.openingIdea}
+- Desenvolvimento após o bordão: ${archetype.openingIdea}
 - Ideia de fechamento: ${archetype.closingIdea}
 
 ${VIDEO_TIMELINE_SYNC_RULES}
 ${
   previousScript
-    ? `\nROTEIRO ANTERIOR (PROIBIDO repetir a abertura, estrutura ou expressões dele — crie uma abordagem totalmente diferente):\n"${previousScript.slice(0, 420)}"`
+    ? `\nROTEIRO ANTERIOR (mantenha o bordão inicial obrigatório, mas PROIBIDO repetir o desenvolvimento, expressões ou CTA abaixo — crie uma narrativa totalmente diferente após a pergunta inicial):\n"${previousScript.slice(0, 420)}"`
     : ''
 }
 
@@ -746,7 +764,7 @@ Crie também uma "socialCaption" original no mesmo estilo (sem hashtags, pois se
           narrationScript: {
             type: Type.STRING,
             description:
-              'Texto falado em português brasileiro natural (38 a 46 palavras) seguindo os 5 atos do vídeo.',
+              'Texto falado em PT-BR com 40 a 48 palavras no total (20–24s), começando com "Como seriam as camisas dos times se fossem feitas por mim?" e seguindo os 5 atos do vídeo.',
           },
           socialCaption: {
             type: Type.STRING,
@@ -795,7 +813,7 @@ Crie também uma "socialCaption" original no mesmo estilo (sem hashtags, pois se
       res.json({
         narrativeStyle: archetype.id,
         narrativeStyleLabel: archetype.label,
-        narrationScript: parsed.narrationScript,
+        narrationScript: ensureSignatureCatchphrase(parsed.narrationScript),
         socialCaption: parsed.socialCaption,
         stageHighlights: parsed.stageHighlights,
       });

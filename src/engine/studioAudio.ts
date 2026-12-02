@@ -1,8 +1,42 @@
 import { JerseyConcept } from '../types/jersey';
 
-export const VIDEO_DURATION_SEC = 19.0;
-export const MIN_SYNCED_DURATION_SEC = 16.8;
-export const MAX_SYNCED_DURATION_SEC = 35.0;
+export const VIDEO_DURATION_SEC = 22.0;
+export const MIN_SYNCED_DURATION_SEC = 20.0;
+export const MAX_SYNCED_DURATION_SEC = 26.5;
+
+// Exact piecewise mapping between 22.0s display/narration timeline and 19.0s internal choreography
+// Stage 1: 0.0-3.5s (Catchphrase) | Stage 2: 3.5-7.8s (Silhouette) | Stage 3: 7.8-12.6s (Colors)
+// Stage 4: 12.6-17.2s (Crest & Typing) | Stage 5: 17.2-22.0s+ (Final Reveal & CTA)
+const DISPLAY_KNOTS = [0, 3.5, 7.8, 12.6, 17.2, 22.0] as const;
+const ANIM_KNOTS = [0, 2.5, 6.0, 10.2, 14.4, 19.0] as const;
+
+export function mapDisplayTimeToAnimTime(displaySec: number): number {
+  const t = Math.max(0, displaySec);
+  for (let i = 0; i < DISPLAY_KNOTS.length - 1; i++) {
+    const d0 = DISPLAY_KNOTS[i];
+    const d1 = DISPLAY_KNOTS[i + 1];
+    if (t <= d1) {
+      const a0 = ANIM_KNOTS[i];
+      const a1 = ANIM_KNOTS[i + 1];
+      return a0 + ((t - d0) / (d1 - d0)) * (a1 - a0);
+    }
+  }
+  return ANIM_KNOTS[ANIM_KNOTS.length - 1] + (t - DISPLAY_KNOTS[DISPLAY_KNOTS.length - 1]);
+}
+
+export function mapAnimTimeToDisplayTime(animSec: number): number {
+  const t = Math.max(0, animSec);
+  for (let i = 0; i < ANIM_KNOTS.length - 1; i++) {
+    const a0 = ANIM_KNOTS[i];
+    const a1 = ANIM_KNOTS[i + 1];
+    if (t <= a1) {
+      const d0 = DISPLAY_KNOTS[i];
+      const d1 = DISPLAY_KNOTS[i + 1];
+      return d0 + ((t - a0) / (a1 - a0)) * (d1 - d0);
+    }
+  }
+  return DISPLAY_KNOTS[DISPLAY_KNOTS.length - 1] + (t - ANIM_KNOTS[ANIM_KNOTS.length - 1]);
+}
 
 export function computeSyncedVideoDuration(
   narrationDurationSec: number | null,
@@ -249,7 +283,12 @@ export function computeStudioAudioEvents(concept: JerseyConcept): StudioAudioEve
     });
   }
 
-  return events.sort((a, b) => a.timeSec - b.timeSec);
+  return events
+    .map((ev) => ({
+      ...ev,
+      timeSec: mapAnimTimeToDisplayTime(ev.timeSec),
+    }))
+    .sort((a, b) => a.timeSec - b.timeSec);
 }
 
 function createShortNoiseBuffer(ctx: BaseAudioContext, durationSec = 0.05): AudioBuffer {

@@ -2377,50 +2377,42 @@ export const ALL_NARRATIVE_STYLE_IDS: NarrativeStyleId[] = NARRATIVE_STYLE_OPTIO
   (o) => o.value
 );
 
+const SIGNATURE_CATCHPHRASE = 'Como seriam as camisas dos times se fossem feitas por mim?';
+
 const TEMPLATE_NARRATIVE_PHRASES: Record<JerseyTemplateId, string> = {
   custom: '',
-  'nike-2002': 'molde clássico de 2002 com gola limpa e linhas laterais',
-  'adidas-polo-retro': 'corte polo retrô com punhos largos',
-  'adidas-2024': 'modelagem moderna com recortes laterais anatômicos',
-  'nike-t90': 'recorte curvo inspirado nos anos 2000',
-  'adidas-teamgeist-06': 'linhas arqueadas no peito estilo 2006',
-  'adidas-originals-90s': 'silhueta retrô dos anos 90 com três faixas',
-  'puma-2024': 'corte atlético contemporâneo com ombros limpos',
+  'nike-2002': 'o molde clássico 2002',
+  'adidas-polo-retro': 'o corte polo retrô',
+  'adidas-2024': 'o molde moderno 2024',
+  'nike-t90': 'o recorte anos 2000',
+  'adidas-teamgeist-06': 'as linhas curvas 2006',
+  'adidas-originals-90s': 'o molde retrô 90s',
+  'puma-2024': 'o corte atlético limpo',
 };
 
 const COLLAR_NARRATIVE_PHRASES: Record<CollarStyle, string> = {
-  'polo-striped': 'gola polo listrada',
-  'crew-rib-modern': 'gola redonda canelada',
-  'polo-placket': 'gola polo com vista retrô',
-  'mandarin-notch': 'gola padre com recorte em V',
-  'crew-striped-piping': 'gola careca com friso duplo',
-};
-
-const PANEL_NARRATIVE_PHRASES: Record<PanelStyle, string> = {
-  'clean-none': 'caimento limpo sem recortes laterais',
-  'lateral-stripe': 'faixas laterais marcantes',
-  'tapered-pro-sides': 'laterais curvas esportivas',
-  'piping-frame-pro': 'moldura com vivo fino nas laterais',
-  'aura-hourglass': 'recortes ergonômicos em ampulheta',
-  'raglan-classic': 'mangas raglan clássicas',
-  'raglan-arch': 'recorte raglan arqueado',
+  'polo-striped': 'a gola polo listrada',
+  'crew-rib-modern': 'a gola redonda canelada',
+  'polo-placket': 'a gola polo retrô',
+  'mandarin-notch': 'a gola padre em V',
+  'crew-striped-piping': 'a gola com friso duplo',
 };
 
 const PATTERN_NARRATIVE_PHRASES: Record<PatternStyle, string> = {
-  'solid-clean': 'base lisa de alto contraste',
-  'chest-horizontal-band': 'faixa horizontal atravessando o peito',
-  'vertical-pinstripes': 'risca de giz vertical elegante',
-  'bold-vertical-stripes': 'listras verticais de presença',
-  'double-pinstripe-pro': 'listras duplas com filete fino',
-  'horizontal-hoops': 'faixas horizontais clássicas',
-  'diagonal-sash': 'faixa transversal icônica',
-  'diagonal-sash-reverse': 'faixa diagonal invertida',
-  'gradient-fade': 'degradê vertical suave',
-  'halftone-band': 'efeito reticulado moderno',
-  'half-and-half': 'visual meio a meio marcante',
-  'jacquard-weave': 'trama jacquard discreta no tecido',
-  'honeycomb-hoops': 'textura colmeia tonal',
-  'azulejo-mosaic': 'mosaico geométrico tonal',
+  'solid-clean': 'base lisa',
+  'chest-horizontal-band': 'faixa no peito',
+  'vertical-pinstripes': 'risca de giz',
+  'bold-vertical-stripes': 'listras verticais',
+  'double-pinstripe-pro': 'listras duplas',
+  'horizontal-hoops': 'faixas horizontais',
+  'diagonal-sash': 'faixa diagonal',
+  'diagonal-sash-reverse': 'faixa invertida',
+  'gradient-fade': 'degradê vertical',
+  'halftone-band': 'efeito reticulado',
+  'half-and-half': 'meio a meio',
+  'jacquard-weave': 'trama jacquard',
+  'honeycomb-hoops': 'textura colmeia',
+  'azulejo-mosaic': 'mosaico tonal',
 };
 
 function describeSilhouetteForSpeech(params: {
@@ -2432,7 +2424,7 @@ function describeSilhouetteForSpeech(params: {
     ? TEMPLATE_NARRATIVE_PHRASES[params.templateId]
     : '';
   if (tpl) return tpl;
-  return `${COLLAR_NARRATIVE_PHRASES[params.collarStyle]} e ${PANEL_NARRATIVE_PHRASES[params.panelStyle]}`;
+  return COLLAR_NARRATIVE_PHRASES[params.collarStyle];
 }
 
 function describeColorsForSpeech(params: {
@@ -2442,18 +2434,18 @@ function describeColorsForSpeech(params: {
 }): string {
   const pattern = PATTERN_NARRATIVE_PHRASES[params.patternStyle];
   if (params.kitEdition === 'all-black') {
-    return `paleta all-black fosca com ${pattern}`;
+    return `o visual all-black com ${pattern}`;
   }
   if (params.kitEdition === 'all-white') {
-    return `estética all-white limpa com ${pattern}`;
+    return `o visual all-white com ${pattern}`;
   }
   if (params.kitEdition === 'retro') {
-    return `tons clássicos retrô do ${params.club.nickname} em ${pattern}`;
+    return `os tons retrô em ${pattern}`;
   }
   if (params.kitEdition === 'futurista') {
-    return `cores oficiais em leitura futurista com ${pattern}`;
+    return `a leitura futurista em ${pattern}`;
   }
-  return `cores do ${params.club.nickname} combinadas com ${pattern}`;
+  return `as cores do ${params.club.nickname} em ${pattern}`;
 }
 
 function describeIdentityForSpeech(params: {
@@ -2471,9 +2463,9 @@ function describeIdentityForSpeech(params: {
           : params.crestColorMode === 'monochrome'
             ? 'escudo monocromático'
             : 'escudo oficial';
-  const pos = params.crestPosition === 'center' ? 'centralizado no peito' : 'no lado do coração';
+  const pos = params.crestPosition === 'center' ? 'centralizado' : 'no peito';
   const num = params.backNumber || '10';
-  return `${crestFinish} ${pos} e a camisa ${num} nas costas`;
+  return `${crestFinish} ${pos} e a ${num} nas costas`;
 }
 
 export function pickNextNarrativeStyle(
@@ -2523,56 +2515,56 @@ export function buildVariedLocalNarration(params: {
     case 'historia-tradicao':
       return {
         narrativeStyle: style,
-        hookHeadline: `${club.name} desde ${club.founded}`,
-        narrationScript: `Desde ${club.founded}, o ${club.name} carrega uma camisa de respeito. Começo riscando o ${silhouette}. Em seguida, trago as ${colors}. Finalizo com ${identity}. Essa releitura honra a história do clube? Segue a página e comenta o próximo time!`,
+        hookHeadline: SIGNATURE_CATCHPHRASE,
+        narrationScript: `${SIGNATURE_CATCHPHRASE} Resgatando ${club.founded} do ${club.name}, risco ${silhouette}. Aplico ${colors} e fecho com ${identity}. Honrou a história? Segue e comenta o próximo!`,
         socialCaption: `Homenagem à história de ${club.founded} do ${club.name}: nasce o conceito "${conceptTitle}", com ${silhouette} e ${colors}. Você usaria esse manto no estádio? Segue o perfil e pede o próximo clube nos comentários!`,
       };
 
     case 'street-drop':
       return {
         narrativeStyle: style,
-        hookHeadline: `Drop de rua: ${club.name}`,
-        narrationScript: `Esse manto do ${club.name} já nasceria pra dominar as ruas! No vetor, monto um ${silhouette}. Agora entram as ${colors} dando peso visual. Fecho o drop com ${identity}. Usaria fora do estádio? Segue aí e marca o próximo clube!`,
+        hookHeadline: SIGNATURE_CATCHPHRASE,
+        narrationScript: `${SIGNATURE_CATCHPHRASE} Esse manto do ${club.name} nasceu pras ruas: começo traçando ${silhouette}. Jogo ${colors} e finalizo com ${identity}. Usaria no rolê? Segue e marca o próximo!`,
         socialCaption: `Estética blokecore no talo para o ${club.name} (${club.division}): conceito "${conceptTitle}" desenhado com ${silhouette}. Iria de rolê com essa camisa ou só no dia de jogo? Segue a página e comenta qual time vem agora!`,
       };
 
     case 'arquibancada':
       return {
         narrativeStyle: style,
-        hookHeadline: `Alô, torcida do ${club.name}!`,
-        narrationScript: `Torcida do ${club.name}, segura essa ideia de manto novo! Primeiro desenho o ${silhouette} frente e costas. Depois preencho com ${colors} de arrepiar. Carimbo o ${identity}. Aprovado na arquibancada? Deixa sua nota e segue pra ver o próximo!`,
+        hookHeadline: SIGNATURE_CATCHPHRASE,
+        narrationScript: `${SIGNATURE_CATCHPHRASE} Alô torcida do ${club.name}! Desenho ${silhouette} frente e costas, pinto ${colors} e carimbo o ${identity}. Aprovado na arquibancada? Deixa sua nota e segue!`,
         socialCaption: `Alô torcida do ${club.nickname}! Desenhamos o conceito "${conceptTitle}" pensando na força da arquibancada de ${club.city}. Passou no teste da torcida? Comenta sua nota de 0 a 10 e segue a página!`,
       };
 
     case 'bastidores-design':
       return {
         narrativeStyle: style,
-        hookHeadline: `Prancheta aberta: ${club.name}`,
-        narrationScript: `Abri a prancheta hoje pra repensar o uniforme do ${club.name}. Escolhi um ${silhouette} pra dar caimento profissional. Na pintura, apliquei ${colors}. Pra fechar a peça, ${identity}. Qual clube merece entrar na bancada amanhã? Já segue o perfil!`,
+        hookHeadline: SIGNATURE_CATCHPHRASE,
+        narrationScript: `${SIGNATURE_CATCHPHRASE} Prancheta aberta pro ${club.name}: construo ${silhouette}, aplico ${colors} e selo com ${identity}. Qual escudo merece ir pra bancada amanhã? Já segue o perfil!`,
         socialCaption: `Bastidores do traçado 2D para o ${club.name} (${club.city}, ${club.state}): unimos ${silhouette} e ${colors} no conceito "${conceptTitle}". Qual time você quer ver na prancheta no próximo episódio?`,
       };
 
     case 'desafio-nota':
       return {
         narrativeStyle: style,
-        hookHeadline: `Qual nota pro ${club.name}?`,
-        narrationScript: `Será que eu acertei a mão recriando a camisa do ${club.name}? Começo estruturando o ${silhouette}. Agora jogo as ${colors} pra dar identidade. Completo o visual com ${identity}. De zero a dez, qual nota você dá? Segue e comenta o próximo!`,
+        hookHeadline: SIGNATURE_CATCHPHRASE,
+        narrationScript: `${SIGNATURE_CATCHPHRASE} Será que acertei no ${club.name}? Estruturo ${silhouette}, trago ${colors} e completo com ${identity}. De zero a dez, qual sua nota? Segue e pede o próximo!`,
         socialCaption: `Desafio lançado: recriamos o manto do ${club.name} no conceito "${conceptTitle}". Acertamos ou você mudaria algum detalhe? Deixa sua nota de 0 a 10 nos comentários e já segue a página!`,
       };
 
     case 'classico-futuro':
       return {
         narrativeStyle: style,
-        hookHeadline: `Raiz ${club.founded} · Futuro`,
-        narrationScript: `Misturei a raiz de ${club.founded} do ${club.name} com um toque do futuro. A base nasce no ${silhouette}. Na sequência, aplico ${colors}. O acabamento fica por conta do ${identity}. Curtiu esse equilíbrio? Segue a página e pede o próximo clube!`,
+        hookHeadline: SIGNATURE_CATCHPHRASE,
+        narrationScript: `${SIGNATURE_CATCHPHRASE} Uni a raiz de ${club.founded} do ${club.name} ao futuro: nasce ${silhouette}, entram ${colors} e fecha o ${identity}. Curtiu a mistura? Segue e comenta!`,
         socialCaption: `Entre a tradição de ${club.founded} e o design contemporâneo: nasceu "${conceptTitle}" para o ${club.name}. Essa fusão funcionou? Segue o perfil e comenta qual escudo merece esse tratamento!`,
       };
 
     case 'orgulho-cidade':
       return {
         narrativeStyle: style,
-        hookHeadline: `De ${club.city} para a prancheta`,
-        narrationScript: `Direto de ${club.city} para a prancheta: hoje o projeto é do ${club.nickname}! Traço primeiro o ${silhouette}. Logo depois entram as ${colors}. Encerro com ${identity}. Quem representa ${club.state} aí nos comentários? Já segue pra não perder o próximo!`,
+        hookHeadline: SIGNATURE_CATCHPHRASE,
+        narrationScript: `${SIGNATURE_CATCHPHRASE} Direto de ${club.city}, hoje é vez do ${club.nickname}! Risco ${silhouette}, aplico ${colors} e assino com ${identity}. Quem representa ${club.state}? Segue e comenta!`,
         socialCaption: `Direto de ${club.city} (${club.state}) para o estúdio 2D: o ${club.name} ganhou o conceito "${conceptTitle}". Torcedores do ${club.nickname}, aprovaram o resultado? Comenta aí e segue a página!`,
       };
 
@@ -2580,8 +2572,8 @@ export function buildVariedLocalNarration(params: {
     default:
       return {
         narrativeStyle: 'edicao-colecionador',
-        hookHeadline: `Edição Especial · ${club.name}`,
-        narrationScript: `Imagina uma edição limitada de colecionador para o ${club.name}! O molde ganha ${silhouette}. Na camada de cor, entram ${colors}. Pra selar a peça numerada, ${identity}. Ia direto pra sua coleção? Segue a página e comenta o próximo manto!`,
+        hookHeadline: SIGNATURE_CATCHPHRASE,
+        narrationScript: `${SIGNATURE_CATCHPHRASE} Imagina essa edição limitada pro ${club.name}: base com ${silhouette}, pintura usando ${colors} e ${identity}. Ia pra coleção? Segue e escolhe o próximo!`,
         socialCaption: `Se o ${club.name} lançasse a edição limitada "${conceptTitle}", você colocava na coleção? Criado no molde 2D com ${silhouette} e ${colors}. Segue a página e comenta qual clube vem depois!`,
       };
   }
@@ -2591,45 +2583,45 @@ export function buildDefaultStageCaptions(
   club: BrazilianClub,
   conceptTitle: string,
   fusion: { classico: string; atual: string; futurista: string },
-  hookHeadline?: string
+  _hookHeadline?: string
 ): StageCaption[] {
   return [
     {
       id: 'hook',
       startSec: 0,
-      endSec: 2.5,
+      endSec: 3.5,
       label: 'Abertura',
-      headline: hookHeadline || `Novo conceito para o ${club.name}`,
+      headline: SIGNATURE_CATCHPHRASE,
       detail: `${club.name} · ${club.division} (${club.city}, ${club.state})`,
     },
     {
       id: 'blueprint',
-      startSec: 2.5,
-      endSec: 6.0,
+      startSec: 3.5,
+      endSec: 7.8,
       label: 'Molde & Gola',
       headline: 'Traçado vetorial 2D frente e costas',
       detail: 'Silhueta técnica, gola estruturada e punhos simétricos',
     },
     {
       id: 'colors',
-      startSec: 6.0,
-      endSec: 10.2,
+      startSec: 7.8,
+      endSec: 12.6,
       label: 'Cores & Laterais',
       headline: conceptTitle,
       detail: `${fusion.classico} · ${fusion.atual}`,
     },
     {
       id: 'identity',
-      startSec: 10.2,
-      endSec: 14.4,
+      startSec: 12.6,
+      endSec: 17.2,
       label: 'Escudo & Texto',
       headline: 'Escudo oficial, nome na frente e costas',
       detail: fusion.futurista,
     },
     {
       id: 'reveal',
-      startSec: 14.4,
-      endSec: 19.0,
+      startSec: 17.2,
+      endSec: 22.0,
       label: 'Reveal Final',
       headline: `${club.name} — ${conceptTitle}`,
       detail: 'Qual time você quer ver no próximo episódio?',

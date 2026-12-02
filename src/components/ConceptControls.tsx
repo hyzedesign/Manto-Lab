@@ -169,8 +169,8 @@ export const ConceptControls: React.FC<ConceptControlsProps> = ({
     .trim()
     .split(/\s+/)
     .filter(Boolean).length;
-  const estNarrationSec = Math.max(1, Math.round(scriptWords / 2.3));
-  const isIdealSync = scriptWords >= 32 && scriptWords <= 52;
+  const estNarrationSec = Math.max(1, Math.round(scriptWords / 2.1));
+  const isIdealSync = scriptWords >= 38 && scriptWords <= 52;
   const activeNarrativeLabel =
     NARRATIVE_STYLE_OPTIONS.find((opt) => opt.value === concept.narrativeStyle)?.label ?? null;
 
@@ -764,10 +764,10 @@ export const ConceptControls: React.FC<ConceptControlsProps> = ({
             <span className={isIdealSync ? 'text-[#52525B] tabular-nums' : 'text-[#B45309] font-medium tabular-nums'}>
               {scriptWords} palavras · ~{estNarrationSec}s{' '}
               {isIdealSync
-                ? '(sincronia ideal com o vídeo)'
-                : scriptWords < 32
-                  ? '(curto — ideal 36 a 48 palavras)'
-                  : '(longo — o vídeo se estenderá no final)'}
+                ? '(ideal p/ vídeo de 20–25s)'
+                : scriptWords < 38
+                  ? '(curto — ideal 40 a 48 palavras)'
+                  : '(longo — tente manter até 48 palavras p/ 20–25s)'}
             </span>
           </div>
         </div>

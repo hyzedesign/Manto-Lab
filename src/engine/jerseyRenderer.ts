@@ -1,7 +1,7 @@
 import { BrazilianClub, FontStyle, JerseyConcept, NumberFontStyle } from '../types/jersey';
 import { BRAZILIAN_CLUBS } from '../data/clubs';
 import { drawClubCrest, drawSupplierLogo } from './crestRenderer';
-import { VIDEO_DURATION_SEC } from './studioAudio';
+import { mapDisplayTimeToAnimTime, VIDEO_DURATION_SEC } from './studioAudio';
 import {
   PRO_TEMPLATE_WAYPOINTS,
   drawProTemplateCollar,
@@ -2921,7 +2921,7 @@ export function renderVideoFrame(
 ) {
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = 'high';
-  const t = Math.max(0, timeSec);
+  const t = mapDisplayTimeToAnimTime(Math.max(0, timeSec));
   const club = getClubById(concept.clubId);
 
   const boardBg = getStudioBoardBackground(concept);
@@ -2991,7 +2991,7 @@ export function renderVideoFrame(
     ctx.textBaseline = 'top';
     drawWrappedText(
       ctx,
-      concept.stageCaptions[0]?.headline || `Novo conceito para o ${concept.clubName}`,
+      'Como seriam as camisas dos times se fossem feitas por mim?',
       CANVAS_WIDTH / 2,
       510,
       900,
