@@ -11,7 +11,7 @@ const __dirname = path.dirname(__filename);
 
 const PORT = Number(process.env.PORT || 3000);
 
-// Official team crest URLs for all 60 Brazilian Série A, Série B & Série C clubs (100% HTTP 200 verified PNGs)
+// Official team crest URLs for all 100 clubs: 60 Brazilian (Série A/B/C), 30 European & 10 Latin American (100% HTTP 200 verified PNGs)
 // Served same-origin via /api/crest/:clubId so HTML5 Canvas captureStream() stays CORS-safe!
 const CLUB_CREST_URLS: Record<string, string> = {
   // Série A (20)
@@ -78,6 +78,48 @@ const CLUB_CREST_URLS: Record<string, string> = {
   retro: 'https://upload.wikimedia.org/wikipedia/pt/4/4b/Retr%C3%B4_FC_Brasil-PE_%28BRA%29.png',
   itabaiana: 'https://a.espncdn.com/i/teamlogos/soccer/500/6214.png',
   floresta: 'https://a.espncdn.com/i/teamlogos/soccer/500/18958.png',
+  // Europa (30)
+  'real-madrid': 'https://a.espncdn.com/i/teamlogos/soccer/500/86.png',
+  barcelona: 'https://a.espncdn.com/i/teamlogos/soccer/500/83.png',
+  'atletico-madrid': 'https://a.espncdn.com/i/teamlogos/soccer/500/1068.png',
+  sevilla: 'https://a.espncdn.com/i/teamlogos/soccer/500/243.png',
+  valencia: 'https://a.espncdn.com/i/teamlogos/soccer/500/94.png',
+  'manchester-city': 'https://a.espncdn.com/i/teamlogos/soccer/500/382.png',
+  'manchester-united': 'https://a.espncdn.com/i/teamlogos/soccer/500/360.png',
+  liverpool: 'https://a.espncdn.com/i/teamlogos/soccer/500/364.png',
+  arsenal: 'https://a.espncdn.com/i/teamlogos/soccer/500/359.png',
+  chelsea: 'https://a.espncdn.com/i/teamlogos/soccer/500/363.png',
+  tottenham: 'https://a.espncdn.com/i/teamlogos/soccer/500/367.png',
+  newcastle: 'https://a.espncdn.com/i/teamlogos/soccer/500/361.png',
+  'aston-villa': 'https://a.espncdn.com/i/teamlogos/soccer/500/362.png',
+  milan: 'https://a.espncdn.com/i/teamlogos/soccer/500/103.png',
+  'inter-milan': 'https://a.espncdn.com/i/teamlogos/soccer/500/110.png',
+  juventus: 'https://a.espncdn.com/i/teamlogos/soccer/500/111.png',
+  napoli: 'https://a.espncdn.com/i/teamlogos/soccer/500/114.png',
+  roma: 'https://a.espncdn.com/i/teamlogos/soccer/500/104.png',
+  lazio: 'https://a.espncdn.com/i/teamlogos/soccer/500/112.png',
+  'bayern-munich': 'https://a.espncdn.com/i/teamlogos/soccer/500/132.png',
+  'borussia-dortmund': 'https://a.espncdn.com/i/teamlogos/soccer/500/124.png',
+  'bayer-leverkusen': 'https://a.espncdn.com/i/teamlogos/soccer/500/131.png',
+  psg: 'https://a.espncdn.com/i/teamlogos/soccer/500/160.png',
+  'olympique-marseille': 'https://a.espncdn.com/i/teamlogos/soccer/500/176.png',
+  lyon: 'https://a.espncdn.com/i/teamlogos/soccer/500/167.png',
+  benfica: 'https://a.espncdn.com/i/teamlogos/soccer/500/1929.png',
+  porto: 'https://a.espncdn.com/i/teamlogos/soccer/500/437.png',
+  'sporting-cp': 'https://a.espncdn.com/i/teamlogos/soccer/500/2250.png',
+  ajax: 'https://a.espncdn.com/i/teamlogos/soccer/500/139.png',
+  celtic: 'https://a.espncdn.com/i/teamlogos/soccer/500/256.png',
+  // América Latina (10)
+  'boca-juniors': 'https://a.espncdn.com/i/teamlogos/soccer/500/5.png',
+  'river-plate': 'https://a.espncdn.com/i/teamlogos/soccer/500/16.png',
+  'racing-club': 'https://a.espncdn.com/i/teamlogos/soccer/500/15.png',
+  independiente: 'https://a.espncdn.com/i/teamlogos/soccer/500/11.png',
+  penarol: 'https://a.espncdn.com/i/teamlogos/soccer/500/2683.png',
+  'nacional-uru': 'https://a.espncdn.com/i/teamlogos/soccer/500/2684.png',
+  'colo-colo': 'https://a.espncdn.com/i/teamlogos/soccer/500/2688.png',
+  'atletico-nacional': 'https://a.espncdn.com/i/teamlogos/soccer/500/5264.png',
+  'america-mex': 'https://a.espncdn.com/i/teamlogos/soccer/500/227.png',
+  olimpia: 'https://a.espncdn.com/i/teamlogos/soccer/500/2675.png',
 };
 
 const crestBufferCache = new Map<string, { data: Buffer; contentType: string }>();
@@ -413,9 +455,9 @@ async function startServer() {
       const ai = getGeminiClient();
       const archetype = pickServerArchetype(narrativeStyle, avoidStyles);
 
-      const prompt = `Crie um conceito PROFISSIONAL e REALISTA de camisa de futebol 2D (molde técnico flat-sketch frente e costas estilo CorelDRAW) para o clube brasileiro:
+      const prompt = `Crie um conceito PROFISSIONAL e REALISTA de camisa de futebol 2D (molde técnico flat-sketch frente e costas estilo CorelDRAW) para o clube de futebol:
 - Clube: ${club.name} (${club.division})
-- Cidade/Estado: ${club.city}, ${club.state}
+- Cidade/Origem: ${club.city}, ${club.state}
 - Fundação: ${club.founded}
 - Apelido: ${club.nickname} · Mascote: ${club.mascot}
 - Cores oficiais base: primária ${club.colors.primary}, secundária ${club.colors.secondary}, destaque ${club.colors.accent}, friso ${club.colors.trim}
@@ -757,7 +799,7 @@ REGRAS OBRIGATÓRIAS DE DESIGN FUTEBOLÍSTICO:
 
 DADOS REAIS DO CLUBE:
 - Clube: ${club.name} (${club.division})
-- Cidade/Estado: ${club.city}, ${club.state}
+- Cidade/Origem: ${club.city}, ${club.state}
 - Fundação: ${club.founded}
 - Apelido: ${club.nickname} · Mascote: ${club.mascot}
 

@@ -1253,9 +1253,9 @@ export default function App() {
   ];
 
   return (
-    <div className="min-h-screen bg-[#F8F8F6] text-[#111113] overflow-x-clip flex flex-col">
+    <div className="min-h-screen bg-[#0B0C0F] text-[#F4F5F7] overflow-x-clip flex flex-col">
       {/* Strictly 3-zone Top Bar Contract (56px mobile, 64px desktop) */}
-      <header className="sticky top-0 z-30 bg-[#F8F8F6]/92 backdrop-blur-md border-b border-[#E4E4E0]">
+      <header className="sticky top-0 z-30 bg-[#0B0C0F]/92 backdrop-blur-md border-b border-[#222630]">
         <div className="max-w-[1360px] mx-auto px-4 sm:px-8 h-14 lg:h-16 flex items-center justify-between gap-4 lg:gap-8">
           <a
             href="#/estudio"
@@ -1263,7 +1263,7 @@ export default function App() {
               e.preventDefault();
               navigateToPage('estudio');
             }}
-            className="font-display text-lg font-bold tracking-tight text-[#111113] whitespace-nowrap shrink-0"
+            className="font-display text-lg font-bold tracking-tight text-[#F4F5F7] whitespace-nowrap shrink-0"
           >
             Manto Lab
           </a>
@@ -1285,8 +1285,8 @@ export default function App() {
                   }}
                   className={`h-full inline-flex items-center border-b-2 transition-colors whitespace-nowrap shrink-0 ${
                     isActive
-                      ? 'text-[#111113] font-semibold border-[#111113]'
-                      : 'text-[#52525B] border-transparent hover:text-[#111113]'
+                      ? 'text-[#F4F5F7] font-semibold border-[#F4F5F7]'
+                      : 'text-[#949BA8] border-transparent hover:text-[#F4F5F7]'
                   }`}
                 >
                   {item.label}
@@ -1299,7 +1299,7 @@ export default function App() {
             type="button"
             onClick={handleDrawRandom}
             disabled={isDrawing || isGeneratingConcept}
-            className="min-h-[40px] lg:min-h-0 px-4 py-2 text-xs font-semibold text-white bg-[#111113] hover:bg-[#27272A] active:scale-[0.98] rounded-xl lg:rounded-lg transition-all whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
+            className="min-h-[40px] lg:min-h-0 px-4 py-2 text-xs font-semibold text-[#0B0C0F] bg-[#F4F5F7] hover:bg-white active:scale-[0.98] rounded-xl lg:rounded-lg transition-all whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
           >
             {isDrawing ? 'Sorteando...' : 'Sortear Time'}
           </button>
@@ -1310,20 +1310,20 @@ export default function App() {
       <main className="flex-1 w-full max-w-[1360px] mx-auto px-4 sm:px-6 lg:px-8 pt-4 pb-24 lg:py-8 lg:pb-16">
         {/* Mobile Quick Club Bar when viewing 9:16 Video Preview */}
         {mobileShowPreview && isWorkspacePage && (
-          <div className="lg:hidden mb-3.5 bg-white border border-[#E4E4E0] rounded-2xl px-3.5 py-3 flex items-center justify-between gap-3">
+          <div className="lg:hidden mb-3.5 bg-[#14161B] border border-[#262A33] rounded-2xl px-3.5 py-3 flex items-center justify-between gap-3">
             <div className="flex items-center gap-3 min-w-0">
               <div
-                className="w-8 h-8 rounded-lg border border-black/15 shrink-0 overflow-hidden grid grid-cols-2"
+                className="w-8 h-8 rounded-lg border border-white/15 shrink-0 overflow-hidden grid grid-cols-2"
                 aria-hidden="true"
               >
                 <div style={{ backgroundColor: selectedClub.colors.primary }} />
                 <div style={{ backgroundColor: selectedClub.colors.secondary }} />
               </div>
               <div className="min-w-0">
-                <p className="font-display text-sm font-bold text-[#111113] truncate">
+                <p className="font-display text-sm font-bold text-[#F4F5F7] truncate">
                   {selectedClub.name}
                 </p>
-                <p className="text-[11px] text-[#6B6B72] truncate">
+                <p className="text-[11px] text-[#8E95A3] truncate">
                   {selectedClub.division} · {concept.conceptTitle}
                 </p>
               </div>
@@ -1331,7 +1331,7 @@ export default function App() {
             <button
               type="button"
               onClick={() => navigateToPage('estudio', { mobilePreview: false })}
-              className="min-h-[38px] px-3 py-1.5 text-xs font-semibold text-[#111113] bg-[#F4F4F0] active:bg-[#E4E4E0] rounded-lg whitespace-nowrap shrink-0 cursor-pointer"
+              className="min-h-[38px] px-3 py-1.5 text-xs font-semibold text-[#F4F5F7] bg-[#1C1F26] active:bg-[#262B35] border border-[#2C313C] rounded-lg whitespace-nowrap shrink-0 cursor-pointer"
             >
               Editar
             </button>
@@ -1520,10 +1520,10 @@ export default function App() {
         )}
       </main>
 
-      <footer className="hidden lg:block border-t border-[#E4E4E0] py-8 mt-auto">
-        <div className="max-w-[1360px] mx-auto px-5 sm:px-8 flex flex-wrap items-center justify-between gap-4 text-xs text-[#6B6B72]">
+      <footer className="hidden lg:block border-t border-[#222630] py-8 mt-auto">
+        <div className="max-w-[1360px] mx-auto px-5 sm:px-8 flex flex-wrap items-center justify-between gap-4 text-xs text-[#868D9C]">
           <span>
-            Manto Lab · Estúdio de Conceitos 2D para Clubes Brasileiros (Série A, Série B e Série C)
+            Manto Lab · Estúdio de Conceitos 2D — Brasil (Séries A, B e C), Europa e América Latina
           </span>
           <span className="tabular-nums">Exportação vertical 1080 × 1920 (9:16)</span>
         </div>
@@ -1532,7 +1532,7 @@ export default function App() {
       {/* Fixed Mobile Bottom Navigation Bar (Thumb-Zone Ergonomics) */}
       <nav
         aria-label="Navegação principal mobile"
-        className="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-[#E4E4E0] pb-safe"
+        className="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-[#111318]/95 backdrop-blur-md border-t border-[#222630] pb-safe"
       >
         <div className="grid grid-cols-6 items-center h-[60px] px-0.5">
           {(
@@ -1563,7 +1563,7 @@ export default function App() {
                   }
                 }}
                 className={`min-h-[48px] flex flex-col items-center justify-center gap-1 rounded-xl transition-colors cursor-pointer ${
-                  active ? 'text-[#2563EB]' : 'text-[#6B6B72] hover:text-[#111113]'
+                  active ? 'text-[#60A5FA]' : 'text-[#868D9C] hover:text-[#F4F5F7]'
                 }`}
               >
                 <Icon className="w-[18px] h-[18px]" strokeWidth={active ? 2.4 : 1.9} />

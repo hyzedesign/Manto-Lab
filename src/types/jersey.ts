@@ -1,4 +1,4 @@
-export type Division = 'Série A' | 'Série B' | 'Série C';
+export type Division = 'Série A' | 'Série B' | 'Série C' | 'Europa' | 'América Latina';
 
 export type CollarStyle =
   | 'polo-striped'

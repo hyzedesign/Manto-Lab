@@ -206,17 +206,17 @@ export const ConceptControls: React.FC<ConceptControlsProps> = ({
     <div className="flex flex-col gap-5 sm:gap-6">
       {/* Concept Overview & 3-Era Fusion */}
       {showDesign && (
-      <section className="bg-white border border-[#E4E4E0] rounded-2xl p-4 sm:p-6 flex flex-col gap-5">
+      <section className="bg-[#14161B] border border-[#262A33] rounded-2xl p-4 sm:p-6 flex flex-col gap-5">
         <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-start justify-between gap-3.5 sm:gap-4">
           <div className="max-w-xl min-w-0">
-            <p className="text-xs text-[#6B6B72]">
+            <p className="text-xs text-[#8E95A3]">
               {concept.editionSubtitle} ·{' '}
               {concept.source === 'ai' ? 'Conceito gerado por IA' : 'Base editorial do ateliê'}
             </p>
-            <h2 className="font-display text-xl sm:text-2xl font-bold tracking-tight text-[#111113] mt-1 text-balance">
+            <h2 className="font-display text-xl sm:text-2xl font-bold tracking-tight text-[#F4F5F7] mt-1 text-balance">
               {concept.conceptTitle}
             </h2>
-            <p className="text-sm text-[#52525B] leading-relaxed mt-2">
+            <p className="text-sm text-[#A1A7B4] leading-relaxed mt-2">
               {concept.creativePitch}
             </p>
           </div>
@@ -224,10 +224,10 @@ export const ConceptControls: React.FC<ConceptControlsProps> = ({
           <button
             type="button"
             onClick={onSaveToArchive}
-            className="w-full sm:w-auto min-h-[44px] sm:min-h-0 inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-medium text-[#111113] bg-[#F4F4F0] hover:bg-[#EAEAE4] active:scale-[0.98] rounded-xl sm:rounded-lg transition-all whitespace-nowrap shrink-0 cursor-pointer"
+            className="w-full sm:w-auto min-h-[44px] sm:min-h-0 inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-medium text-[#F4F5F7] bg-[#1C1F26] hover:bg-[#252A34] border border-[#2C313C] active:scale-[0.98] rounded-xl sm:rounded-lg transition-all whitespace-nowrap shrink-0 cursor-pointer"
           >
             {savedJustNow ? (
-              <Check className="w-3.5 h-3.5 text-[#15803D]" />
+              <Check className="w-3.5 h-3.5 text-[#4ADE80]" />
             ) : (
               <Save className="w-3.5 h-3.5" />
             )}
@@ -236,40 +236,40 @@ export const ConceptControls: React.FC<ConceptControlsProps> = ({
         </div>
 
         {conceptError && (
-          <div className="text-xs text-[#B91C1C] bg-[#FEF2F2] border border-[#FECACA] rounded-lg px-3.5 py-2.5">
+          <div className="text-xs text-[#FCA5A5] bg-[#450A0A]/45 border border-[#991B1B]/60 rounded-lg px-3.5 py-2.5">
             {conceptError}
           </div>
         )}
 
         {/* 3-Era Fusion Breakdown */}
-        <div className="grid grid-cols-1 md:grid-cols-3 divide-y divide-[#ECECE7] md:divide-y-0 md:gap-5 pt-3 sm:pt-4 border-t border-[#ECECE7]">
+        <div className="grid grid-cols-1 md:grid-cols-3 divide-y divide-[#1F232B] md:divide-y-0 md:gap-5 pt-3 sm:pt-4 border-t border-[#1F232B]">
           <div className="pb-3 md:pb-0">
-            <h3 className="text-xs font-semibold text-[#111113]">01. Clássico</h3>
-            <p className="text-xs text-[#52525B] leading-relaxed mt-1.5">
+            <h3 className="text-xs font-semibold text-[#F4F5F7]">01. Clássico</h3>
+            <p className="text-xs text-[#A1A7B4] leading-relaxed mt-1.5">
               {concept.fusion.classico}
             </p>
           </div>
-          <div className="py-3 md:py-0 md:border-l md:border-[#ECECE7] md:pl-5">
-            <h3 className="text-xs font-semibold text-[#111113]">02. Atual</h3>
-            <p className="text-xs text-[#52525B] leading-relaxed mt-1.5">
+          <div className="py-3 md:py-0 md:border-l md:border-[#1F232B] md:pl-5">
+            <h3 className="text-xs font-semibold text-[#F4F5F7]">02. Atual</h3>
+            <p className="text-xs text-[#A1A7B4] leading-relaxed mt-1.5">
               {concept.fusion.atual}
             </p>
           </div>
-          <div className="pt-3 md:pt-0 md:border-l md:border-[#ECECE7] md:pl-5">
-            <h3 className="text-xs font-semibold text-[#111113]">03. Futurista</h3>
-            <p className="text-xs text-[#52525B] leading-relaxed mt-1.5">
+          <div className="pt-3 md:pt-0 md:border-l md:border-[#1F232B] md:pl-5">
+            <h3 className="text-xs font-semibold text-[#F4F5F7]">03. Futurista</h3>
+            <p className="text-xs text-[#A1A7B4] leading-relaxed mt-1.5">
               {concept.fusion.futurista}
             </p>
           </div>
         </div>
 
         {/* Kit Edition Presets (Tradicional, All-Black, All-White, Retrô, Futurista) */}
-        <div className="pt-5 border-t border-[#ECECE7] flex flex-col gap-4">
+        <div className="pt-5 border-t border-[#1F232B] flex flex-col gap-4">
           <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center justify-between gap-3">
-            <h3 className="font-display text-base font-semibold text-[#111113]">
+            <h3 className="font-display text-base font-semibold text-[#F4F5F7]">
               Edição, Molde 2D & Escudo Oficial
             </h3>
-            <div className="flex items-center gap-1 p-1 bg-[#F4F4F0] rounded-xl sm:rounded-lg overflow-x-auto no-scrollbar max-w-full">
+            <div className="flex items-center gap-1 p-1 bg-[#101217] border border-[#222630] rounded-xl sm:rounded-lg overflow-x-auto no-scrollbar max-w-full">
               {EDITION_OPTIONS.map((ed) => {
                 const active = concept.kitEdition === ed.value;
                 return (
@@ -279,8 +279,8 @@ export const ConceptControls: React.FC<ConceptControlsProps> = ({
                     onClick={() => onApplyKitEdition(ed.value)}
                     className={`px-3 sm:px-2.5 min-h-[38px] sm:min-h-0 py-1.5 sm:py-1 text-xs font-medium rounded-lg sm:rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                       active
-                        ? 'bg-white text-[#111113] shadow-xs'
-                        : 'text-[#52525B] hover:text-[#111113]'
+                        ? 'bg-[#232732] text-[#F4F5F7]'
+                        : 'text-[#8E95A3] hover:text-[#F4F5F7]'
                     }`}
                   >
                     {ed.label}
@@ -294,10 +294,10 @@ export const ConceptControls: React.FC<ConceptControlsProps> = ({
           <div className="flex flex-col gap-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-col">
-                <span className="text-xs font-semibold text-[#111113]">
+                <span className="text-xs font-semibold text-[#F4F5F7]">
                   Templates Oficiais (Adidas · Nike · Puma)
                 </span>
-                <span className="text-[11px] text-[#6B6B72]">
+                <span className="text-[11px] text-[#8E95A3]">
                   Recortes, proporções e golas fiéis aos moldes originais sem distorção
                 </span>
               </div>
@@ -305,7 +305,7 @@ export const ConceptControls: React.FC<ConceptControlsProps> = ({
                 <button
                   type="button"
                   onClick={() => onUpdateConcept({ templateId: 'custom' })}
-                  className="text-[11px] font-medium text-[#2563EB] hover:underline cursor-pointer"
+                  className="text-[11px] font-medium text-[#60A5FA] hover:underline cursor-pointer"
                 >
                   Desbloquear cortes (Livre)
                 </button>
@@ -318,19 +318,19 @@ export const ConceptControls: React.FC<ConceptControlsProps> = ({
                 onClick={() => onUpdateConcept({ templateId: 'custom' })}
                 className={`group flex flex-col justify-between text-left rounded-xl border p-2.5 transition-all cursor-pointer ${
                   !usingProTemplate
-                    ? 'border-[#111113] bg-[#F8F8F6] ring-1 ring-[#111113]'
-                    : 'border-[#E4E4E0] bg-white hover:border-[#A1A1AA]'
+                    ? 'border-[#F4F5F7] bg-[#1C1F26] ring-1 ring-[#F4F5F7]/70'
+                    : 'border-[#262A33] bg-[#101217] hover:border-[#3D4454]'
                 }`}
               >
-                <div className="w-full aspect-[4/3] rounded-lg bg-[#F4F4F0] border border-[#E4E4E0]/80 flex flex-col items-center justify-center gap-1.5 text-[#52525B]">
+                <div className="w-full aspect-[4/3] rounded-lg bg-[#1A1D24] border border-[#262A33] flex flex-col items-center justify-center gap-1.5 text-[#A1A7B4]">
                   <Sliders className="w-5 h-5" />
                   <span className="text-[10px] font-medium">Cortes Livres</span>
                 </div>
                 <div className="mt-2">
-                  <div className="text-xs font-semibold text-[#111113] leading-tight">
+                  <div className="text-xs font-semibold text-[#F4F5F7] leading-tight">
                     Molde Livre
                   </div>
-                  <div className="text-[10px] text-[#6B6B72] leading-tight mt-0.5">
+                  <div className="text-[10px] text-[#8E95A3] leading-tight mt-0.5">
                     Personalizar gola e laterais
                   </div>
                 </div>
@@ -350,11 +350,11 @@ export const ConceptControls: React.FC<ConceptControlsProps> = ({
                     }
                     className={`group flex flex-col justify-between text-left rounded-xl border p-2 transition-all cursor-pointer ${
                       active
-                        ? 'border-[#111113] bg-[#F8F8F6] ring-1 ring-[#111113]'
-                        : 'border-[#E4E4E0] bg-white hover:border-[#A1A1AA]'
+                        ? 'border-[#F4F5F7] bg-[#1C1F26] ring-1 ring-[#F4F5F7]/70'
+                        : 'border-[#262A33] bg-[#101217] hover:border-[#3D4454]'
                     }`}
                   >
-                    <div className="w-full aspect-[4/3] rounded-lg bg-[#FAFAFA] border border-[#ECECE7] overflow-hidden flex items-center justify-center p-1">
+                    <div className="w-full aspect-[4/3] rounded-lg bg-[#EAECEF] border border-[#2C313C] overflow-hidden flex items-center justify-center p-1">
                       <img
                         src={tpl.imagePath}
                         alt={tpl.name}
@@ -364,10 +364,10 @@ export const ConceptControls: React.FC<ConceptControlsProps> = ({
                       />
                     </div>
                     <div className="mt-2 px-0.5">
-                      <div className="text-xs font-semibold text-[#111113] leading-tight truncate">
+                      <div className="text-xs font-semibold text-[#F4F5F7] leading-tight truncate">
                         {tpl.name}
                       </div>
-                      <div className="text-[10px] text-[#6B6B72] leading-tight mt-0.5 line-clamp-1">
+                      <div className="text-[10px] text-[#8E95A3] leading-tight mt-0.5 line-clamp-1">
                         {tpl.brand} · Molde travado
                       </div>
                     </div>
@@ -380,29 +380,29 @@ export const ConceptControls: React.FC<ConceptControlsProps> = ({
           {/* Structural Molde Controls (locked faithfully when an official pro template is active) */}
           {usingProTemplate && activeProTemplate ? (
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-stretch">
-              <div className="sm:col-span-2 flex items-start gap-2.5 rounded-xl bg-[#F8F8F6] border border-[#E4E4E0] px-3.5 py-2.5">
-                <Lock className="w-4 h-4 text-[#111113] shrink-0 mt-0.5" />
+              <div className="sm:col-span-2 flex items-start gap-2.5 rounded-xl bg-[#101217] border border-[#262A33] px-3.5 py-2.5">
+                <Lock className="w-4 h-4 text-[#F4F5F7] shrink-0 mt-0.5" />
                 <div className="min-w-0">
-                  <p className="text-xs font-semibold text-[#111113]">
+                  <p className="text-xs font-semibold text-[#F4F5F7]">
                     Recortes e gola travados — {activeProTemplate.name}
                   </p>
-                  <p className="text-[11px] text-[#52525B] leading-snug mt-0.5">
+                  <p className="text-[11px] text-[#A1A7B4] leading-snug mt-0.5">
                     {activeProTemplate.collarNote}. Altere cores, padronagem, escudo, patrocinador e numeração livremente abaixo.
                   </p>
                 </div>
               </div>
 
               <label className="flex flex-col gap-1.5 sm:gap-1 justify-center">
-                <span className="text-xs text-[#52525B]">Padronagem (Opcional)</span>
+                <span className="text-xs text-[#A1A7B4]">Padronagem (Opcional)</span>
                 <select
                   value={concept.patternStyle}
                   onChange={(e) =>
                     onUpdateConcept({ patternStyle: e.target.value as PatternStyle })
                   }
-                  className="min-h-[44px] sm:min-h-0 text-[15px] sm:text-xs font-medium text-[#111113] bg-[#F8F8F6] border border-[#E4E4E0] rounded-xl sm:rounded-lg px-3 sm:px-2.5 py-2"
+                  className="min-h-[44px] sm:min-h-0 text-[15px] sm:text-xs font-medium text-[#F4F5F7] bg-[#1C1F26] border border-[#2C313C] rounded-xl sm:rounded-lg px-3 sm:px-2.5 py-2 focus:outline-none focus:ring-2 focus:ring-[#3B82F6]/35"
                 >
                   {PATTERN_OPTIONS.map((opt) => (
-                    <option key={opt.value} value={opt.value}>
+                    <option key={opt.value} value={opt.value} className="bg-[#14161B] text-[#F4F5F7]">
                       {opt.label}
                     </option>
                   ))}
@@ -412,16 +412,16 @@ export const ConceptControls: React.FC<ConceptControlsProps> = ({
           ) : (
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
               <label className="flex flex-col gap-1.5 sm:gap-1">
-                <span className="text-xs text-[#52525B]">Gola Estruturada</span>
+                <span className="text-xs text-[#A1A7B4]">Gola Estruturada</span>
                 <select
                   value={concept.collarStyle}
                   onChange={(e) =>
                     onUpdateConcept({ collarStyle: e.target.value as CollarStyle })
                   }
-                  className="min-h-[44px] sm:min-h-0 text-[15px] sm:text-xs font-medium text-[#111113] bg-[#F8F8F6] border border-[#E4E4E0] rounded-xl sm:rounded-lg px-3 sm:px-2.5 py-2"
+                  className="min-h-[44px] sm:min-h-0 text-[15px] sm:text-xs font-medium text-[#F4F5F7] bg-[#1C1F26] border border-[#2C313C] rounded-xl sm:rounded-lg px-3 sm:px-2.5 py-2 focus:outline-none focus:ring-2 focus:ring-[#3B82F6]/35"
                 >
                   {COLLAR_OPTIONS.map((opt) => (
-                    <option key={opt.value} value={opt.value}>
+                    <option key={opt.value} value={opt.value} className="bg-[#14161B] text-[#F4F5F7]">
                       {opt.label}
                     </option>
                   ))}
@@ -429,16 +429,16 @@ export const ConceptControls: React.FC<ConceptControlsProps> = ({
               </label>
 
               <label className="flex flex-col gap-1.5 sm:gap-1">
-                <span className="text-xs text-[#52525B]">Recorte & Laterais</span>
+                <span className="text-xs text-[#A1A7B4]">Recorte & Laterais</span>
                 <select
                   value={concept.panelStyle}
                   onChange={(e) =>
                     onUpdateConcept({ panelStyle: e.target.value as PanelStyle })
                   }
-                  className="min-h-[44px] sm:min-h-0 text-[15px] sm:text-xs font-medium text-[#111113] bg-[#F8F8F6] border border-[#E4E4E0] rounded-xl sm:rounded-lg px-3 sm:px-2.5 py-2"
+                  className="min-h-[44px] sm:min-h-0 text-[15px] sm:text-xs font-medium text-[#F4F5F7] bg-[#1C1F26] border border-[#2C313C] rounded-xl sm:rounded-lg px-3 sm:px-2.5 py-2 focus:outline-none focus:ring-2 focus:ring-[#3B82F6]/35"
                 >
                   {PANEL_OPTIONS.map((opt) => (
-                    <option key={opt.value} value={opt.value}>
+                    <option key={opt.value} value={opt.value} className="bg-[#14161B] text-[#F4F5F7]">
                       {opt.label}
                     </option>
                   ))}
@@ -446,16 +446,16 @@ export const ConceptControls: React.FC<ConceptControlsProps> = ({
               </label>
 
               <label className="flex flex-col gap-1.5 sm:gap-1">
-                <span className="text-xs text-[#52525B]">Padronagem</span>
+                <span className="text-xs text-[#A1A7B4]">Padronagem</span>
                 <select
                   value={concept.patternStyle}
                   onChange={(e) =>
                     onUpdateConcept({ patternStyle: e.target.value as PatternStyle })
                   }
-                  className="min-h-[44px] sm:min-h-0 text-[15px] sm:text-xs font-medium text-[#111113] bg-[#F8F8F6] border border-[#E4E4E0] rounded-xl sm:rounded-lg px-3 sm:px-2.5 py-2"
+                  className="min-h-[44px] sm:min-h-0 text-[15px] sm:text-xs font-medium text-[#F4F5F7] bg-[#1C1F26] border border-[#2C313C] rounded-xl sm:rounded-lg px-3 sm:px-2.5 py-2 focus:outline-none focus:ring-2 focus:ring-[#3B82F6]/35"
                 >
                   {PATTERN_OPTIONS.map((opt) => (
-                    <option key={opt.value} value={opt.value}>
+                    <option key={opt.value} value={opt.value} className="bg-[#14161B] text-[#F4F5F7]">
                       {opt.label}
                     </option>
                   ))}
@@ -463,16 +463,16 @@ export const ConceptControls: React.FC<ConceptControlsProps> = ({
               </label>
 
               <label className="flex flex-col gap-1.5 sm:gap-1">
-                <span className="text-xs text-[#52525B]">Detalhe Esportivo</span>
+                <span className="text-xs text-[#A1A7B4]">Detalhe Esportivo</span>
                 <select
                   value={concept.detailStyle}
                   onChange={(e) =>
                     onUpdateConcept({ detailStyle: e.target.value as DetailStyle })
                   }
-                  className="min-h-[44px] sm:min-h-0 text-[15px] sm:text-xs font-medium text-[#111113] bg-[#F8F8F6] border border-[#E4E4E0] rounded-xl sm:rounded-lg px-3 sm:px-2.5 py-2"
+                  className="min-h-[44px] sm:min-h-0 text-[15px] sm:text-xs font-medium text-[#F4F5F7] bg-[#1C1F26] border border-[#2C313C] rounded-xl sm:rounded-lg px-3 sm:px-2.5 py-2 focus:outline-none focus:ring-2 focus:ring-[#3B82F6]/35"
                 >
                   {DETAIL_OPTIONS.map((opt) => (
-                    <option key={opt.value} value={opt.value}>
+                    <option key={opt.value} value={opt.value} className="bg-[#14161B] text-[#F4F5F7]">
                       {opt.label}
                     </option>
                   ))}
@@ -484,8 +484,8 @@ export const ConceptControls: React.FC<ConceptControlsProps> = ({
           {/* Official Crest Position, Color Mode & Custom Crest Upload */}
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div className="flex flex-col gap-1.5 sm:gap-1">
-              <span className="text-xs text-[#52525B]">Posição do Escudo</span>
-              <div className="grid grid-cols-2 gap-1 p-1 bg-[#F4F4F0] rounded-xl sm:rounded-lg">
+              <span className="text-xs text-[#A1A7B4]">Posição do Escudo</span>
+              <div className="grid grid-cols-2 gap-1 p-1 bg-[#101217] border border-[#222630] rounded-xl sm:rounded-lg">
                 {(
                   [
                     ['left', 'Peito Esquerdo'],
@@ -498,8 +498,8 @@ export const ConceptControls: React.FC<ConceptControlsProps> = ({
                     onClick={() => onUpdateConcept({ crestPosition: pos })}
                     className={`px-2 min-h-[38px] sm:min-h-0 py-1.5 text-xs font-medium rounded-lg sm:rounded-md transition-colors whitespace-nowrap cursor-pointer ${
                       concept.crestPosition === pos
-                        ? 'bg-white text-[#111113] shadow-xs'
-                        : 'text-[#52525B] hover:text-[#111113]'
+                        ? 'bg-[#232732] text-[#F4F5F7]'
+                        : 'text-[#8E95A3] hover:text-[#F4F5F7]'
                     }`}
                   >
                     {label}
@@ -509,16 +509,16 @@ export const ConceptControls: React.FC<ConceptControlsProps> = ({
             </div>
 
             <label className="flex flex-col gap-1.5 sm:gap-1">
-              <span className="text-xs text-[#52525B]">Cor do Escudo</span>
+              <span className="text-xs text-[#A1A7B4]">Cor do Escudo</span>
               <select
                 value={concept.crestColorMode}
                 onChange={(e) =>
                   onUpdateConcept({ crestColorMode: e.target.value as CrestColorMode })
                 }
-                className="min-h-[44px] sm:min-h-0 text-[15px] sm:text-xs font-medium text-[#111113] bg-[#F8F8F6] border border-[#E4E4E0] rounded-xl sm:rounded-lg px-3 sm:px-2.5 py-2"
+                className="min-h-[44px] sm:min-h-0 text-[15px] sm:text-xs font-medium text-[#F4F5F7] bg-[#1C1F26] border border-[#2C313C] rounded-xl sm:rounded-lg px-3 sm:px-2.5 py-2 focus:outline-none focus:ring-2 focus:ring-[#3B82F6]/35"
               >
                 {CREST_COLOR_OPTIONS.map((opt) => (
-                  <option key={opt.value} value={opt.value}>
+                  <option key={opt.value} value={opt.value} className="bg-[#14161B] text-[#F4F5F7]">
                     {opt.label}
                   </option>
                 ))}
@@ -526,7 +526,7 @@ export const ConceptControls: React.FC<ConceptControlsProps> = ({
             </label>
 
             <div className="flex flex-col gap-1.5 sm:gap-1">
-              <span className="text-xs text-[#52525B]">Escudo Personalizado (Opcional)</span>
+              <span className="text-xs text-[#A1A7B4]">Escudo Personalizado (Opcional)</span>
               <div className="flex items-center gap-1.5">
                 <input
                   ref={fileInputRef}
@@ -538,7 +538,7 @@ export const ConceptControls: React.FC<ConceptControlsProps> = ({
                 <button
                   type="button"
                   onClick={() => fileInputRef.current?.click()}
-                  className="flex-1 min-h-[44px] sm:min-h-0 inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-medium text-[#111113] bg-[#F4F4F0] hover:bg-[#EAEAE4] rounded-xl sm:rounded-lg transition-colors whitespace-nowrap cursor-pointer"
+                  className="flex-1 min-h-[44px] sm:min-h-0 inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-medium text-[#F4F5F7] bg-[#1C1F26] hover:bg-[#252A34] border border-[#2C313C] rounded-xl sm:rounded-lg transition-colors whitespace-nowrap cursor-pointer"
                 >
                   <Upload className="w-3.5 h-3.5" />
                   {hasCustomCrest ? 'Trocar PNG' : 'Enviar PNG'}
@@ -547,7 +547,7 @@ export const ConceptControls: React.FC<ConceptControlsProps> = ({
                   <button
                     type="button"
                     onClick={onResetCustomCrest}
-                    className="min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 inline-flex items-center justify-center p-2 text-[#52525B] hover:text-[#111113] bg-[#F4F4F0] rounded-xl sm:rounded-lg cursor-pointer"
+                    className="min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 inline-flex items-center justify-center p-2 text-[#A1A7B4] hover:text-[#F4F5F7] bg-[#1C1F26] border border-[#2C313C] rounded-xl sm:rounded-lg cursor-pointer"
                     title="Voltar ao escudo oficial"
                   >
                     <RotateCcw className="w-3.5 h-3.5" />
@@ -560,29 +560,29 @@ export const ConceptControls: React.FC<ConceptControlsProps> = ({
           {/* Front Sponsor Text, Back Name (Player/Club) & Back Number */}
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <label className="flex flex-col gap-1.5 sm:gap-1">
-              <span className="text-xs text-[#52525B]">Nome na Frente (Patrocinador)</span>
+              <span className="text-xs text-[#A1A7B4]">Nome na Frente (Patrocinador)</span>
               <input
                 type="text"
                 maxLength={24}
                 value={concept.chestWordmark}
                 onChange={(e) => onUpdateConcept({ chestWordmark: e.target.value })}
-                className="min-h-[44px] sm:min-h-0 text-[15px] sm:text-xs font-medium text-[#111113] bg-[#F8F8F6] border border-[#E4E4E0] rounded-xl sm:rounded-lg px-3 py-2"
+                className="min-h-[44px] sm:min-h-0 text-[15px] sm:text-xs font-medium text-[#F4F5F7] bg-[#1C1F26] border border-[#2C313C] rounded-xl sm:rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-[#3B82F6]/35"
               />
             </label>
 
             <label className="flex flex-col gap-1.5 sm:gap-1">
-              <span className="text-xs text-[#52525B]">Nome nas Costas (Jogador/Clube)</span>
+              <span className="text-xs text-[#A1A7B4]">Nome nas Costas (Jogador/Clube)</span>
               <input
                 type="text"
                 maxLength={24}
                 value={concept.backName}
                 onChange={(e) => onUpdateConcept({ backName: e.target.value })}
-                className="min-h-[44px] sm:min-h-0 text-[15px] sm:text-xs font-medium text-[#111113] bg-[#F8F8F6] border border-[#E4E4E0] rounded-xl sm:rounded-lg px-3 py-2"
+                className="min-h-[44px] sm:min-h-0 text-[15px] sm:text-xs font-medium text-[#F4F5F7] bg-[#1C1F26] border border-[#2C313C] rounded-xl sm:rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-[#3B82F6]/35"
               />
             </label>
 
             <label className="flex flex-col gap-1.5 sm:gap-1">
-              <span className="text-xs text-[#52525B]">Número nas Costas</span>
+              <span className="text-xs text-[#A1A7B4]">Número nas Costas</span>
               <input
                 type="text"
                 inputMode="numeric"
@@ -591,7 +591,7 @@ export const ConceptControls: React.FC<ConceptControlsProps> = ({
                 onChange={(e) =>
                   onUpdateConcept({ backNumber: e.target.value.replace(/[^0-9]/g, '') })
                 }
-                className="min-h-[44px] sm:min-h-0 text-[15px] sm:text-xs font-mono font-medium text-[#111113] bg-[#F8F8F6] border border-[#E4E4E0] rounded-xl sm:rounded-lg px-3 py-2 tabular-nums"
+                className="min-h-[44px] sm:min-h-0 text-[15px] sm:text-xs font-mono font-medium text-[#F4F5F7] bg-[#1C1F26] border border-[#2C313C] rounded-xl sm:rounded-lg px-3 py-2 tabular-nums focus:outline-none focus:ring-2 focus:ring-[#3B82F6]/35"
               />
             </label>
           </div>
@@ -599,16 +599,16 @@ export const ConceptControls: React.FC<ConceptControlsProps> = ({
           {/* Shared Front/Back Name Font + Separate Back Number Font */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <label className="flex flex-col gap-1.5 sm:gap-1">
-              <span className="text-xs text-[#52525B]">Fonte dos Nomes (Frente & Costas)</span>
+              <span className="text-xs text-[#A1A7B4]">Fonte dos Nomes (Frente & Costas)</span>
               <select
                 value={concept.fontStyle ?? 'retro-arch-serif'}
                 onChange={(e) =>
                   onUpdateConcept({ fontStyle: e.target.value as FontStyle })
                 }
-                className="min-h-[44px] sm:min-h-0 text-[15px] sm:text-xs font-medium text-[#111113] bg-[#F8F8F6] border border-[#E4E4E0] rounded-xl sm:rounded-lg px-3 sm:px-2.5 py-2"
+                className="min-h-[44px] sm:min-h-0 text-[15px] sm:text-xs font-medium text-[#F4F5F7] bg-[#1C1F26] border border-[#2C313C] rounded-xl sm:rounded-lg px-3 sm:px-2.5 py-2 focus:outline-none focus:ring-2 focus:ring-[#3B82F6]/35"
               >
                 {FONT_OPTIONS.map((opt) => (
-                  <option key={opt.value} value={opt.value}>
+                  <option key={opt.value} value={opt.value} className="bg-[#14161B] text-[#F4F5F7]">
                     {opt.label}
                   </option>
                 ))}
@@ -616,16 +616,16 @@ export const ConceptControls: React.FC<ConceptControlsProps> = ({
             </label>
 
             <label className="flex flex-col gap-1.5 sm:gap-1">
-              <span className="text-xs text-[#52525B]">Fonte do Número (Costas)</span>
+              <span className="text-xs text-[#A1A7B4]">Fonte do Número (Costas)</span>
               <select
                 value={concept.numberFontStyle ?? 'auto'}
                 onChange={(e) =>
                   onUpdateConcept({ numberFontStyle: e.target.value as NumberFontStyle })
                 }
-                className="min-h-[44px] sm:min-h-0 text-[15px] sm:text-xs font-medium text-[#111113] bg-[#F8F8F6] border border-[#E4E4E0] rounded-xl sm:rounded-lg px-3 sm:px-2.5 py-2"
+                className="min-h-[44px] sm:min-h-0 text-[15px] sm:text-xs font-medium text-[#F4F5F7] bg-[#1C1F26] border border-[#2C313C] rounded-xl sm:rounded-lg px-3 sm:px-2.5 py-2 focus:outline-none focus:ring-2 focus:ring-[#3B82F6]/35"
               >
                 {NUMBER_FONT_OPTIONS.map((opt) => (
-                  <option key={opt.value} value={opt.value}>
+                  <option key={opt.value} value={opt.value} className="bg-[#14161B] text-[#F4F5F7]">
                     {opt.label}
                   </option>
                 ))}
@@ -646,19 +646,19 @@ export const ConceptControls: React.FC<ConceptControlsProps> = ({
             ).map(([key, label]) => (
               <label
                 key={key}
-                className="flex items-center gap-2.5 sm:gap-2 p-2 sm:p-0 bg-[#F8F8F6] sm:bg-transparent border border-[#E4E4E0] sm:border-0 rounded-xl sm:rounded-none cursor-pointer min-h-[48px] sm:min-h-0"
+                className="flex items-center gap-2.5 sm:gap-2 p-2 sm:p-0 bg-[#1C1F26] sm:bg-transparent border border-[#2C313C] sm:border-0 rounded-xl sm:rounded-none cursor-pointer min-h-[48px] sm:min-h-0"
               >
                 <input
                   type="color"
                   value={concept.palette[key]}
                   onChange={(e) => onUpdatePalette(key, e.target.value)}
-                  className="w-8 h-8 sm:w-7 sm:h-7 rounded-lg sm:rounded-md border border-black/15 cursor-pointer bg-transparent p-0 shrink-0"
+                  className="w-8 h-8 sm:w-7 sm:h-7 rounded-lg sm:rounded-md border border-white/20 cursor-pointer bg-transparent p-0 shrink-0"
                 />
                 <div className="flex flex-col min-w-0">
-                  <span className="text-xs sm:text-[11px] font-medium text-[#111113] leading-tight">
+                  <span className="text-xs sm:text-[11px] font-medium text-[#F4F5F7] leading-tight">
                     {label}
                   </span>
-                  <span className="text-[11px] sm:text-[10px] font-mono text-[#6B6B72] uppercase">
+                  <span className="text-[11px] sm:text-[10px] font-mono text-[#8E95A3] uppercase">
                     {concept.palette[key]}
                   </span>
                 </div>
@@ -673,14 +673,14 @@ export const ConceptControls: React.FC<ConceptControlsProps> = ({
       {showScript && (
       <section
         id="roteiro"
-        className="bg-white border border-[#E4E4E0] rounded-2xl p-4 sm:p-6 flex flex-col gap-5"
+        className="bg-[#14161B] border border-[#262A33] rounded-2xl p-4 sm:p-6 flex flex-col gap-5"
       >
         <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-start justify-between gap-3">
           <div>
-            <h2 className="font-display text-lg font-semibold text-[#111113]">
+            <h2 className="font-display text-lg font-semibold text-[#F4F5F7]">
               Narrativa & Voz em Sincronia
             </h2>
-            <p className="text-xs text-[#6B6B72] mt-0.5">
+            <p className="text-xs text-[#8E95A3] mt-0.5">
               Roteiro único para cada camisa, sincronizado com os 5 atos do vídeo (abertura, molde, cores, escudo e reveal)
             </p>
           </div>
@@ -689,7 +689,7 @@ export const ConceptControls: React.FC<ConceptControlsProps> = ({
         {/* Row 1: Narrative Style Selector + New AI Narrative */}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
           <div className="flex flex-col gap-1.5">
-            <span className="text-xs font-medium text-[#52525B]">Estilo da Narrativa</span>
+            <span className="text-xs font-medium text-[#A1A7B4]">Estilo da Narrativa</span>
             <div className="flex flex-col sm:flex-row gap-2">
               <select
                 value={narrativeStyle}
@@ -697,11 +697,11 @@ export const ConceptControls: React.FC<ConceptControlsProps> = ({
                   onNarrativeStyleChange(e.target.value as NarrativeStylePreference)
                 }
                 aria-label="Selecionar estilo da narrativa"
-                className="flex-1 min-h-[44px] sm:min-h-0 text-[15px] sm:text-xs font-medium text-[#111113] bg-[#F8F8F6] border border-[#E4E4E0] rounded-xl sm:rounded-lg px-3 sm:px-2.5 py-2"
+                className="flex-1 min-h-[44px] sm:min-h-0 text-[15px] sm:text-xs font-medium text-[#F4F5F7] bg-[#1C1F26] border border-[#2C313C] rounded-xl sm:rounded-lg px-3 sm:px-2.5 py-2 focus:outline-none focus:ring-2 focus:ring-[#3B82F6]/35"
               >
-                <option value="auto">Automático (Sempre diferente)</option>
+                <option value="auto" className="bg-[#14161B] text-[#F4F5F7]">Automático (Sempre diferente)</option>
                 {NARRATIVE_STYLE_OPTIONS.map((opt) => (
-                  <option key={opt.value} value={opt.value}>
+                  <option key={opt.value} value={opt.value} className="bg-[#14161B] text-[#F4F5F7]">
                     {opt.label}
                   </option>
                 ))}
@@ -711,25 +711,25 @@ export const ConceptControls: React.FC<ConceptControlsProps> = ({
                 type="button"
                 onClick={onRegenerateScript}
                 disabled={isGeneratingScript || isGeneratingNarration}
-                className="min-h-[44px] sm:min-h-0 inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-[#111113] bg-[#F4F4F0] hover:bg-[#EAEAE4] border border-[#E4E4E0] active:scale-[0.98] rounded-xl sm:rounded-lg transition-all whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
+                className="min-h-[44px] sm:min-h-0 inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-[#F4F5F7] bg-[#1C1F26] hover:bg-[#252A34] border border-[#2C313C] active:scale-[0.98] rounded-xl sm:rounded-lg transition-all whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
               >
-                <Sparkles className={`w-3.5 h-3.5 text-[#2563EB] ${isGeneratingScript ? 'animate-spin' : ''}`} />
+                <Sparkles className={`w-3.5 h-3.5 text-[#60A5FA] ${isGeneratingScript ? 'animate-spin' : ''}`} />
                 {isGeneratingScript ? 'Criando roteiro...' : 'Nova Narrativa IA'}
               </button>
             </div>
           </div>
 
           <div className="flex flex-col gap-1.5">
-            <span className="text-xs font-medium text-[#52525B]">Voz de Estúdio</span>
+            <span className="text-xs font-medium text-[#A1A7B4]">Voz de Estúdio</span>
             <div className="flex flex-col sm:flex-row gap-2">
               <select
                 value={narrationVoice}
                 onChange={(e) => onNarrationVoiceChange(e.target.value as NarrationVoice)}
                 aria-label="Selecionar voz da narração"
-                className="flex-1 min-h-[44px] sm:min-h-0 text-[15px] sm:text-xs font-medium text-[#111113] bg-[#F8F8F6] border border-[#E4E4E0] rounded-xl sm:rounded-lg px-3 sm:px-2.5 py-2"
+                className="flex-1 min-h-[44px] sm:min-h-0 text-[15px] sm:text-xs font-medium text-[#F4F5F7] bg-[#1C1F26] border border-[#2C313C] rounded-xl sm:rounded-lg px-3 sm:px-2.5 py-2 focus:outline-none focus:ring-2 focus:ring-[#3B82F6]/35"
               >
                 {VOICE_OPTIONS.map((opt) => (
-                  <option key={opt.value} value={opt.value}>
+                  <option key={opt.value} value={opt.value} className="bg-[#14161B] text-[#F4F5F7]">
                     {opt.label}
                   </option>
                 ))}
@@ -739,7 +739,7 @@ export const ConceptControls: React.FC<ConceptControlsProps> = ({
                 type="button"
                 onClick={onGenerateNarration}
                 disabled={isGeneratingNarration || isGeneratingScript}
-                className="min-h-[44px] sm:min-h-0 inline-flex items-center justify-center gap-2 px-4 py-2 text-xs font-semibold text-white bg-[#111113] hover:bg-[#27272A] active:scale-[0.98] rounded-xl sm:rounded-lg transition-all whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
+                className="min-h-[44px] sm:min-h-0 inline-flex items-center justify-center gap-2 px-4 py-2 text-xs font-semibold text-[#0B0C0F] bg-[#F4F5F7] hover:bg-white active:scale-[0.98] rounded-xl sm:rounded-lg transition-all whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
               >
                 <Mic className={`w-3.5 h-3.5 ${isGeneratingNarration ? 'animate-pulse' : ''}`} />
                 {isGeneratingNarration
@@ -758,14 +758,14 @@ export const ConceptControls: React.FC<ConceptControlsProps> = ({
             value={concept.narrationScript}
             onChange={(e) => onUpdateConcept({ narrationScript: e.target.value })}
             aria-label="Roteiro da narração do vídeo"
-            className="w-full text-[15px] sm:text-sm text-[#111113] leading-relaxed bg-[#F8F8F6] border border-[#E4E4E0] rounded-xl p-3.5 focus:outline-none focus:ring-2 focus:ring-[#2563EB]/25"
+            className="w-full text-[15px] sm:text-sm text-[#F4F5F7] leading-relaxed bg-[#1C1F26] border border-[#2C313C] rounded-xl p-3.5 focus:outline-none focus:ring-2 focus:ring-[#3B82F6]/35"
           />
 
-          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#6B6B72]">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#8E95A3]">
             <span>
               {activeNarrativeLabel ? `Abordagem atual: ${activeNarrativeLabel}` : 'Roteiro personalizado'}
             </span>
-            <span className={isIdealSync ? 'text-[#52525B] tabular-nums' : 'text-[#B45309] font-medium tabular-nums'}>
+            <span className={isIdealSync ? 'text-[#A1A7B4] tabular-nums' : 'text-[#FCD34D] font-medium tabular-nums'}>
               {scriptWords} palavras · ~{estNarrationSec}s{' '}
               {isIdealSync
                 ? '(ideal p/ vídeo de 20–25s)'
@@ -776,27 +776,27 @@ export const ConceptControls: React.FC<ConceptControlsProps> = ({
           </div>
         </div>
 
-        {scriptError && <p className="text-xs text-[#B91C1C]">{scriptError}</p>}
-        {narrationError && <p className="text-xs text-[#B91C1C]">{narrationError}</p>}
+        {scriptError && <p className="text-xs text-[#FCA5A5]">{scriptError}</p>}
+        {narrationError && <p className="text-xs text-[#FCA5A5]">{narrationError}</p>}
 
         {/* Social Media Caption Ready to Post */}
-        <div className="pt-4 border-t border-[#ECECE7] flex flex-col gap-2.5">
+        <div className="pt-4 border-t border-[#1F232B] flex flex-col gap-2.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="text-xs font-semibold text-[#111113]">
+            <span className="text-xs font-semibold text-[#F4F5F7]">
               Legenda pronta para Instagram, TikTok, Shorts e Facebook
             </span>
             <button
               type="button"
               onClick={handleCopyCaption}
-              className="inline-flex items-center gap-1.5 min-h-[38px] sm:min-h-0 px-2.5 sm:px-0 text-xs font-medium text-[#2563EB] bg-[#2563EB]/8 sm:bg-transparent rounded-lg sm:rounded-none hover:underline whitespace-nowrap shrink-0 cursor-pointer"
+              className="inline-flex items-center gap-1.5 min-h-[38px] sm:min-h-0 px-2.5 sm:px-0 text-xs font-medium text-[#60A5FA] bg-[#2563EB]/15 sm:bg-transparent rounded-lg sm:rounded-none hover:underline whitespace-nowrap shrink-0 cursor-pointer"
             >
               {copiedSocial ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
               {copiedSocial ? 'Copiado' : 'Copiar legenda'}
             </button>
           </div>
-          <p className="text-xs text-[#52525B] leading-relaxed">
+          <p className="text-xs text-[#A1A7B4] leading-relaxed">
             {concept.socialCaption}{' '}
-            <span className="text-[#2563EB] font-medium">{concept.hashtags.join(' ')}</span>
+            <span className="text-[#60A5FA] font-medium">{concept.hashtags.join(' ')}</span>
           </p>
         </div>
       </section>

@@ -196,9 +196,9 @@ function getMetricDeltaFromPoint(
 
 function getDeltaColorClass(delta: number | null | undefined): string {
   if (delta === null || delta === undefined || !Number.isFinite(delta) || delta === 0) {
-    return 'text-[#71717A]';
+    return 'text-[#8E95A3]';
   }
-  return delta > 0 ? 'text-[#15803D]' : 'text-[#B91C1C]';
+  return delta > 0 ? 'text-[#4ADE80]' : 'text-[#F87171]';
 }
 
 const DailyEvolutionPanel: React.FC<{
@@ -272,18 +272,18 @@ const DailyEvolutionPanel: React.FC<{
   return (
     <section
       aria-label="Evolução diária das redes sociais"
-      className="mb-6 bg-white border border-[#E4E4E0] rounded-2xl overflow-hidden"
+      className="mb-6 bg-[#14161B] border border-[#262A33] rounded-2xl overflow-hidden"
     >
       {/* Top Bar */}
-      <div className="px-4 sm:px-5 py-4 border-b border-[#ECECE7] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      <div className="px-4 sm:px-5 py-4 border-b border-[#1F232B] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
           <div className="flex items-center gap-2">
-            <CalendarDays className="w-4 h-4 text-[#111113] shrink-0" />
-            <h2 className="font-display text-base sm:text-lg font-bold tracking-tight text-[#111113]">
+            <CalendarDays className="w-4 h-4 text-[#F4F5F7] shrink-0" />
+            <h2 className="font-display text-base sm:text-lg font-bold tracking-tight text-[#F4F5F7]">
               Evolução Diária vs. Dia Anterior
             </h2>
           </div>
-          <p className="text-xs text-[#6B6B72] mt-0.5 tabular-nums">
+          <p className="text-xs text-[#8E95A3] mt-0.5 tabular-nums">
             {hasMultiDayComparison
               ? `Comparativo de hoje (${formatShortBrDate(dailyEvolution.todayDate)}) frente ao registro anterior por rede social`
               : `Base de hoje (${formatShortBrDate(dailyEvolution.todayDate)}) registrada — a variação diária em relação ao dia anterior aparece automaticamente a partir de amanhã`}
@@ -294,7 +294,7 @@ const DailyEvolutionPanel: React.FC<{
         <div
           role="tablist"
           aria-label="Métrica de evolução diária"
-          className="inline-grid grid-cols-3 gap-1 p-1 bg-[#F4F4F0] border border-[#E4E4E0] rounded-xl self-start sm:self-auto"
+          className="inline-grid grid-cols-3 gap-1 p-1 bg-[#101217] border border-[#222630] rounded-xl self-start sm:self-auto"
         >
           {(['views', 'followers', 'videos'] as EvolutionMetricKey[]).map((metricKey) => {
             const active = selectedMetric === metricKey;
@@ -307,8 +307,8 @@ const DailyEvolutionPanel: React.FC<{
                 onClick={() => setSelectedMetric(metricKey)}
                 className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-all cursor-pointer whitespace-nowrap ${
                   active
-                    ? 'bg-[#111113] text-white'
-                    : 'text-[#52525B] hover:text-[#111113]'
+                    ? 'bg-[#232732] text-[#F4F5F7]'
+                    : 'text-[#8E95A3] hover:text-[#F4F5F7]'
                 }`}
               >
                 {METRIC_LABELS[metricKey]}
@@ -319,7 +319,7 @@ const DailyEvolutionPanel: React.FC<{
       </div>
 
       {/* 3-Column Network Daily Delta Summary */}
-      <div className="grid grid-cols-1 md:grid-cols-3 divide-y md:divide-y-0 md:divide-x divide-[#ECECE7]">
+      <div className="grid grid-cols-1 md:grid-cols-3 divide-y md:divide-y-0 md:divide-x divide-[#1F232B]">
         {platforms.map((platform) => {
           const meta = PLATFORM_META[platform];
           const evo = dailyEvolution[platform];
@@ -356,22 +356,22 @@ const DailyEvolutionPanel: React.FC<{
                     style={{ backgroundColor: meta.accentHex }}
                     aria-hidden="true"
                   />
-                  <span className="text-xs font-bold text-[#111113] truncate">
+                  <span className="text-xs font-bold text-[#F4F5F7] truncate">
                     {meta.label}
                   </span>
                   {profile.connected && profile.handle && (
-                    <span className="text-[11px] text-[#71717A] truncate">
+                    <span className="text-[11px] text-[#8E95A3] truncate">
                       {profile.handle}
                     </span>
                   )}
                 </div>
-                <span className="text-[11px] text-[#71717A] tabular-nums whitespace-nowrap shrink-0">
+                <span className="text-[11px] text-[#8E95A3] tabular-nums whitespace-nowrap shrink-0">
                   {comparisonLabel}
                 </span>
               </div>
 
               {!evo.connected ? (
-                <p className="text-xs text-[#71717A] py-2">
+                <p className="text-xs text-[#8E95A3] py-2">
                   Conta não conectada — conecte na aba Publicar para acompanhar a evolução diária.
                 </p>
               ) : (
@@ -392,7 +392,7 @@ const DailyEvolutionPanel: React.FC<{
                           {formatSignedDelta(activeDelta)}
                         </span>
                       ) : (
-                        <span className="font-display text-2xl font-bold tracking-tight text-[#111113] tabular-nums">
+                        <span className="font-display text-2xl font-bold tracking-tight text-[#F4F5F7] tabular-nums">
                           {formatCompactCount(currentTotal)}
                         </span>
                       )}
@@ -407,15 +407,15 @@ const DailyEvolutionPanel: React.FC<{
                       )}
                     </div>
 
-                    <div className="text-right text-[11px] text-[#52525B] tabular-nums shrink-0">
+                    <div className="text-right text-[11px] text-[#A1A7B4] tabular-nums shrink-0">
                       <div>
                         Hoje:{' '}
-                        <span className="font-semibold text-[#111113]">
+                        <span className="font-semibold text-[#F4F5F7]">
                           {formatCompactCount(currentTotal)}
                         </span>
                       </div>
                       {prevTotal !== null && (
-                        <div className="text-[#71717A]">
+                        <div className="text-[#8E95A3]">
                           Ant.: {formatCompactCount(prevTotal)}
                         </div>
                       )}
@@ -423,7 +423,7 @@ const DailyEvolutionPanel: React.FC<{
                   </div>
 
                   {/* Compact cross-metric daily deltas */}
-                  <div className="pt-2 mt-0.5 border-t border-[#F1F1ED] flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] tabular-nums text-[#52525B]">
+                  <div className="pt-2 mt-0.5 border-t border-[#1F232B] flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] tabular-nums text-[#A1A7B4]">
                     <span>
                       {meta.followersLabel}:{' '}
                       <strong className={getDeltaColorClass(evo.deltas.followers)}>
@@ -458,16 +458,16 @@ const DailyEvolutionPanel: React.FC<{
 
       {/* Daily Chart + Day-by-Day Table */}
       {timelineDates.length > 0 && (
-        <div className="border-t border-[#ECECE7] bg-[#FAF9F7] px-4 sm:px-5 py-4 flex flex-col gap-4">
+        <div className="border-t border-[#1F232B] bg-[#101217] px-4 sm:px-5 py-4 flex flex-col gap-4">
           {/* Grouped Bar Visualization */}
           <div className="flex flex-col gap-2">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-xs font-semibold text-[#111113]">
+              <span className="text-xs font-semibold text-[#F4F5F7]">
                 {chartData.useDeltas
                   ? `Ganho diário de ${METRIC_LABELS[selectedMetric].toLowerCase()} por rede (últimos ${chartData.rows.length} dias)`
                   : `Registro inicial de ${METRIC_LABELS[selectedMetric].toLowerCase()} por rede`}
               </span>
-              <div className="flex items-center gap-3 text-[11px] text-[#52525B]">
+              <div className="flex items-center gap-3 text-[11px] text-[#A1A7B4]">
                 {platforms.map((p) => (
                   <span key={p} className="inline-flex items-center gap-1.5">
                     <span
@@ -480,7 +480,7 @@ const DailyEvolutionPanel: React.FC<{
               </div>
             </div>
 
-            <div className="bg-white border border-[#ECECE7] rounded-xl p-3 sm:p-4">
+            <div className="bg-[#14161B] border border-[#262A33] rounded-xl p-3 sm:p-4">
               <div className="grid gap-2 items-end h-[126px]" style={{ gridTemplateColumns: `repeat(${chartData.rows.length}, minmax(0, 1fr))` }}>
                 {chartData.rows.map((row) => (
                   <div key={row.date} className="flex flex-col items-center justify-end h-full gap-1.5 min-w-0">
@@ -491,7 +491,7 @@ const DailyEvolutionPanel: React.FC<{
                           return (
                             <div
                               key={p}
-                              className="w-2.5 sm:w-3.5 h-[3px] rounded-full bg-[#ECECE7]"
+                              className="w-2.5 sm:w-3.5 h-[3px] rounded-full bg-[#262A33]"
                               title={`${PLATFORM_META[p].label} (${formatShortBrDate(row.date)}): sem registro`}
                             />
                           );
@@ -507,8 +507,8 @@ const DailyEvolutionPanel: React.FC<{
                             className="w-2.5 sm:w-3.5 rounded-t-sm transition-all"
                             style={{
                               height: `${heightPct}%`,
-                              backgroundColor: isNegative ? '#B91C1C' : PLATFORM_META[p].accentHex,
-                              opacity: val === 0 ? 0.25 : 0.9,
+                              backgroundColor: isNegative ? '#EF4444' : PLATFORM_META[p].accentHex,
+                              opacity: val === 0 ? 0.3 : 0.92,
                             }}
                             title={`${PLATFORM_META[p].label} · ${formatShortBrDate(row.date)}: ${
                               chartData.useDeltas ? formatSignedDelta(val) : formatCompactCount(val)
@@ -517,7 +517,7 @@ const DailyEvolutionPanel: React.FC<{
                         );
                       })}
                     </div>
-                    <span className="text-[10px] font-mono text-[#71717A] tabular-nums">
+                    <span className="text-[10px] font-mono text-[#8E95A3] tabular-nums">
                       {formatShortBrDate(row.date)}
                     </span>
                   </div>
@@ -527,10 +527,10 @@ const DailyEvolutionPanel: React.FC<{
           </div>
 
           {/* Compact Day-by-Day Comparison Table */}
-          <div className="overflow-x-auto bg-white border border-[#ECECE7] rounded-xl">
+          <div className="overflow-x-auto bg-[#14161B] border border-[#262A33] rounded-xl">
             <table className="w-full text-left border-collapse text-xs tabular-nums">
               <thead>
-                <tr className="border-b border-[#ECECE7] text-[11px] text-[#6B6B72]">
+                <tr className="border-b border-[#222630] text-[11px] text-[#8E95A3]">
                   <th className="py-2.5 px-3 font-semibold">Data</th>
                   <th className="py-2.5 px-3 font-semibold">YouTube</th>
                   <th className="py-2.5 px-3 font-semibold">Instagram</th>
@@ -538,7 +538,7 @@ const DailyEvolutionPanel: React.FC<{
                   <th className="py-2.5 px-3 font-semibold text-right">Saldo do Dia</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[#F1F1ED]">
+              <tbody className="divide-y divide-[#1F232B]">
                 {[...timelineDates]
                   .reverse()
                   .slice(0, 7)
@@ -554,11 +554,11 @@ const DailyEvolutionPanel: React.FC<{
                     }
 
                     return (
-                      <tr key={date} className="hover:bg-[#FAF9F7] transition-colors">
-                        <td className="py-2.5 px-3 font-mono text-[#111113] font-medium whitespace-nowrap">
+                      <tr key={date} className="hover:bg-[#1A1D24] transition-colors">
+                        <td className="py-2.5 px-3 font-mono text-[#F4F5F7] font-medium whitespace-nowrap">
                           {formatShortBrDate(date)}
                           {date === dailyEvolution.todayDate && (
-                            <span className="ml-1.5 font-sans text-[10px] text-[#2563EB] font-semibold">
+                            <span className="ml-1.5 font-sans text-[10px] text-[#60A5FA] font-semibold">
                               Hoje
                             </span>
                           )}
@@ -569,7 +569,7 @@ const DailyEvolutionPanel: React.FC<{
                           const delta = getMetricDeltaFromPoint(pt, selectedMetric);
                           return (
                             <td key={p} className="py-2.5 px-3 whitespace-nowrap">
-                              <span className="font-semibold text-[#111113]">
+                              <span className="font-semibold text-[#F4F5F7]">
                                 {formatCompactCount(val)}
                               </span>
                               {delta !== null && (
@@ -588,7 +588,7 @@ const DailyEvolutionPanel: React.FC<{
                               {formatSignedDelta(combinedDelta)}
                             </span>
                           ) : (
-                            <span className="text-[#A1A1AA]">Base</span>
+                            <span className="text-[#6B7280]">Base</span>
                           )}
                         </td>
                       </tr>
@@ -674,28 +674,28 @@ const InstagramStyleProfileCard: React.FC<{
     : undefined;
 
   return (
-    <article className="bg-white border border-[#E4E4E0] rounded-2xl overflow-hidden flex flex-col">
+    <article className="bg-[#14161B] border border-[#262A33] rounded-2xl overflow-hidden flex flex-col">
       {/* Instagram Mobile Top Handle Bar */}
-      <div className="px-4 py-3 border-b border-[#ECECE7] flex items-center justify-between gap-2">
+      <div className="px-4 py-3 border-b border-[#1F232B] flex items-center justify-between gap-2">
         <div className="min-w-0 flex items-center gap-2">
-          <span className="font-display text-sm font-bold text-[#111113] truncate">
+          <span className="font-display text-sm font-bold text-[#F4F5F7] truncate">
             {profile.handle || profile.name}
           </span>
-          <span className="text-xs text-[#6B6B72] shrink-0">· {meta.label}</span>
+          <span className="text-xs text-[#8E95A3] shrink-0">· {meta.label}</span>
         </div>
         {profile.connected && profile.profileUrl ? (
           <a
             href={profile.profileUrl}
             target="_blank"
             rel="noopener noreferrer"
-            className="min-h-[36px] min-w-[36px] inline-flex items-center justify-center text-[#52525B] hover:text-[#111113] rounded-lg transition-colors shrink-0"
+            className="min-h-[36px] min-w-[36px] inline-flex items-center justify-center text-[#A1A7B4] hover:text-[#F4F5F7] rounded-lg transition-colors shrink-0"
             aria-label={`Abrir perfil ${meta.label}`}
             title={`Abrir ${meta.label}`}
           >
             <ExternalLink className="w-4 h-4" />
           </a>
         ) : (
-          <span className="text-[11px] text-[#6B6B72] whitespace-nowrap shrink-0">
+          <span className="text-[11px] text-[#8E95A3] whitespace-nowrap shrink-0">
             Desconectado
           </span>
         )}
@@ -713,7 +713,7 @@ const InstagramStyleProfileCard: React.FC<{
                 alt={profile.name}
                 referrerPolicy="no-referrer"
                 onError={() => setAvatarFailed(true)}
-                className="w-full h-full rounded-full object-cover bg-[#F4F4F0]"
+                className="w-full h-full rounded-full object-cover bg-[#1C1F26]"
               />
             ) : (
               <div
@@ -726,10 +726,10 @@ const InstagramStyleProfileCard: React.FC<{
 
           <div className="flex-1 grid grid-cols-3 gap-1 text-center min-w-0">
             <div className="flex flex-col items-center" title={compareTitle}>
-              <span className="font-display text-base font-bold text-[#111113] tabular-nums leading-tight">
+              <span className="font-display text-base font-bold text-[#F4F5F7] tabular-nums leading-tight">
                 {formatCompactCount(profile.videosCount)}
               </span>
-              <span className="text-[11px] text-[#52525B] leading-tight mt-0.5 truncate max-w-full">
+              <span className="text-[11px] text-[#A1A7B4] leading-tight mt-0.5 truncate max-w-full">
                 Vídeos
               </span>
               {evolution?.deltas.videos !== null && evolution?.deltas.videos !== undefined && (
@@ -742,10 +742,10 @@ const InstagramStyleProfileCard: React.FC<{
             </div>
 
             <div className="flex flex-col items-center" title={compareTitle}>
-              <span className="font-display text-base font-bold text-[#111113] tabular-nums leading-tight">
+              <span className="font-display text-base font-bold text-[#F4F5F7] tabular-nums leading-tight">
                 {formatCompactCount(profile.followersCount)}
               </span>
-              <span className="text-[11px] text-[#52525B] leading-tight mt-0.5 truncate max-w-full">
+              <span className="text-[11px] text-[#A1A7B4] leading-tight mt-0.5 truncate max-w-full">
                 {meta.followersLabel}
               </span>
               {evolution?.deltas.followers !== null && evolution?.deltas.followers !== undefined && (
@@ -758,10 +758,10 @@ const InstagramStyleProfileCard: React.FC<{
             </div>
 
             <div className="flex flex-col items-center" title={compareTitle}>
-              <span className="font-display text-base font-bold text-[#111113] tabular-nums leading-tight">
+              <span className="font-display text-base font-bold text-[#F4F5F7] tabular-nums leading-tight">
                 {formatCompactCount(profile.viewsCount)}
               </span>
-              <span className="text-[11px] text-[#52525B] leading-tight mt-0.5 truncate max-w-full">
+              <span className="text-[11px] text-[#A1A7B4] leading-tight mt-0.5 truncate max-w-full">
                 Visualizações
               </span>
               {evolution?.deltas.views !== null && evolution?.deltas.views !== undefined && (
@@ -777,8 +777,8 @@ const InstagramStyleProfileCard: React.FC<{
 
         {/* Display Name & Bio */}
         <div className="min-w-0">
-          <h3 className="text-sm font-semibold text-[#111113] truncate">{profile.name}</h3>
-          <p className="text-xs text-[#6B6B72] line-clamp-2 mt-0.5">
+          <h3 className="text-sm font-semibold text-[#F4F5F7] truncate">{profile.name}</h3>
+          <p className="text-xs text-[#8E95A3] line-clamp-2 mt-0.5">
             {profile.bio
               ? profile.bio
               : profile.connected
@@ -794,7 +794,7 @@ const InstagramStyleProfileCard: React.FC<{
               type="button"
               onClick={onRefresh}
               disabled={isLoading}
-              className="min-h-[40px] sm:min-h-[36px] inline-flex items-center justify-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-[#111113] bg-[#F4F4F0] hover:bg-[#EAEAE4] active:scale-[0.98] rounded-xl sm:rounded-lg transition-all cursor-pointer disabled:opacity-50"
+              className="min-h-[40px] sm:min-h-[36px] inline-flex items-center justify-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-[#F4F5F7] bg-[#1C1F26] hover:bg-[#252A34] border border-[#2C313C] active:scale-[0.98] rounded-xl sm:rounded-lg transition-all cursor-pointer disabled:opacity-50"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin' : ''}`} />
               Atualizar
@@ -802,7 +802,7 @@ const InstagramStyleProfileCard: React.FC<{
             <button
               type="button"
               onClick={onGoToPublish}
-              className="min-h-[40px] sm:min-h-[36px] inline-flex items-center justify-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-[#111113] bg-[#F4F4F0] hover:bg-[#EAEAE4] active:scale-[0.98] rounded-xl sm:rounded-lg transition-all cursor-pointer"
+              className="min-h-[40px] sm:min-h-[36px] inline-flex items-center justify-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-[#F4F5F7] bg-[#1C1F26] hover:bg-[#252A34] border border-[#2C313C] active:scale-[0.98] rounded-xl sm:rounded-lg transition-all cursor-pointer"
             >
               <Film className="w-3.5 h-3.5" />
               Postar Novo
@@ -812,7 +812,7 @@ const InstagramStyleProfileCard: React.FC<{
           <button
             type="button"
             onClick={onGoToPublish}
-            className="w-full min-h-[44px] sm:min-h-[38px] inline-flex items-center justify-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-[#111113] hover:bg-[#27272A] active:scale-[0.98] rounded-xl sm:rounded-lg transition-all cursor-pointer"
+            className="w-full min-h-[44px] sm:min-h-[38px] inline-flex items-center justify-center gap-1.5 px-4 py-2 text-xs font-semibold text-[#0B0C0F] bg-[#F4F5F7] hover:bg-white active:scale-[0.98] rounded-xl sm:rounded-lg transition-all cursor-pointer"
           >
             <Link2 className="w-3.5 h-3.5" />
             Conectar {meta.label}
@@ -820,20 +820,20 @@ const InstagramStyleProfileCard: React.FC<{
         )}
 
         {profile.error && (
-          <p className="text-[11px] text-[#B91C1C] bg-[#FEF2F2] border border-[#FECACA] rounded-lg px-2.5 py-2">
+          <p className="text-[11px] text-[#FCA5A5] bg-[#450A0A]/45 border border-[#991B1B]/60 rounded-lg px-2.5 py-2">
             {profile.error}
           </p>
         )}
 
         {profile.insightsNotice && !profile.error && (
-          <div className="text-[11px] text-[#92400E] bg-[#FFFBEB] border border-[#FDE68A] rounded-lg px-2.5 py-2 flex flex-col gap-2">
+          <div className="text-[11px] text-[#FCD34D] bg-[#451A03]/45 border border-[#92400E]/60 rounded-lg px-2.5 py-2 flex flex-col gap-2">
             <p className="leading-relaxed">{profile.insightsNotice}</p>
             {profile.platform === 'instagram' && onReauthorizeMeta ? (
               <button
                 type="button"
                 disabled={isReauthorizingMeta}
                 onClick={onReauthorizeMeta}
-                className="self-start inline-flex items-center gap-1.5 px-2.5 py-1.5 text-[11px] font-semibold text-white bg-[#1877F2] hover:bg-[#1664CC] rounded-lg transition-colors cursor-pointer disabled:opacity-50"
+                className="self-start inline-flex items-center gap-1.5 px-2.5 py-1.5 text-[11px] font-semibold text-white bg-[#1877F2] hover:bg-[#2563EB] rounded-lg transition-colors cursor-pointer disabled:opacity-50"
               >
                 {isReauthorizingMeta && <Loader2 className="w-3 h-3 animate-spin" />}
                 Autorizar Visualizações Agora
@@ -842,7 +842,7 @@ const InstagramStyleProfileCard: React.FC<{
               <button
                 type="button"
                 onClick={onGoToPublish}
-                className="self-start font-semibold text-[#111113] underline underline-offset-2 hover:text-[#2563EB] cursor-pointer"
+                className="self-start font-semibold text-[#F4F5F7] underline underline-offset-2 hover:text-[#60A5FA] cursor-pointer"
               >
                 Gerenciar em Publicar
               </button>
@@ -852,39 +852,39 @@ const InstagramStyleProfileCard: React.FC<{
       </div>
 
       {/* Instagram Grid Tab Divider */}
-      <div className="border-t border-[#ECECE7] grid grid-cols-1">
-        <div className="py-2.5 flex items-center justify-center gap-1.5 text-[#111113] border-b-2 border-[#111113] mx-auto px-6">
+      <div className="border-t border-[#1F232B] grid grid-cols-1">
+        <div className="py-2.5 flex items-center justify-center gap-1.5 text-[#F4F5F7] border-b-2 border-[#F4F5F7] mx-auto px-6">
           <Grid3X3 className="w-4 h-4" />
           <span className="text-[11px] font-semibold">Últimos vídeos</span>
         </div>
       </div>
 
       {/* 3x3 Posted Videos Thumbnail Grid */}
-      <div className="flex-1 bg-[#F8F8F6]">
+      <div className="flex-1 bg-[#101217]">
         {isLoading && profile.videos.length === 0 ? (
           <div className="grid grid-cols-3 gap-[2px] p-[2px]">
             {Array.from({ length: 9 }).map((_, idx) => (
               <div
                 key={idx}
-                className="aspect-[3/4] bg-[#ECECE7] animate-pulse"
+                className="aspect-[3/4] bg-[#1C1F26] animate-pulse"
               />
             ))}
           </div>
         ) : profile.videos.length > 0 ? (
-          <div className="grid grid-cols-3 gap-[2px] bg-[#E4E4E0]">
+          <div className="grid grid-cols-3 gap-[2px] bg-[#1F232B]">
             {profile.videos.slice(0, 9).map((video) => (
               <VideoThumbnailTile key={video.id} video={video} />
             ))}
           </div>
         ) : (
           <div className="px-4 py-10 text-center flex flex-col items-center justify-center gap-2">
-            <Film className="w-6 h-6 text-[#A1A1AA]" />
-            <p className="text-xs font-medium text-[#52525B]">
+            <Film className="w-6 h-6 text-[#525866]" />
+            <p className="text-xs font-medium text-[#A1A7B4]">
               {profile.connected
                 ? 'Nenhum vídeo publicado ainda nesta conta'
                 : `Conecte o ${meta.label} para exibir a grade 3×3`}
             </p>
-            <p className="text-[11px] text-[#71717A] max-w-[230px]">
+            <p className="text-[11px] text-[#6B7280] max-w-[230px]">
               {profile.connected
                 ? 'Assim que publicar seus primeiros Shorts ou Reels, as miniaturas com visualizações e curtidas aparecem aqui.'
                 : 'A grade exibe automaticamente os últimos 9 vídeos postados com visualizações e curtidas.'}
@@ -987,12 +987,12 @@ export const MetricsDashboard: React.FC<MetricsDashboardProps> = ({ onGoToPublis
 
   return (
     <section id="metricas" className="flex flex-col">
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 mb-6 pb-4 border-b border-[#E4E4E0]">
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 mb-6 pb-4 border-b border-[#222630]">
         <div>
-          <h1 className="font-display text-xl sm:text-2xl font-bold tracking-tight text-[#111113]">
+          <h1 className="font-display text-xl sm:text-2xl font-bold tracking-tight text-[#F4F5F7]">
             Métricas dos Perfis
           </h1>
-          <p className="text-xs text-[#6B6B72] mt-1">
+          <p className="text-xs text-[#8E95A3] mt-1">
             Evolução diária comparada ao dia anterior e grade 3×3 dos últimos vídeos no YouTube, Instagram e Facebook
           </p>
         </div>
@@ -1001,7 +1001,7 @@ export const MetricsDashboard: React.FC<MetricsDashboardProps> = ({ onGoToPublis
           type="button"
           onClick={() => void fetchMetrics()}
           disabled={isLoading}
-          className="self-start sm:self-auto min-h-[44px] sm:min-h-0 inline-flex items-center justify-center gap-2 px-4 py-2 text-xs font-semibold text-[#111113] bg-white border border-[#E4E4E0] hover:bg-[#F4F4F0] active:scale-[0.98] rounded-xl sm:rounded-lg transition-all whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
+          className="self-start sm:self-auto min-h-[44px] sm:min-h-0 inline-flex items-center justify-center gap-2 px-4 py-2 text-xs font-semibold text-[#F4F5F7] bg-[#1C1F26] border border-[#2C313C] hover:bg-[#252A34] active:scale-[0.98] rounded-xl sm:rounded-lg transition-all whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
         >
           {isLoading ? (
             <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -1013,7 +1013,7 @@ export const MetricsDashboard: React.FC<MetricsDashboardProps> = ({ onGoToPublis
       </div>
 
       {loadError && (
-        <div className="mb-4 text-xs text-[#B91C1C] bg-[#FEF2F2] border border-[#FECACA] rounded-xl px-4 py-3">
+        <div className="mb-4 text-xs text-[#FCA5A5] bg-[#450A0A]/45 border border-[#991B1B]/60 rounded-xl px-4 py-3">
           {loadError}
         </div>
       )}

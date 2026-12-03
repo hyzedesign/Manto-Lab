@@ -699,15 +699,15 @@ export const SocialPublishPanel: React.FC<SocialPublishPanelProps> = ({
   return (
     <section
       id="publicar"
-      className="bg-white border border-[#E4E4E0] rounded-2xl p-4 sm:p-6 flex flex-col gap-4 sm:gap-5"
+      className="bg-[#14161B] border border-[#262A33] rounded-2xl p-4 sm:p-6 flex flex-col gap-4 sm:gap-5"
     >
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-start justify-between gap-3 sm:gap-4">
         <div className="min-w-0">
-          <h2 className="font-display text-lg font-semibold text-[#111113]">
+          <h2 className="font-display text-lg font-semibold text-[#F4F5F7]">
             Publicação Direta — YouTube, Facebook & Instagram
           </h2>
-          <p className="text-xs text-[#6B6B72] mt-0.5">
+          <p className="text-xs text-[#8E95A3] mt-0.5">
             Login persistente criptografado por 90 dias com recuperação automática entre atualizações
           </p>
         </div>
@@ -715,7 +715,7 @@ export const SocialPublishPanel: React.FC<SocialPublishPanelProps> = ({
         <button
           type="button"
           onClick={() => setShowDeployConfig((v) => !v)}
-          className="w-full sm:w-auto min-h-[42px] sm:min-h-0 inline-flex items-center justify-center gap-1.5 px-3 py-1.5 text-xs font-medium text-[#111113] bg-[#F4F4F0] hover:bg-[#EAEAE4] rounded-xl sm:rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          className="w-full sm:w-auto min-h-[42px] sm:min-h-0 inline-flex items-center justify-center gap-1.5 px-3 py-1.5 text-xs font-medium text-[#F4F5F7] bg-[#1C1F26] hover:bg-[#252A34] border border-[#2C313C] rounded-xl sm:rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
         >
           <Link2 className="w-3.5 h-3.5" />
           Chaves & Callbacks (Hostinger)
@@ -729,33 +729,33 @@ export const SocialPublishPanel: React.FC<SocialPublishPanelProps> = ({
 
       {/* Collapsible Callback URIs & Hostinger Persistent Session Info */}
       {showDeployConfig && status && (
-        <div className="bg-[#F8F8F6] border border-[#E4E4E0] rounded-xl p-4 flex flex-col gap-3 text-xs">
-          <div className="flex items-start gap-2 text-[#111113]">
-            <ShieldCheck className="w-4 h-4 text-[#2563EB] shrink-0 mt-0.5" />
+        <div className="bg-[#101217] border border-[#262A33] rounded-xl p-4 flex flex-col gap-3 text-xs">
+          <div className="flex items-start gap-2 text-[#F4F5F7]">
+            <ShieldCheck className="w-4 h-4 text-[#60A5FA] shrink-0 mt-0.5" />
             <div>
               <p className="font-semibold">
                 Sessão blindada de 90 dias em atualizações do GitHub / Hostinger
               </p>
-              <p className="text-[#52525B] mt-0.5 leading-relaxed">
+              <p className="text-[#A1A7B4] mt-0.5 leading-relaxed">
                 As credenciais ficam salvas em cofre criptografado fora da pasta do build e também em cookie seguro HttpOnly de 90 dias, mantendo o login ativo mesmo após deploys. Configure{' '}
-                <code className="font-mono text-[11px]">APP_URL</code> em HTTPS para a Meta ler a capa e publicar Stories.
+                <code className="font-mono text-[11px] text-[#F4F5F7]">APP_URL</code> em HTTPS para a Meta ler a capa e publicar Stories.
               </p>
             </div>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-1">
-            <div className="bg-white border border-[#E4E4E0] rounded-lg p-3 flex flex-col gap-1.5">
-              <span className="text-[11px] font-semibold text-[#111113]">
+            <div className="bg-[#14161B] border border-[#262A33] rounded-lg p-3 flex flex-col gap-1.5">
+              <span className="text-[11px] font-semibold text-[#F4F5F7]">
                 Callback OAuth — YouTube (Google Cloud)
               </span>
               <div className="flex items-center gap-2">
-                <code className="flex-1 text-[11px] font-mono text-[#52525B] truncate">
+                <code className="flex-1 text-[11px] font-mono text-[#A1A7B4] truncate">
                   {status.callbacks.youtube}
                 </code>
                 <button
                   type="button"
                   onClick={() => void handleCopyText('yt', status.callbacks.youtube)}
-                  className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium text-[#2563EB] hover:bg-[#EFF6FF] rounded cursor-pointer shrink-0"
+                  className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium text-[#60A5FA] hover:bg-[#2563EB]/15 rounded cursor-pointer shrink-0"
                 >
                   {copiedField === 'yt' ? (
                     <Check className="w-3 h-3" />
@@ -767,18 +767,18 @@ export const SocialPublishPanel: React.FC<SocialPublishPanelProps> = ({
               </div>
             </div>
 
-            <div className="bg-white border border-[#E4E4E0] rounded-lg p-3 flex flex-col gap-1.5">
-              <span className="text-[11px] font-semibold text-[#111113]">
+            <div className="bg-[#14161B] border border-[#262A33] rounded-lg p-3 flex flex-col gap-1.5">
+              <span className="text-[11px] font-semibold text-[#F4F5F7]">
                 Callback OAuth — Facebook & Instagram (Meta)
               </span>
               <div className="flex items-center gap-2">
-                <code className="flex-1 text-[11px] font-mono text-[#52525B] truncate">
+                <code className="flex-1 text-[11px] font-mono text-[#A1A7B4] truncate">
                   {status.callbacks.meta}
                 </code>
                 <button
                   type="button"
                   onClick={() => void handleCopyText('meta', status.callbacks.meta)}
-                  className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium text-[#2563EB] hover:bg-[#EFF6FF] rounded cursor-pointer shrink-0"
+                  className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium text-[#60A5FA] hover:bg-[#2563EB]/15 rounded cursor-pointer shrink-0"
                 >
                   {copiedField === 'meta' ? (
                     <Check className="w-3 h-3" />
@@ -796,14 +796,14 @@ export const SocialPublishPanel: React.FC<SocialPublishPanelProps> = ({
       {/* Account Connection Cards */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         {/* YouTube Card */}
-        <div className="border border-[#E4E4E0] rounded-xl p-4 flex flex-col justify-between gap-3 bg-[#FAFAF8]">
+        <div className="border border-[#262A33] rounded-xl p-4 flex flex-col justify-between gap-3 bg-[#101217]">
           <div className="flex items-start justify-between gap-3">
             <div className="flex items-center gap-3 min-w-0">
               {status?.youtube.channelAvatar ? (
                 <img
                   src={status.youtube.channelAvatar}
                   alt={status.youtube.channelTitle}
-                  className="w-9 h-9 rounded-full object-cover border border-black/10 shrink-0"
+                  className="w-9 h-9 rounded-full object-cover border border-white/15 shrink-0"
                 />
               ) : (
                 <div className="w-9 h-9 rounded-lg bg-[#DC2626] text-white font-display font-bold text-xs flex items-center justify-center shrink-0">
@@ -811,12 +811,12 @@ export const SocialPublishPanel: React.FC<SocialPublishPanelProps> = ({
                 </div>
               )}
               <div className="min-w-0">
-                <p className="text-sm font-semibold text-[#111113] truncate">
+                <p className="text-sm font-semibold text-[#F4F5F7] truncate">
                   {status?.youtube.connected
                     ? status.youtube.channelTitle
                     : 'YouTube Shorts'}
                 </p>
-                <p className="text-xs text-[#6B6B72]">
+                <p className="text-xs text-[#8E95A3]">
                   {loadingStatus
                     ? 'Verificando conexão...'
                     : status?.youtube.connected
@@ -829,22 +829,22 @@ export const SocialPublishPanel: React.FC<SocialPublishPanelProps> = ({
             </div>
           </div>
 
-          <div className="flex items-center justify-between gap-2 pt-2 border-t border-[#ECECE7]">
+          <div className="flex items-center justify-between gap-2 pt-2 border-t border-[#1F232B]">
             {status?.youtube.connected ? (
               <>
-                <label className="inline-flex items-center gap-2 text-xs font-medium text-[#111113] cursor-pointer">
+                <label className="inline-flex items-center gap-2 text-xs font-medium text-[#F4F5F7] cursor-pointer">
                   <input
                     type="checkbox"
                     checked={selectedYouTube}
                     onChange={(e) => setSelectedYouTube(e.target.checked)}
-                    className="accent-[#2563EB] rounded cursor-pointer"
+                    className="accent-[#3B82F6] rounded cursor-pointer"
                   />
                   Publicar no YouTube
                 </label>
                 <button
                   type="button"
                   onClick={() => void handleDisconnect('youtube')}
-                  className="inline-flex items-center gap-1 text-xs text-[#6B6B72] hover:text-[#B91C1C] cursor-pointer"
+                  className="inline-flex items-center gap-1 text-xs text-[#8E95A3] hover:text-[#FCA5A5] cursor-pointer"
                 >
                   <LogOut className="w-3.5 h-3.5" />
                   Sair
@@ -855,7 +855,7 @@ export const SocialPublishPanel: React.FC<SocialPublishPanelProps> = ({
                 type="button"
                 disabled={connectingProvider !== null}
                 onClick={() => void handleConnect('youtube')}
-                className="w-full min-h-[44px] sm:min-h-0 inline-flex items-center justify-center gap-2 px-3.5 py-2 text-xs font-semibold text-white bg-[#111113] hover:bg-[#27272A] active:scale-[0.98] rounded-xl sm:rounded-lg transition-all cursor-pointer disabled:opacity-50"
+                className="w-full min-h-[44px] sm:min-h-0 inline-flex items-center justify-center gap-2 px-3.5 py-2 text-xs font-semibold text-[#0B0C0F] bg-[#F4F5F7] hover:bg-white active:scale-[0.98] rounded-xl sm:rounded-lg transition-all cursor-pointer disabled:opacity-50"
               >
                 {connectingProvider === 'youtube' && (
                   <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -867,14 +867,14 @@ export const SocialPublishPanel: React.FC<SocialPublishPanelProps> = ({
         </div>
 
         {/* Meta (Facebook Page + Instagram Reels) Card */}
-        <div className="border border-[#E4E4E0] rounded-xl p-4 flex flex-col justify-between gap-3 bg-[#FAFAF8]">
+        <div className="border border-[#262A33] rounded-xl p-4 flex flex-col justify-between gap-3 bg-[#101217]">
           <div className="flex items-start justify-between gap-3">
             <div className="flex items-center gap-3 min-w-0">
               {status?.facebook.pageAvatar ? (
                 <img
                   src={status.facebook.pageAvatar}
                   alt={status.facebook.pageName}
-                  className="w-9 h-9 rounded-full object-cover border border-black/10 shrink-0"
+                  className="w-9 h-9 rounded-full object-cover border border-white/15 shrink-0"
                 />
               ) : (
                 <div className="w-9 h-9 rounded-lg bg-[#1877F2] text-white font-display font-bold text-xs flex items-center justify-center shrink-0">
@@ -882,12 +882,12 @@ export const SocialPublishPanel: React.FC<SocialPublishPanelProps> = ({
                 </div>
               )}
               <div className="min-w-0">
-                <p className="text-sm font-semibold text-[#111113] truncate">
+                <p className="text-sm font-semibold text-[#F4F5F7] truncate">
                   {status?.facebook.connected
                     ? status.facebook.pageName
                     : 'Facebook & Instagram Reels'}
                 </p>
-                <p className="text-xs text-[#6B6B72] truncate">
+                <p className="text-xs text-[#8E95A3] truncate">
                   {loadingStatus
                     ? 'Verificando conexão...'
                     : status?.facebook.connected
@@ -907,10 +907,10 @@ export const SocialPublishPanel: React.FC<SocialPublishPanelProps> = ({
               value={status.selectedPageId || ''}
               onChange={(e) => void handleSelectPage(e.target.value)}
               aria-label="Selecionar Página do Facebook"
-              className="text-xs font-medium text-[#111113] bg-white border border-[#E4E4E0] rounded-lg px-2.5 py-1.5"
+              className="text-xs font-medium text-[#F4F5F7] bg-[#1C1F26] border border-[#2C313C] rounded-lg px-2.5 py-1.5"
             >
               {status.metaPages.map((p) => (
-                <option key={p.pageId} value={p.pageId}>
+                <option key={p.pageId} value={p.pageId} className="bg-[#14161B] text-[#F4F5F7]">
                   {p.pageName}
                   {p.instagramUsername ? ` (@${p.instagramUsername})` : ''}
                 </option>
@@ -918,24 +918,24 @@ export const SocialPublishPanel: React.FC<SocialPublishPanelProps> = ({
             </select>
           )}
 
-          <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#ECECE7]">
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#1F232B]">
             {status?.facebook.connected ? (
               <>
                 <div className="flex items-center gap-3">
-                  <label className="inline-flex items-center gap-1.5 text-xs font-medium text-[#111113] cursor-pointer">
+                  <label className="inline-flex items-center gap-1.5 text-xs font-medium text-[#F4F5F7] cursor-pointer">
                     <input
                       type="checkbox"
                       checked={selectedFacebook}
                       onChange={(e) => setSelectedFacebook(e.target.checked)}
-                      className="accent-[#2563EB] rounded cursor-pointer"
+                      className="accent-[#3B82F6] rounded cursor-pointer"
                     />
                     Facebook
                   </label>
                   <label
                     className={`inline-flex items-center gap-1.5 text-xs font-medium ${
                       status.instagram.connected
-                        ? 'text-[#111113] cursor-pointer'
-                        : 'text-[#A1A1AA] cursor-not-allowed'
+                        ? 'text-[#F4F5F7] cursor-pointer'
+                        : 'text-[#6B7280] cursor-not-allowed'
                     }`}
                   >
                     <input
@@ -943,7 +943,7 @@ export const SocialPublishPanel: React.FC<SocialPublishPanelProps> = ({
                       disabled={!status.instagram.connected}
                       checked={Boolean(status.instagram.connected && selectedInstagram)}
                       onChange={(e) => setSelectedInstagram(e.target.checked)}
-                      className="accent-[#2563EB] rounded cursor-pointer disabled:opacity-40"
+                      className="accent-[#3B82F6] rounded cursor-pointer disabled:opacity-40"
                     />
                     Instagram
                   </label>
@@ -951,7 +951,7 @@ export const SocialPublishPanel: React.FC<SocialPublishPanelProps> = ({
                 <button
                   type="button"
                   onClick={() => void handleDisconnect('meta')}
-                  className="inline-flex items-center gap-1 text-xs text-[#6B6B72] hover:text-[#B91C1C] cursor-pointer"
+                  className="inline-flex items-center gap-1 text-xs text-[#8E95A3] hover:text-[#FCA5A5] cursor-pointer"
                 >
                   <LogOut className="w-3.5 h-3.5" />
                   Sair
@@ -962,7 +962,7 @@ export const SocialPublishPanel: React.FC<SocialPublishPanelProps> = ({
                 type="button"
                 disabled={connectingProvider !== null}
                 onClick={() => void handleConnect('meta')}
-                className="w-full min-h-[44px] sm:min-h-0 inline-flex items-center justify-center gap-2 px-3.5 py-2 text-xs font-semibold text-white bg-[#1877F2] hover:bg-[#1664CC] active:scale-[0.98] rounded-xl sm:rounded-lg transition-all cursor-pointer disabled:opacity-50"
+                className="w-full min-h-[44px] sm:min-h-0 inline-flex items-center justify-center gap-2 px-3.5 py-2 text-xs font-semibold text-white bg-[#1877F2] hover:bg-[#2563EB] active:scale-[0.98] rounded-xl sm:rounded-lg transition-all cursor-pointer disabled:opacity-50"
               >
                 {connectingProvider === 'meta' && (
                   <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -975,26 +975,26 @@ export const SocialPublishPanel: React.FC<SocialPublishPanelProps> = ({
       </div>
 
       {authNotice && (
-        <div className="text-xs text-[#15803D] bg-[#F0FDF4] border border-[#BBF7D0] rounded-lg px-3.5 py-2.5">
+        <div className="text-xs text-[#4ADE80] bg-[#052E16]/45 border border-[#166534]/60 rounded-lg px-3.5 py-2.5">
           {authNotice}
         </div>
       )}
       {authError && (
-        <div className="text-xs text-[#B91C1C] bg-[#FEF2F2] border border-[#FECACA] rounded-lg px-3.5 py-2.5">
+        <div className="text-xs text-[#FCA5A5] bg-[#450A0A]/45 border border-[#991B1B]/60 rounded-lg px-3.5 py-2.5">
           {authError}
         </div>
       )}
 
       {/* Direct Production Pipeline: Narration -> Render MP4 -> Cover & Auto Story -> Publish */}
-      <div className="pt-4 border-t border-[#ECECE7] flex flex-col gap-4">
+      <div className="pt-4 border-t border-[#1F232B] flex flex-col gap-4">
         {/* Step 1 & 2: Direct Narration + Deterministic MP4 Render Bar */}
-        <div className="bg-[#F8F8F6] border border-[#E4E4E0] rounded-xl p-3.5 sm:p-4 flex flex-col gap-3">
+        <div className="bg-[#101217] border border-[#262A33] rounded-xl p-3.5 sm:p-4 flex flex-col gap-3">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
             <div className="min-w-0">
-              <p className="text-xs font-semibold text-[#111113]">
+              <p className="text-xs font-semibold text-[#F4F5F7]">
                 Preparar para Postagem Direta — {concept.clubName}
               </p>
-              <p className="text-[11px] text-[#6B6B72] mt-0.5">
+              <p className="text-[11px] text-[#8E95A3] mt-0.5">
                 Gere a voz, renderize o MP4 1080×1920 (30fps estável) e poste direto sem precisar baixar ou anexar arquivo.
               </p>
             </div>
@@ -1004,7 +1004,7 @@ export const SocialPublishPanel: React.FC<SocialPublishPanelProps> = ({
                 type="button"
                 disabled={isPreparingAll || isGeneratingNarration || isPublishing}
                 onClick={() => void handlePrepareVoiceAndVideo()}
-                className="min-h-[42px] sm:min-h-0 inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-[#2563EB] hover:bg-[#1D4ED8] active:scale-[0.98] rounded-xl sm:rounded-lg transition-all whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
+                className="min-h-[42px] sm:min-h-0 inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-[#2563EB] hover:bg-[#3B82F6] active:scale-[0.98] rounded-xl sm:rounded-lg transition-all whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
               >
                 {isPreparingAll ? (
                   <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -1018,18 +1018,18 @@ export const SocialPublishPanel: React.FC<SocialPublishPanelProps> = ({
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             {/* Step 1: Voice */}
-            <div className="bg-white border border-[#E4E4E0] rounded-xl p-3 flex items-center justify-between gap-2.5">
+            <div className="bg-[#14161B] border border-[#262A33] rounded-xl p-3 flex items-center justify-between gap-2.5">
               <div className="flex items-center gap-2 min-w-0">
                 {narrationReady ? (
-                  <CheckCircle2 className="w-4 h-4 text-[#15803D] shrink-0" />
+                  <CheckCircle2 className="w-4 h-4 text-[#4ADE80] shrink-0" />
                 ) : (
-                  <Mic className="w-4 h-4 text-[#52525B] shrink-0" />
+                  <Mic className="w-4 h-4 text-[#A1A7B4] shrink-0" />
                 )}
                 <div className="min-w-0">
-                  <p className="text-xs font-semibold text-[#111113] truncate">
+                  <p className="text-xs font-semibold text-[#F4F5F7] truncate">
                     1. Narração IA
                   </p>
-                  <p className="text-[11px] text-[#6B6B72] truncate">
+                  <p className="text-[11px] text-[#8E95A3] truncate">
                     {isGeneratingNarration
                       ? 'Gerando áudio...'
                       : narrationReady
@@ -1042,7 +1042,7 @@ export const SocialPublishPanel: React.FC<SocialPublishPanelProps> = ({
                 type="button"
                 disabled={isGeneratingNarration || isRenderingVideo || isPublishing}
                 onClick={() => void onGenerateNarration()}
-                className="min-h-[38px] sm:min-h-0 px-2.5 py-1.5 text-xs font-semibold text-[#111113] bg-[#F4F4F0] hover:bg-[#EAEAE4] rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
+                className="min-h-[38px] sm:min-h-0 px-2.5 py-1.5 text-xs font-semibold text-[#F4F5F7] bg-[#1C1F26] hover:bg-[#252A34] border border-[#2C313C] rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
               >
                 {isGeneratingNarration ? (
                   <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -1055,18 +1055,18 @@ export const SocialPublishPanel: React.FC<SocialPublishPanelProps> = ({
             </div>
 
             {/* Step 2: MP4 Video */}
-            <div className="bg-white border border-[#E4E4E0] rounded-xl p-3 flex items-center justify-between gap-2.5">
+            <div className="bg-[#14161B] border border-[#262A33] rounded-xl p-3 flex items-center justify-between gap-2.5">
               <div className="flex items-center gap-2 min-w-0">
                 {videoMatchesConcept ? (
-                  <CheckCircle2 className="w-4 h-4 text-[#15803D] shrink-0" />
+                  <CheckCircle2 className="w-4 h-4 text-[#4ADE80] shrink-0" />
                 ) : (
-                  <Film className="w-4 h-4 text-[#2563EB] shrink-0" />
+                  <Film className="w-4 h-4 text-[#60A5FA] shrink-0" />
                 )}
                 <div className="min-w-0">
-                  <p className="text-xs font-semibold text-[#111113] truncate">
+                  <p className="text-xs font-semibold text-[#F4F5F7] truncate">
                     2. Vídeo MP4 1080×1920
                   </p>
-                  <p className="text-[11px] text-[#6B6B72] truncate">
+                  <p className="text-[11px] text-[#8E95A3] truncate">
                     {isRenderingVideo
                       ? `${renderStageLabel || 'Renderizando...'} (${renderProgress}%)`
                       : videoMatchesConcept && recordedVideo
@@ -1081,7 +1081,7 @@ export const SocialPublishPanel: React.FC<SocialPublishPanelProps> = ({
                   <button
                     type="button"
                     onClick={onCancelRender}
-                    className="min-h-[38px] sm:min-h-0 inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-[#B91C1C] bg-[#FEF2F2] hover:bg-[#FEE2E2] rounded-lg cursor-pointer"
+                    className="min-h-[38px] sm:min-h-0 inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-[#FCA5A5] bg-[#450A0A]/55 hover:bg-[#450A0A]/80 border border-[#991B1B]/60 rounded-lg cursor-pointer"
                   >
                     <Square className="w-3 h-3" />
                     Parar
@@ -1091,7 +1091,7 @@ export const SocialPublishPanel: React.FC<SocialPublishPanelProps> = ({
                     type="button"
                     disabled={isPublishing || isGeneratingNarration}
                     onClick={() => void onRenderVideo({ autoDownload: false })}
-                    className="min-h-[38px] sm:min-h-0 px-2.5 py-1.5 text-xs font-semibold text-white bg-[#111113] hover:bg-[#27272A] rounded-lg transition-colors whitespace-nowrap cursor-pointer disabled:opacity-50"
+                    className="min-h-[38px] sm:min-h-0 px-2.5 py-1.5 text-xs font-semibold text-[#0B0C0F] bg-[#F4F5F7] hover:bg-white rounded-lg transition-colors whitespace-nowrap cursor-pointer disabled:opacity-50"
                   >
                     {videoMatchesConcept ? 'Regravar' : 'Renderizar'}
                   </button>
@@ -1102,7 +1102,7 @@ export const SocialPublishPanel: React.FC<SocialPublishPanelProps> = ({
                     type="button"
                     onClick={handleDownloadCurrentVideo}
                     title="Baixar arquivo MP4"
-                    className="min-h-[38px] min-w-[38px] sm:min-h-0 sm:min-w-0 p-1.5 text-[#52525B] hover:text-[#111113] bg-[#F4F4F0] hover:bg-[#EAEAE4] rounded-lg inline-flex items-center justify-center cursor-pointer"
+                    className="min-h-[38px] min-w-[38px] sm:min-h-0 sm:min-w-0 p-1.5 text-[#A1A7B4] hover:text-[#F4F5F7] bg-[#1C1F26] hover:bg-[#252A34] border border-[#2C313C] rounded-lg inline-flex items-center justify-center cursor-pointer"
                   >
                     <Download className="w-3.5 h-3.5" />
                   </button>
@@ -1120,7 +1120,7 @@ export const SocialPublishPanel: React.FC<SocialPublishPanelProps> = ({
                   disabled={isPublishing || isRenderingVideo}
                   onClick={() => videoFileInputRef.current?.click()}
                   title="Opcional: anexar um arquivo MP4 externo"
-                  className="min-h-[38px] min-w-[38px] sm:min-h-0 sm:min-w-0 p-1.5 text-[#52525B] hover:text-[#111113] bg-[#F4F4F0] hover:bg-[#EAEAE4] rounded-lg inline-flex items-center justify-center cursor-pointer disabled:opacity-50"
+                  className="min-h-[38px] min-w-[38px] sm:min-h-0 sm:min-w-0 p-1.5 text-[#A1A7B4] hover:text-[#F4F5F7] bg-[#1C1F26] hover:bg-[#252A34] border border-[#2C313C] rounded-lg inline-flex items-center justify-center cursor-pointer disabled:opacity-50"
                 >
                   <Upload className="w-3.5 h-3.5" />
                 </button>
@@ -1130,13 +1130,13 @@ export const SocialPublishPanel: React.FC<SocialPublishPanelProps> = ({
 
           {isRenderingVideo && (
             <div className="flex flex-col gap-1">
-              <div className="flex items-center justify-between text-[11px] text-[#52525B] tabular-nums">
+              <div className="flex items-center justify-between text-[11px] text-[#A1A7B4] tabular-nums">
                 <span>{renderStageLabel || 'Renderizando vídeo MP4 30fps...'}</span>
-                <span className="font-mono font-semibold text-[#111113]">{renderProgress}%</span>
+                <span className="font-mono font-semibold text-[#F4F5F7]">{renderProgress}%</span>
               </div>
-              <div className="w-full h-2 bg-[#E4E4E0] rounded-full overflow-hidden">
+              <div className="w-full h-2 bg-[#262A33] rounded-full overflow-hidden">
                 <div
-                  className="h-full bg-[#2563EB] transition-[width] duration-150"
+                  className="h-full bg-[#3B82F6] transition-[width] duration-150"
                   style={{ width: `${renderProgress}%` }}
                 />
               </div>
@@ -1144,14 +1144,14 @@ export const SocialPublishPanel: React.FC<SocialPublishPanelProps> = ({
           )}
 
           {(narrationError || renderError) && (
-            <p className="text-xs text-[#B91C1C]">{renderError || narrationError}</p>
+            <p className="text-xs text-[#FCA5A5]">{renderError || narrationError}</p>
           )}
         </div>
 
         {/* Step 3: Video Cover + Automatic Mistério Total Story */}
-        <div className="bg-[#F8F8F6] border border-[#E4E4E0] rounded-xl p-3.5 sm:p-4 flex flex-col sm:flex-row items-start gap-3.5">
+        <div className="bg-[#101217] border border-[#262A33] rounded-xl p-3.5 sm:p-4 flex flex-col sm:flex-row items-start gap-3.5">
           {storyCoverPreview && (
-            <div className="w-[74px] sm:w-[82px] aspect-[9/16] rounded-lg overflow-hidden border border-[#D4D4D8] bg-[#111113] shrink-0">
+            <div className="w-[74px] sm:w-[82px] aspect-[9/16] rounded-lg overflow-hidden border border-[#2D323E] bg-[#090A0D] shrink-0">
               <img
                 src={storyCoverPreview}
                 alt="Capa Mistério Total"
@@ -1163,10 +1163,10 @@ export const SocialPublishPanel: React.FC<SocialPublishPanelProps> = ({
           <div className="flex-1 min-w-0 flex flex-col gap-2.5 w-full">
             <div className="flex flex-wrap items-start justify-between gap-2">
               <div className="min-w-0">
-                <p className="text-xs font-semibold text-[#111113]">
+                <p className="text-xs font-semibold text-[#F4F5F7]">
                   3. Capa do Vídeo &amp; Story Automático (Mistério Total)
                 </p>
-                <p className="text-[11px] text-[#6B6B72] mt-0.5 leading-relaxed">
+                <p className="text-[11px] text-[#8E95A3] mt-0.5 leading-relaxed">
                   Enviada automaticamente como capa oficial no YouTube, Facebook e Instagram Reels (e embutida no 1º quadro do MP4).
                 </p>
               </div>
@@ -1179,7 +1179,7 @@ export const SocialPublishPanel: React.FC<SocialPublishPanelProps> = ({
                     customHeadline: coverHeadline,
                   })
                 }
-                className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium text-[#111113] bg-white border border-[#E4E4E0] hover:bg-[#F4F4F0] rounded-lg cursor-pointer shrink-0"
+                className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium text-[#F4F5F7] bg-[#1C1F26] border border-[#2C313C] hover:bg-[#252A34] rounded-lg cursor-pointer shrink-0"
               >
                 <ImageIcon className="w-3 h-3" />
                 Baixar Capa
@@ -1200,8 +1200,8 @@ export const SocialPublishPanel: React.FC<SocialPublishPanelProps> = ({
                   onClick={() => onCoverThemeChange(themeId)}
                   className={`px-2.5 py-1 text-[11px] font-medium rounded-lg border transition-colors cursor-pointer ${
                     coverTheme === themeId
-                      ? 'bg-[#111113] text-white border-[#111113]'
-                      : 'bg-white text-[#52525B] border-[#E4E4E0] hover:text-[#111113]'
+                      ? 'bg-[#F4F5F7] text-[#0B0C0F] border-[#F4F5F7]'
+                      : 'bg-[#1C1F26] text-[#A1A7B4] border-[#2C313C] hover:text-[#F4F5F7]'
                   }`}
                 >
                   {label}
@@ -1209,15 +1209,15 @@ export const SocialPublishPanel: React.FC<SocialPublishPanelProps> = ({
               ))}
             </div>
 
-            <label className="inline-flex items-start gap-2 text-xs font-medium text-[#111113] cursor-pointer pt-0.5">
+            <label className="inline-flex items-start gap-2 text-xs font-medium text-[#E5E7EB] cursor-pointer pt-0.5">
               <input
                 type="checkbox"
                 checked={publishStory}
                 onChange={(e) => setPublishStory(e.target.checked)}
-                className="accent-[#2563EB] rounded mt-0.5 cursor-pointer"
+                className="accent-[#3B82F6] rounded mt-0.5 cursor-pointer"
               />
               <span>
-                Publicar Story automático ao postar usando a capa <strong>Mistério Total</strong> (Instagram &amp; Facebook)
+                Publicar Story automático ao postar usando a capa <strong className="text-white">Mistério Total</strong> (Instagram &amp; Facebook)
               </span>
             </label>
           </div>
@@ -1226,46 +1226,46 @@ export const SocialPublishPanel: React.FC<SocialPublishPanelProps> = ({
         {/* Title, YouTube Privacy & Caption */}
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           <label className="sm:col-span-2 flex flex-col gap-1.5 sm:gap-1">
-            <span className="text-xs text-[#52525B]">Título do Vídeo (YouTube / Facebook)</span>
+            <span className="text-xs text-[#A1A7B4]">Título do Vídeo (YouTube / Facebook)</span>
             <input
               type="text"
               maxLength={100}
               value={postTitle}
               onChange={(e) => setPostTitle(e.target.value)}
-              className="min-h-[44px] sm:min-h-0 text-[15px] sm:text-xs font-medium text-[#111113] bg-[#F8F8F6] border border-[#E4E4E0] rounded-xl sm:rounded-lg px-3 py-2"
+              className="min-h-[44px] sm:min-h-0 text-[15px] sm:text-xs font-medium text-[#F4F5F7] bg-[#1C1F26] border border-[#2C313C] rounded-xl sm:rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-[#3B82F6]/35"
             />
           </label>
 
           <label className="flex flex-col gap-1.5 sm:gap-1">
-            <span className="text-xs text-[#52525B]">Visibilidade YouTube</span>
+            <span className="text-xs text-[#A1A7B4]">Visibilidade YouTube</span>
             <select
               value={ytPrivacy}
               onChange={(e) =>
                 setYtPrivacy(e.target.value as 'public' | 'unlisted' | 'private')
               }
-              className="min-h-[44px] sm:min-h-0 text-[15px] sm:text-xs font-medium text-[#111113] bg-[#F8F8F6] border border-[#E4E4E0] rounded-xl sm:rounded-lg px-3 sm:px-2.5 py-2"
+              className="min-h-[44px] sm:min-h-0 text-[15px] sm:text-xs font-medium text-[#F4F5F7] bg-[#1C1F26] border border-[#2C313C] rounded-xl sm:rounded-lg px-3 sm:px-2.5 py-2 focus:outline-none focus:ring-2 focus:ring-[#3B82F6]/35"
             >
-              <option value="public">Público</option>
-              <option value="unlisted">Não listado</option>
-              <option value="private">Privado</option>
+              <option value="public" className="bg-[#14161B] text-[#F4F5F7]">Público</option>
+              <option value="unlisted" className="bg-[#14161B] text-[#F4F5F7]">Não listado</option>
+              <option value="private" className="bg-[#14161B] text-[#F4F5F7]">Privado</option>
             </select>
           </label>
         </div>
 
         <label className="flex flex-col gap-1.5 sm:gap-1">
-          <span className="text-xs text-[#52525B]">Legenda &amp; Hashtags da Publicação</span>
+          <span className="text-xs text-[#A1A7B4]">Legenda &amp; Hashtags da Publicação</span>
           <textarea
             rows={4}
             maxLength={2200}
             value={postCaption}
             onChange={(e) => setPostCaption(e.target.value)}
-            className="w-full text-[15px] sm:text-xs text-[#111113] leading-relaxed bg-[#F8F8F6] border border-[#E4E4E0] rounded-xl p-3 focus:outline-none focus:ring-2 focus:ring-[#2563EB]/25"
+            className="w-full text-[15px] sm:text-xs text-[#F4F5F7] leading-relaxed bg-[#1C1F26] border border-[#2C313C] rounded-xl p-3 focus:outline-none focus:ring-2 focus:ring-[#3B82F6]/35"
           />
         </label>
 
         {/* Publish & Save-for-Later Actions */}
         <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center justify-between gap-3">
-          <p className="text-[11px] text-[#6B6B72] flex-1 min-w-[200px]">
+          <p className="text-[11px] text-[#8E95A3] flex-1 min-w-[200px]">
             {anyConnected
               ? targetPlatforms.length > 0
                 ? `Destino: ${targetPlatforms
@@ -1289,12 +1289,12 @@ export const SocialPublishPanel: React.FC<SocialPublishPanelProps> = ({
                 onClick={() =>
                   void onSaveRenderedToQueue({ title: postTitle, caption: postCaption })
                 }
-                className="w-full sm:w-auto min-h-[46px] sm:min-h-0 inline-flex items-center justify-center gap-1.5 px-4 py-2.5 text-sm sm:text-xs font-semibold text-[#111113] bg-[#F4F4F0] hover:bg-[#EAEAE4] border border-[#DFDFD8] active:scale-[0.98] rounded-xl transition-all whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
+                className="w-full sm:w-auto min-h-[46px] sm:min-h-0 inline-flex items-center justify-center gap-1.5 px-4 py-2.5 text-sm sm:text-xs font-semibold text-[#F4F5F7] bg-[#1C1F26] hover:bg-[#252A34] border border-[#2C313C] active:scale-[0.98] rounded-xl transition-all whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
               >
                 {isSavingToQueue ? (
-                  <Loader2 className="w-3.5 h-3.5 animate-spin text-[#2563EB]" />
+                  <Loader2 className="w-3.5 h-3.5 animate-spin text-[#60A5FA]" />
                 ) : (
-                  <BookmarkPlus className="w-3.5 h-3.5 text-[#2563EB]" />
+                  <BookmarkPlus className="w-3.5 h-3.5 text-[#60A5FA]" />
                 )}
                 {isSavingToQueue
                   ? queueSaveStage || 'Salvando na fila...'
@@ -1312,7 +1312,7 @@ export const SocialPublishPanel: React.FC<SocialPublishPanelProps> = ({
                 targetPlatforms.length === 0
               }
               onClick={() => void handlePublish()}
-              className="w-full sm:w-auto min-h-[48px] sm:min-h-0 inline-flex items-center justify-center gap-2 px-5 py-2.5 text-sm sm:text-xs font-semibold text-white bg-[#2563EB] hover:bg-[#1D4ED8] active:scale-[0.98] rounded-xl transition-all whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
+              className="w-full sm:w-auto min-h-[48px] sm:min-h-0 inline-flex items-center justify-center gap-2 px-5 py-2.5 text-sm sm:text-xs font-semibold text-white bg-[#2563EB] hover:bg-[#3B82F6] active:scale-[0.98] rounded-xl transition-all whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
             >
               {isPublishing ? (
                 <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -1329,13 +1329,13 @@ export const SocialPublishPanel: React.FC<SocialPublishPanelProps> = ({
         </div>
 
         {savedQueueNotice && !isPublishing && !isSavingToQueue && (
-          <div className="text-xs text-[#1D4ED8] bg-[#EFF6FF] border border-[#BFDBFE] rounded-xl px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2">
+          <div className="text-xs text-[#93C5FD] bg-[#172554]/45 border border-[#1E40AF]/60 rounded-xl px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2">
             <span className="font-medium">{savedQueueNotice}</span>
             {onGoToHistory && (
               <button
                 type="button"
                 onClick={onGoToHistory}
-                className="font-semibold text-[#111113] underline underline-offset-2 hover:text-[#2563EB] cursor-pointer"
+                className="font-semibold text-[#F4F5F7] underline underline-offset-2 hover:text-[#60A5FA] cursor-pointer"
               >
                 Abrir Fila de Vídeos
               </button>
@@ -1344,15 +1344,15 @@ export const SocialPublishPanel: React.FC<SocialPublishPanelProps> = ({
         )}
 
         {publishError && (
-          <div className="text-xs text-[#B91C1C] bg-[#FEF2F2] border border-[#FECACA] rounded-lg px-3.5 py-2.5 break-words [overflow-wrap:anywhere]">
+          <div className="text-xs text-[#FCA5A5] bg-[#450A0A]/45 border border-[#991B1B]/60 rounded-lg px-3.5 py-2.5 break-words [overflow-wrap:anywhere]">
             {publishError}
           </div>
         )}
 
         {publishResults && (
-          <div className="flex flex-col gap-2 bg-[#F8F8F6] border border-[#E4E4E0] rounded-xl p-3.5 overflow-hidden">
+          <div className="flex flex-col gap-2 bg-[#101217] border border-[#262A33] rounded-xl p-3.5 overflow-hidden">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-xs font-semibold text-[#111113]">
+              <span className="text-xs font-semibold text-[#F4F5F7]">
                 Resultado da publicação
               </span>
               {!isPublishing &&
@@ -1379,7 +1379,7 @@ export const SocialPublishPanel: React.FC<SocialPublishPanelProps> = ({
                     <button
                       type="button"
                       onClick={() => void handlePublish(failedRetryable)}
-                      className="text-[11px] font-semibold text-[#2563EB] hover:underline cursor-pointer"
+                      className="text-[11px] font-semibold text-[#60A5FA] hover:underline cursor-pointer"
                     >
                       Reenviar apenas o que falhou
                     </button>
@@ -1403,12 +1403,12 @@ export const SocialPublishPanel: React.FC<SocialPublishPanelProps> = ({
               return (
                 <div
                   key={platform}
-                  className="flex flex-col gap-1 text-xs py-1.5 border-t border-[#ECECE7] first:border-t-0 min-w-0"
+                  className="flex flex-col gap-1 text-xs py-1.5 border-t border-[#1F232B] first:border-t-0 min-w-0"
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2 min-w-0">
-                    <span className="font-medium text-[#111113]">{label}</span>
+                    <span className="font-medium text-[#F4F5F7]">{label}</span>
                     {isTaskRunning ? (
-                      <span className="inline-flex items-center gap-1.5 text-[#2563EB] font-medium shrink-0">
+                      <span className="inline-flex items-center gap-1.5 text-[#60A5FA] font-medium shrink-0">
                         <Loader2 className="w-3 h-3 animate-spin" />
                         {r.stage || 'Publicando...'}
                       </span>
@@ -1418,7 +1418,7 @@ export const SocialPublishPanel: React.FC<SocialPublishPanelProps> = ({
                         target="_blank"
                         rel="noopener noreferrer"
                         className={`inline-flex items-center gap-1 font-medium hover:underline shrink-0 ${
-                          r.deduped ? 'text-[#B45309]' : 'text-[#15803D]'
+                          r.deduped ? 'text-[#FCD34D]' : 'text-[#4ADE80]'
                         }`}
                       >
                         {r.deduped
@@ -1434,24 +1434,24 @@ export const SocialPublishPanel: React.FC<SocialPublishPanelProps> = ({
                     ) : null}
                   </div>
                   {!isTaskRunning && !r.ok && (
-                    <span className="text-[#B91C1C] leading-relaxed break-words [overflow-wrap:anywhere]">
+                    <span className="text-[#FCA5A5] leading-relaxed break-words [overflow-wrap:anywhere]">
                       {r.error || 'Falha ao publicar'}
                     </span>
                   )}
                   {!isTaskRunning && r.ok && r.note && (
-                    <span className="text-[11px] text-[#6B6B72] break-words">{r.note}</span>
+                    <span className="text-[11px] text-[#8E95A3] break-words">{r.note}</span>
                   )}
                 </div>
               );
             })}
             {savedToHistoryNotice && (
-              <div className="pt-2 mt-1 border-t border-[#E4E4E0] flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#15803D]">
+              <div className="pt-2 mt-1 border-t border-[#1F232B] flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#4ADE80]">
                 <span>Registrado no Histórico com a narração para repostar quando quiser.</span>
                 {onGoToHistory && (
                   <button
                     type="button"
                     onClick={onGoToHistory}
-                    className="font-semibold text-[#111113] underline underline-offset-2 hover:text-[#2563EB] cursor-pointer"
+                    className="font-semibold text-[#F4F5F7] underline underline-offset-2 hover:text-[#60A5FA] cursor-pointer"
                   >
                     Abrir Histórico
                   </button>

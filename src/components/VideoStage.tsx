@@ -376,13 +376,13 @@ export const VideoStage: React.FC<VideoStageProps> = ({
   };
 
   return (
-    <div className="bg-white border border-[#E4E4E0] rounded-2xl p-4 sm:p-5 lg:p-4 flex flex-col gap-3.5 sm:gap-4 lg:gap-3">
+    <div className="bg-[#14161B] border border-[#262A33] rounded-2xl p-4 sm:p-5 lg:p-4 flex flex-col gap-3.5 sm:gap-4 lg:gap-3">
       <div className="flex items-center justify-between gap-3">
         <div className="min-w-0">
-          <h2 className="font-display text-base sm:text-lg font-semibold tracking-tight text-[#111113] truncate">
+          <h2 className="font-display text-base sm:text-lg font-semibold tracking-tight text-[#F4F5F7] truncate">
             {stageMode === 'cover' ? 'Capa 9:16 (Sem Spoiler)' : 'Prévia Vertical 9:16'}
           </h2>
-          <p className="text-[11px] sm:text-xs text-[#6B6B72] mt-0.5 tabular-nums truncate">
+          <p className="text-[11px] sm:text-xs text-[#8E95A3] mt-0.5 tabular-nums truncate">
             {stageMode === 'cover'
               ? '1080 × 1920 px · Capa do Vídeo & Story Automático'
               : `1080 × 1920 px · ${effectiveDurationSec.toFixed(1)}s · MP4 30fps CFR`}
@@ -391,7 +391,7 @@ export const VideoStage: React.FC<VideoStageProps> = ({
         <button
           type="button"
           onClick={handleDownloadStaticPng}
-          className="inline-flex items-center gap-1.5 px-3 min-h-[40px] sm:min-h-0 py-2 text-xs font-medium text-[#111113] bg-[#F4F4F0] hover:bg-[#EAEAE4] active:scale-[0.98] rounded-xl sm:rounded-lg transition-all whitespace-nowrap shrink-0 cursor-pointer"
+          className="inline-flex items-center gap-1.5 px-3 min-h-[40px] sm:min-h-0 py-2 text-xs font-medium text-[#F4F5F7] bg-[#1C1F26] hover:bg-[#252A34] border border-[#2C313C] active:scale-[0.98] rounded-xl sm:rounded-lg transition-all whitespace-nowrap shrink-0 cursor-pointer"
           title="Baixar prancha estática 2D Ultra-HD (3200×2400)"
         >
           <ImageIcon className="w-3.5 h-3.5" />
@@ -400,15 +400,15 @@ export const VideoStage: React.FC<VideoStageProps> = ({
       </div>
 
       {/* Mode Switcher: Video vs Spoiler-Free Cover */}
-      <div className="grid grid-cols-2 gap-1 p-1 bg-[#F4F4F0] rounded-xl border border-[#E4E4E0]">
+      <div className="grid grid-cols-2 gap-1 p-1 bg-[#101217] rounded-xl border border-[#222630]">
         <button
           type="button"
           disabled={isRenderingVideo}
           onClick={() => setStageMode('video')}
           className={`min-h-[38px] sm:min-h-0 py-1.5 px-2.5 text-xs font-semibold rounded-lg inline-flex items-center justify-center gap-1.5 transition-all cursor-pointer disabled:opacity-50 ${
             stageMode === 'video'
-              ? 'bg-[#111113] text-white shadow-xs'
-              : 'text-[#52525B] hover:text-[#111113]'
+              ? 'bg-[#232732] text-[#F4F5F7]'
+              : 'text-[#8E95A3] hover:text-[#F4F5F7]'
           }`}
         >
           <Film className="w-3.5 h-3.5" />
@@ -423,8 +423,8 @@ export const VideoStage: React.FC<VideoStageProps> = ({
           }}
           className={`min-h-[38px] sm:min-h-0 py-1.5 px-2.5 text-xs font-semibold rounded-lg inline-flex items-center justify-center gap-1.5 transition-all cursor-pointer disabled:opacity-50 ${
             stageMode === 'cover'
-              ? 'bg-[#111113] text-white shadow-xs'
-              : 'text-[#52525B] hover:text-[#111113]'
+              ? 'bg-[#232732] text-[#F4F5F7]'
+              : 'text-[#8E95A3] hover:text-[#F4F5F7]'
           }`}
         >
           <ImageIcon className="w-3.5 h-3.5" />
@@ -433,7 +433,7 @@ export const VideoStage: React.FC<VideoStageProps> = ({
       </div>
 
       {/* 2x Retina preview (2160x3840) */}
-      <div className="relative mx-auto w-full max-w-[282px] sm:max-w-[332px] lg:max-w-[260px] xl:max-w-[286px] aspect-[9/16] bg-[#111113] rounded-2xl sm:rounded-xl overflow-hidden border border-[#27272A]">
+      <div className="relative mx-auto w-full max-w-[282px] sm:max-w-[332px] lg:max-w-[260px] xl:max-w-[286px] aspect-[9/16] bg-[#090A0D] rounded-2xl sm:rounded-xl overflow-hidden border border-[#2D323E]">
         <canvas
           ref={canvasRef}
           width={CANVAS_WIDTH * 2}
@@ -442,7 +442,7 @@ export const VideoStage: React.FC<VideoStageProps> = ({
         />
 
         {isRenderingVideo && (
-          <div className="absolute inset-x-3 bottom-3 bg-[#111113]/92 backdrop-blur-sm border border-white/15 rounded-xl p-3 text-white">
+          <div className="absolute inset-x-3 bottom-3 bg-[#0B0C0F]/92 backdrop-blur-sm border border-white/15 rounded-xl p-3 text-white">
             <div className="flex items-center justify-between text-xs mb-2 gap-2">
               <span className="font-medium truncate">
                 {renderStageLabel || 'Renderizando MP4 1080×1920...'}
@@ -451,7 +451,7 @@ export const VideoStage: React.FC<VideoStageProps> = ({
             </div>
             <div className="w-full h-1.5 bg-white/15 rounded-full overflow-hidden">
               <div
-                className="h-full bg-[#2563EB] transition-[width] duration-150"
+                className="h-full bg-[#3B82F6] transition-[width] duration-150"
                 style={{ width: `${renderProgress}%` }}
               />
             </div>
@@ -463,7 +463,7 @@ export const VideoStage: React.FC<VideoStageProps> = ({
         <div className="flex flex-col gap-3 pt-1">
           {/* Cover Theme Selector */}
           <div className="flex flex-col gap-1.5">
-            <span className="text-[11px] font-medium text-[#52525B]">Estilo da Capa</span>
+            <span className="text-[11px] font-medium text-[#A1A7B4]">Estilo da Capa</span>
             <div className="grid grid-cols-3 gap-1.5">
               {(
                 [
@@ -478,8 +478,8 @@ export const VideoStage: React.FC<VideoStageProps> = ({
                   onClick={() => onCoverThemeChange(themeId)}
                   className={`min-h-[40px] sm:min-h-0 py-1.5 px-2 text-xs font-medium rounded-xl sm:rounded-lg border transition-colors cursor-pointer ${
                     coverTheme === themeId
-                      ? 'bg-[#111113] text-white border-[#111113]'
-                      : 'bg-[#F8F8F6] text-[#52525B] border-[#E4E4E0] hover:text-[#111113]'
+                      ? 'bg-[#F4F5F7] text-[#0B0C0F] border-[#F4F5F7]'
+                      : 'bg-[#1C1F26] text-[#A1A7B4] border-[#2C313C] hover:text-[#F4F5F7]'
                   }`}
                 >
                   {label}
@@ -495,8 +495,8 @@ export const VideoStage: React.FC<VideoStageProps> = ({
               onClick={() => onCoverRevealClubChange(false)}
               className={`min-h-[42px] sm:min-h-0 py-2 px-2.5 text-xs font-medium rounded-xl sm:rounded-lg border inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
                 !coverRevealClub
-                  ? 'bg-[#111113] text-white border-[#111113]'
-                  : 'bg-[#F8F8F6] text-[#52525B] border-[#E4E4E0] hover:text-[#111113]'
+                  ? 'bg-[#F4F5F7] text-[#0B0C0F] border-[#F4F5F7]'
+                  : 'bg-[#1C1F26] text-[#A1A7B4] border-[#2C313C] hover:text-[#F4F5F7]'
               }`}
             >
               <EyeOff className="w-3.5 h-3.5 shrink-0" />
@@ -507,8 +507,8 @@ export const VideoStage: React.FC<VideoStageProps> = ({
               onClick={() => onCoverRevealClubChange(true)}
               className={`min-h-[42px] sm:min-h-0 py-2 px-2.5 text-xs font-medium rounded-xl sm:rounded-lg border inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
                 coverRevealClub
-                  ? 'bg-[#111113] text-white border-[#111113]'
-                  : 'bg-[#F8F8F6] text-[#52525B] border-[#E4E4E0] hover:text-[#111113]'
+                  ? 'bg-[#F4F5F7] text-[#0B0C0F] border-[#F4F5F7]'
+                  : 'bg-[#1C1F26] text-[#A1A7B4] border-[#2C313C] hover:text-[#F4F5F7]'
               }`}
             >
               <Eye className="w-3.5 h-3.5 shrink-0" />
@@ -519,7 +519,7 @@ export const VideoStage: React.FC<VideoStageProps> = ({
           {/* Editable Headline + 4:5 Safe Grid Toggle */}
           <div className="flex flex-col gap-1.5">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-[11px] font-medium text-[#52525B]">
+              <span className="text-[11px] font-medium text-[#A1A7B4]">
                 Chamada na Capa (Opcional)
               </span>
               <button
@@ -527,8 +527,8 @@ export const VideoStage: React.FC<VideoStageProps> = ({
                 onClick={() => setShowCoverSafeGrid((v) => !v)}
                 className={`inline-flex items-center gap-1 text-[11px] font-medium px-2 py-0.5 rounded-md transition-colors cursor-pointer ${
                   showCoverSafeGrid
-                    ? 'bg-[#2563EB]/12 text-[#2563EB]'
-                    : 'bg-[#F4F4F0] text-[#52525B] hover:text-[#111113]'
+                    ? 'bg-[#2563EB]/20 text-[#60A5FA]'
+                    : 'bg-[#1C1F26] text-[#A1A7B4] hover:text-[#F4F5F7]'
                 }`}
                 title="Mostra o recorte 4:5 da grade do Instagram e Facebook (não sai no arquivo)"
               >
@@ -542,21 +542,21 @@ export const VideoStage: React.FC<VideoStageProps> = ({
               value={coverHeadline}
               onChange={(e) => onCoverHeadlineChange(e.target.value)}
               placeholder={getDefaultCoverHeadline(concept, coverRevealClub)}
-              className="min-h-[44px] sm:min-h-0 text-[15px] sm:text-xs font-medium text-[#111113] bg-[#F8F8F6] border border-[#E4E4E0] rounded-xl sm:rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-[#2563EB]/25"
+              className="min-h-[44px] sm:min-h-0 text-[15px] sm:text-xs font-medium text-[#F4F5F7] placeholder:text-[#6B7280] bg-[#1C1F26] border border-[#2C313C] rounded-xl sm:rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-[#3B82F6]/35"
             />
           </div>
 
           <button
             type="button"
             onClick={handleDownloadCoverPng}
-            className="w-full min-h-[48px] inline-flex items-center justify-center gap-2 px-4 py-3 text-sm font-semibold text-white bg-[#2563EB] hover:bg-[#1D4ED8] active:scale-[0.99] rounded-xl transition-all cursor-pointer"
+            className="w-full min-h-[48px] inline-flex items-center justify-center gap-2 px-4 py-3 text-sm font-semibold text-white bg-[#2563EB] hover:bg-[#3B82F6] active:scale-[0.99] rounded-xl transition-all cursor-pointer"
           >
             <Download className="w-4 h-4" />
             Baixar Capa PNG (1080×1920)
           </button>
 
           {coverExportMessage && (
-            <p className="text-xs text-[#15803D] flex items-center gap-1.5">
+            <p className="text-xs text-[#4ADE80] flex items-center gap-1.5">
               <Download className="w-3.5 h-3.5 shrink-0" />
               <span>{coverExportMessage}</span>
             </p>
@@ -566,7 +566,7 @@ export const VideoStage: React.FC<VideoStageProps> = ({
         <>
           {/* Timeline Scrubber */}
           <div className="flex flex-col gap-2">
-            <div className="flex items-center justify-between text-xs font-mono text-[#52525B] tabular-nums">
+            <div className="flex items-center justify-between text-xs font-mono text-[#A1A7B4] tabular-nums">
               <span>{formatClock(currentTime, effectiveDurationSec)}</span>
               <span>{effectiveDurationSec.toFixed(1)}s</span>
             </div>
@@ -582,7 +582,7 @@ export const VideoStage: React.FC<VideoStageProps> = ({
                 onTimeChange(Number(e.target.value));
               }}
               aria-label="Linha do tempo da animação do vídeo"
-              className="w-full accent-[#2563EB] cursor-pointer h-2 sm:h-1.5 bg-[#E4E4E0] rounded-lg"
+              className="w-full accent-[#3B82F6] cursor-pointer h-2 sm:h-1.5 bg-[#262A33] rounded-lg"
             />
 
             {/* Quick 5-Stage Scrub Tabs */}
@@ -604,8 +604,8 @@ export const VideoStage: React.FC<VideoStageProps> = ({
                     }}
                     className={`px-1 sm:px-1.5 min-h-[38px] sm:min-h-0 py-1.5 text-[10px] sm:text-[11px] font-medium rounded-lg sm:rounded-md transition-colors truncate cursor-pointer ${
                       active
-                        ? 'bg-[#111113] text-white'
-                        : 'bg-[#F4F4F0] text-[#52525B] hover:text-[#111113]'
+                        ? 'bg-[#F4F5F7] text-[#0B0C0F]'
+                        : 'bg-[#1C1F26] text-[#949BA8] hover:text-[#F4F5F7]'
                     }`}
                   >
                     {stage.label}
@@ -616,13 +616,13 @@ export const VideoStage: React.FC<VideoStageProps> = ({
           </div>
 
           {/* Transport & Contextual Audio Controls */}
-          <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#ECECE7]">
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#1F232B]">
             <div className="flex items-center gap-1.5">
               <button
                 type="button"
                 disabled={isRenderingVideo}
                 onClick={handlePlayPause}
-                className="inline-flex items-center justify-center gap-2 px-4 min-h-[44px] sm:min-h-0 py-2 text-xs font-semibold text-white bg-[#111113] hover:bg-[#27272A] active:scale-[0.98] rounded-xl sm:rounded-lg transition-all whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
+                className="inline-flex items-center justify-center gap-2 px-4 min-h-[44px] sm:min-h-0 py-2 text-xs font-semibold text-[#0B0C0F] bg-[#F4F5F7] hover:bg-white active:scale-[0.98] rounded-xl sm:rounded-lg transition-all whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
               >
                 {isPlaying ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
                 {isPlaying ? 'Pausar' : 'Reproduzir'}
@@ -632,7 +632,7 @@ export const VideoStage: React.FC<VideoStageProps> = ({
                 type="button"
                 disabled={isRenderingVideo}
                 onClick={handleRestart}
-                className="min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 p-2 inline-flex items-center justify-center text-[#52525B] hover:text-[#111113] hover:bg-[#F4F4F0] rounded-xl sm:rounded-lg transition-colors cursor-pointer disabled:opacity-50"
+                className="min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 p-2 inline-flex items-center justify-center text-[#A1A7B4] hover:text-[#F4F5F7] hover:bg-[#1C1F26] rounded-xl sm:rounded-lg transition-colors cursor-pointer disabled:opacity-50"
                 aria-label="Reiniciar vídeo"
                 title="Reiniciar do início"
               >
@@ -644,8 +644,8 @@ export const VideoStage: React.FC<VideoStageProps> = ({
                 onClick={handleToggleSfxClick}
                 className={`inline-flex items-center justify-center gap-1 px-2.5 min-h-[44px] sm:min-h-0 py-1.5 text-xs font-medium rounded-xl sm:rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                   sfxEnabled
-                    ? 'bg-[#F4F4F0] text-[#111113]'
-                    : 'bg-[#F4F4F0] text-[#A1A1AA]'
+                    ? 'bg-[#1C1F26] text-[#F4F5F7]'
+                    : 'bg-[#1C1F26] text-[#6B7280]'
                 }`}
                 title="Cliques de mouse e digitação sincronizados"
               >
@@ -659,8 +659,8 @@ export const VideoStage: React.FC<VideoStageProps> = ({
               onClick={onToggleNarration}
               className={`px-3 min-h-[44px] sm:min-h-0 py-1.5 text-xs font-medium rounded-xl sm:rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                 narrationEnabled && narrationBase64
-                  ? 'bg-[#2563EB]/10 text-[#2563EB]'
-                  : 'bg-[#F4F4F0] text-[#52525B] hover:text-[#111113]'
+                  ? 'bg-[#2563EB]/20 text-[#60A5FA]'
+                  : 'bg-[#1C1F26] text-[#949BA8] hover:text-[#F4F5F7]'
               }`}
             >
               {narrationBase64
@@ -677,7 +677,7 @@ export const VideoStage: React.FC<VideoStageProps> = ({
               <button
                 type="button"
                 onClick={onCancelRender}
-                className="w-full min-h-[48px] inline-flex items-center justify-center gap-2 px-4 py-3 text-sm font-semibold text-[#B91C1C] bg-[#FEF2F2] hover:bg-[#FEE2E2] rounded-xl transition-colors cursor-pointer"
+                className="w-full min-h-[48px] inline-flex items-center justify-center gap-2 px-4 py-3 text-sm font-semibold text-[#FCA5A5] bg-[#450A0A]/50 hover:bg-[#450A0A]/80 border border-[#991B1B]/60 rounded-xl transition-colors cursor-pointer"
               >
                 <Square className="w-4 h-4" />
                 Cancelar renderização ({renderProgress}%)
@@ -688,7 +688,7 @@ export const VideoStage: React.FC<VideoStageProps> = ({
                   type="button"
                   disabled={isSavingToQueue}
                   onClick={() => void handleRenderClick()}
-                  className="w-full min-h-[46px] inline-flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-semibold text-white bg-[#2563EB] hover:bg-[#1D4ED8] active:scale-[0.99] rounded-xl transition-all cursor-pointer disabled:opacity-50"
+                  className="w-full min-h-[46px] inline-flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-semibold text-white bg-[#2563EB] hover:bg-[#3B82F6] active:scale-[0.99] rounded-xl transition-all cursor-pointer disabled:opacity-50"
                 >
                   <Film className="w-4 h-4" />
                   {videoMatchesCurrentClub
@@ -705,16 +705,16 @@ export const VideoStage: React.FC<VideoStageProps> = ({
                       setStageMode('video');
                       void onSaveRenderedToQueue();
                     }}
-                    className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-semibold text-[#111113] bg-[#F4F4F0] hover:bg-[#EAEAE4] border border-[#DFDFD8] active:scale-[0.99] rounded-xl transition-all cursor-pointer disabled:opacity-60"
+                    className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-semibold text-[#F4F5F7] bg-[#1C1F26] hover:bg-[#252A34] border border-[#2C313C] active:scale-[0.99] rounded-xl transition-all cursor-pointer disabled:opacity-60"
                   >
                     {isSavingToQueue ? (
                       <>
-                        <Loader2 className="w-3.5 h-3.5 animate-spin text-[#2563EB]" />
+                        <Loader2 className="w-3.5 h-3.5 animate-spin text-[#60A5FA]" />
                         {queueSaveStage || 'Preparando e salvando na fila...'}
                       </>
                     ) : (
                       <>
-                        <BookmarkPlus className="w-3.5 h-3.5 text-[#2563EB]" />
+                        <BookmarkPlus className="w-3.5 h-3.5 text-[#60A5FA]" />
                         {videoMatchesCurrentClub
                           ? 'Salvar Vídeo Pronto p/ Postar Depois'
                           : 'Gerar Voz, Renderizar e Salvar p/ Depois'}
@@ -726,8 +726,8 @@ export const VideoStage: React.FC<VideoStageProps> = ({
             )}
 
             {savedQueueNotice && !isRenderingVideo && !isSavingToQueue && (
-              <div className="flex flex-col gap-2 bg-[#EFF6FF] border border-[#BFDBFE] rounded-xl p-3">
-                <p className="text-xs font-medium text-[#1D4ED8] flex items-start gap-1.5">
+              <div className="flex flex-col gap-2 bg-[#172554]/45 border border-[#1E40AF]/60 rounded-xl p-3">
+                <p className="text-xs font-medium text-[#93C5FD] flex items-start gap-1.5">
                   <CheckCircle2 className="w-3.5 h-3.5 shrink-0 mt-0.5" />
                   <span>{savedQueueNotice}</span>
                 </p>
@@ -736,7 +736,7 @@ export const VideoStage: React.FC<VideoStageProps> = ({
                     <button
                       type="button"
                       onClick={onDrawNextClub}
-                      className="min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-[#111113] hover:bg-[#27272A] rounded-lg transition-colors cursor-pointer"
+                      className="min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-[#0B0C0F] bg-[#F4F5F7] hover:bg-white rounded-lg transition-colors cursor-pointer"
                     >
                       <Shuffle className="w-3.5 h-3.5" />
                       Próximo Time
@@ -746,7 +746,7 @@ export const VideoStage: React.FC<VideoStageProps> = ({
                     <button
                       type="button"
                       onClick={onGoToQueue}
-                      className="min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-[#111113] bg-white border border-[#BFDBFE] hover:bg-[#F8FAFC] rounded-lg transition-colors cursor-pointer tabular-nums"
+                      className="min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-[#F4F5F7] bg-[#1C1F26] border border-[#2C313C] hover:bg-[#252A34] rounded-lg transition-colors cursor-pointer tabular-nums"
                     >
                       Ver Fila ({readyQueueCount})
                     </button>
@@ -756,15 +756,15 @@ export const VideoStage: React.FC<VideoStageProps> = ({
             )}
 
             {videoMatchesCurrentClub && recordedVideo && !isRenderingVideo && !savedQueueNotice && (
-              <div className="flex flex-col gap-2 bg-[#F0FDF4] border border-[#BBF7D0] rounded-xl p-3">
-                <p className="text-xs font-medium text-[#15803D]">
+              <div className="flex flex-col gap-2 bg-[#052E16]/45 border border-[#166534]/60 rounded-xl p-3">
+                <p className="text-xs font-medium text-[#4ADE80]">
                   MP4 pronto ({(recordedVideo.blob.size / (1024 * 1024)).toFixed(1)} MB) e anexado ao painel de publicação.
                 </p>
                 <div className="grid grid-cols-2 gap-2">
                   <button
                     type="button"
                     onClick={handleDownloadRenderedVideo}
-                    className="min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-[#111113] bg-white border border-[#D4D4D8] hover:bg-[#F8F8F6] rounded-lg transition-colors cursor-pointer"
+                    className="min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-[#F4F5F7] bg-[#1C1F26] border border-[#2C313C] hover:bg-[#252A34] rounded-lg transition-colors cursor-pointer"
                   >
                     <Download className="w-3.5 h-3.5" />
                     Baixar MP4
@@ -773,7 +773,7 @@ export const VideoStage: React.FC<VideoStageProps> = ({
                     <button
                       type="button"
                       onClick={onGoToPublish}
-                      className="min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-[#111113] hover:bg-[#27272A] rounded-lg transition-colors cursor-pointer"
+                      className="min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-[#0B0C0F] bg-[#F4F5F7] hover:bg-white rounded-lg transition-colors cursor-pointer"
                     >
                       <Send className="w-3.5 h-3.5" />
                       Postar Agora
@@ -784,7 +784,7 @@ export const VideoStage: React.FC<VideoStageProps> = ({
             )}
 
             {(renderError || queueSaveError) && (
-              <p className="text-xs text-[#B91C1C]">{queueSaveError || renderError}</p>
+              <p className="text-xs text-[#FCA5A5]">{queueSaveError || renderError}</p>
             )}
           </div>
         </>
