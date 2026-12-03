@@ -1,11 +1,15 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  ArrowDownRight,
+  ArrowUpRight,
+  CalendarDays,
   ExternalLink,
   Film,
   Grid3X3,
   Heart,
   Link2,
   Loader2,
+  Minus,
   Play,
   RefreshCw,
 } from 'lucide-react';
@@ -36,6 +40,37 @@ export interface SocialProfileMetrics {
   insightsNotice?: string;
 }
 
+export interface DailyMetricSnapshot {
+  date: string;
+  updatedAt: number;
+  followersCount: number | null;
+  viewsCount: number | null;
+  videosCount: number | null;
+}
+
+export interface DailyHistoryPoint extends DailyMetricSnapshot {
+  followersDelta: number | null;
+  viewsDelta: number | null;
+  videosDelta: number | null;
+}
+
+export interface DailyPlatformEvolution {
+  platform: 'youtube' | 'instagram' | 'facebook';
+  connected: boolean;
+  today: DailyMetricSnapshot | null;
+  previous: DailyMetricSnapshot | null;
+  comparedToYesterday: boolean;
+  daysTracked: number;
+  deltas: {
+    followers: number | null;
+    views: number | null;
+    videos: number | null;
+    followersPct: number | null;
+    viewsPct: number | null;
+  };
+  history: DailyHistoryPoint[];
+}
+
 interface SocialMetricsResponse {
   updatedAt: number;
   profiles: {
@@ -43,7 +78,17 @@ interface SocialMetricsResponse {
     instagram: SocialProfileMetrics;
     facebook: SocialProfileMetrics;
   };
+  dailyEvolution?: {
+    todayDate: string;
+    yesterdayDate: string;
+    youtube: DailyPlatformEvolution;
+    instagram: DailyPlatformEvolution;
+    facebook: DailyPlatformEvolution;
+  };
 }
+
+type EvolutionMetricKey = 'views' | 'followers' | 'videos';
+type PlatformId = 'youtube' | 'instagram' | 'facebook';
 
 interface MetricsDashboardProps {
   onGoToPublish: () => void;
@@ -51,16 +96,22 @@ interface MetricsDashboardProps {
 
 function formatCompactCount(value: number | null | undefined): string {
   if (value === null || value === undefined || !Number.isFinite(value)) return '—';
-  if (value >= 1_000_000) {
-    return `${(value / 1_000_000).toFixed(1).replace('.0', '').replace('.', ',')} mi`;
+  const abs = Math.abs(value);
+  const sign = value < 0 ? '-' : '';
+  if (abs >= 1_000_000) {
+    return `${sign}${(abs / 1_000_000).toFixed(1).replace('.0', '').replace('.', ',')} mi`;
   }
-  if (value >= 10_000) {
-    return `${(value / 1_000).toFixed(1).replace('.0', '').replace('.', ',')} mil`;
-  }
-  if (value >= 1_000) {
-    return `${(value / 1_000).toFixed(1).replace('.0', '').replace('.', ',')} mil`;
+  if (abs >= 1_000) {
+    return `${sign}${(abs / 1_000).toFixed(1).replace('.0', '').replace('.', ',')} mil`;
   }
   return value.toLocaleString('pt-BR');
+}
+
+function formatSignedDelta(value: number | null | undefined): string {
+  if (value === null || value === undefined || !Number.isFinite(value)) return '—';
+  if (value === 0) return '0';
+  const prefix = value > 0 ? '+' : '';
+  return `${prefix}${formatCompactCount(value)}`;
 }
 
 function formatOverlayCount(value: number | null | undefined): string {
@@ -74,14 +125,21 @@ function formatOverlayCount(value: number | null | undefined): string {
   return String(value);
 }
 
+function formatShortBrDate(isoDate: string | null | undefined): string {
+  if (!isoDate || !/^\d{4}-\d{2}-\d{2}$/.test(isoDate)) return '—';
+  const [, month, day] = isoDate.split('-');
+  return `${day}/${month}`;
+}
+
 const PLATFORM_META: Record<
-  'youtube' | 'instagram' | 'facebook',
+  PlatformId,
   {
     label: string;
     followersLabel: string;
     ringClass: string;
     initialBg: string;
     initialLetter: string;
+    accentHex: string;
   }
 > = {
   youtube: {
@@ -90,6 +148,7 @@ const PLATFORM_META: Record<
     ringClass: 'ring-[#DC2626]/70',
     initialBg: 'bg-[#DC2626]',
     initialLetter: 'YT',
+    accentHex: '#DC2626',
   },
   instagram: {
     label: 'Instagram',
@@ -97,6 +156,7 @@ const PLATFORM_META: Record<
     ringClass: 'ring-[#E1306C]/70',
     initialBg: 'bg-[#E1306C]',
     initialLetter: 'IG',
+    accentHex: '#E1306C',
   },
   facebook: {
     label: 'Facebook',
@@ -104,7 +164,443 @@ const PLATFORM_META: Record<
     ringClass: 'ring-[#2563EB]/70',
     initialBg: 'bg-[#2563EB]',
     initialLetter: 'FB',
+    accentHex: '#2563EB',
   },
+};
+
+const METRIC_LABELS: Record<EvolutionMetricKey, string> = {
+  views: 'Visualizações',
+  followers: 'Seguidores',
+  videos: 'Vídeos',
+};
+
+function getMetricValueFromPoint(
+  point: DailyMetricSnapshot | null | undefined,
+  metric: EvolutionMetricKey
+): number | null {
+  if (!point) return null;
+  if (metric === 'views') return point.viewsCount;
+  if (metric === 'followers') return point.followersCount;
+  return point.videosCount;
+}
+
+function getMetricDeltaFromPoint(
+  point: DailyHistoryPoint | null | undefined,
+  metric: EvolutionMetricKey
+): number | null {
+  if (!point) return null;
+  if (metric === 'views') return point.viewsDelta;
+  if (metric === 'followers') return point.followersDelta;
+  return point.videosDelta;
+}
+
+function getDeltaColorClass(delta: number | null | undefined): string {
+  if (delta === null || delta === undefined || !Number.isFinite(delta) || delta === 0) {
+    return 'text-[#71717A]';
+  }
+  return delta > 0 ? 'text-[#15803D]' : 'text-[#B91C1C]';
+}
+
+const DailyEvolutionPanel: React.FC<{
+  dailyEvolution: NonNullable<SocialMetricsResponse['dailyEvolution']>;
+  profiles: SocialMetricsResponse['profiles'];
+}> = ({ dailyEvolution, profiles }) => {
+  const [selectedMetric, setSelectedMetric] = useState<EvolutionMetricKey>('views');
+  const platforms: PlatformId[] = ['youtube', 'instagram', 'facebook'];
+
+  const connectedCount = platforms.filter((p) => profiles[p].connected).length;
+
+  // Union of all recorded dates across all connected platforms (sorted ascending, last 10 days)
+  const timelineDates = useMemo(() => {
+    const dateSet = new Set<string>();
+    for (const p of platforms) {
+      for (const point of dailyEvolution[p].history) {
+        dateSet.add(point.date);
+      }
+    }
+    return Array.from(dateSet).sort((a, b) => a.localeCompare(b)).slice(-10);
+  }, [dailyEvolution]);
+
+  const hasMultiDayComparison = useMemo(
+    () => platforms.some((p) => dailyEvolution[p].previous !== null),
+    [dailyEvolution]
+  );
+
+  // Build lookup map per platform & date for chart & table
+  const historyMap = useMemo(() => {
+    const map: Record<PlatformId, Record<string, DailyHistoryPoint>> = {
+      youtube: {},
+      instagram: {},
+      facebook: {},
+    };
+    for (const p of platforms) {
+      for (const point of dailyEvolution[p].history) {
+        map[p][point.date] = point;
+      }
+    }
+    return map;
+  }, [dailyEvolution]);
+
+  // Compute max scale for SVG daily delta bar chart
+  const chartData = useMemo(() => {
+    const datesToPlot = timelineDates.slice(-7);
+    const useDeltas = hasMultiDayComparison;
+    let maxAbs = 1;
+    const rows = datesToPlot.map((date) => {
+      const vals: Record<PlatformId, number | null> = {
+        youtube: null,
+        instagram: null,
+        facebook: null,
+      };
+      for (const p of platforms) {
+        const pt = historyMap[p][date];
+        const raw = useDeltas
+          ? getMetricDeltaFromPoint(pt, selectedMetric)
+          : getMetricValueFromPoint(pt, selectedMetric);
+        vals[p] = raw;
+        if (typeof raw === 'number' && Math.abs(raw) > maxAbs) {
+          maxAbs = Math.abs(raw);
+        }
+      }
+      return { date, vals };
+    });
+    return { rows, maxAbs, useDeltas };
+  }, [hasMultiDayComparison, historyMap, selectedMetric, timelineDates]);
+
+  if (connectedCount === 0) return null;
+
+  return (
+    <section
+      aria-label="Evolução diária das redes sociais"
+      className="mb-6 bg-white border border-[#E4E4E0] rounded-2xl overflow-hidden"
+    >
+      {/* Top Bar */}
+      <div className="px-4 sm:px-5 py-4 border-b border-[#ECECE7] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div>
+          <div className="flex items-center gap-2">
+            <CalendarDays className="w-4 h-4 text-[#111113] shrink-0" />
+            <h2 className="font-display text-base sm:text-lg font-bold tracking-tight text-[#111113]">
+              Evolução Diária vs. Dia Anterior
+            </h2>
+          </div>
+          <p className="text-xs text-[#6B6B72] mt-0.5 tabular-nums">
+            {hasMultiDayComparison
+              ? `Comparativo de hoje (${formatShortBrDate(dailyEvolution.todayDate)}) frente ao registro anterior por rede social`
+              : `Base de hoje (${formatShortBrDate(dailyEvolution.todayDate)}) registrada — a variação diária em relação ao dia anterior aparece automaticamente a partir de amanhã`}
+          </p>
+        </div>
+
+        {/* Functional Metric Switcher */}
+        <div
+          role="tablist"
+          aria-label="Métrica de evolução diária"
+          className="inline-grid grid-cols-3 gap-1 p-1 bg-[#F4F4F0] border border-[#E4E4E0] rounded-xl self-start sm:self-auto"
+        >
+          {(['views', 'followers', 'videos'] as EvolutionMetricKey[]).map((metricKey) => {
+            const active = selectedMetric === metricKey;
+            return (
+              <button
+                key={metricKey}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                onClick={() => setSelectedMetric(metricKey)}
+                className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-all cursor-pointer whitespace-nowrap ${
+                  active
+                    ? 'bg-[#111113] text-white'
+                    : 'text-[#52525B] hover:text-[#111113]'
+                }`}
+              >
+                {METRIC_LABELS[metricKey]}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* 3-Column Network Daily Delta Summary */}
+      <div className="grid grid-cols-1 md:grid-cols-3 divide-y md:divide-y-0 md:divide-x divide-[#ECECE7]">
+        {platforms.map((platform) => {
+          const meta = PLATFORM_META[platform];
+          const evo = dailyEvolution[platform];
+          const profile = profiles[platform];
+          const currentTotal = getMetricValueFromPoint(evo.today, selectedMetric);
+          const prevTotal = getMetricValueFromPoint(evo.previous, selectedMetric);
+          const activeDelta =
+            selectedMetric === 'views'
+              ? evo.deltas.views
+              : selectedMetric === 'followers'
+                ? evo.deltas.followers
+                : evo.deltas.videos;
+          const activePct =
+            selectedMetric === 'views'
+              ? evo.deltas.viewsPct
+              : selectedMetric === 'followers'
+                ? evo.deltas.followersPct
+                : null;
+
+          const comparisonLabel = evo.previous
+            ? evo.comparedToYesterday
+              ? `vs. ontem (${formatShortBrDate(evo.previous.date)})`
+              : `vs. ${formatShortBrDate(evo.previous.date)}`
+            : evo.connected
+              ? '1º dia salvo'
+              : 'Desconectado';
+
+          return (
+            <div key={platform} className="p-4 sm:p-5 flex flex-col gap-2">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  <span
+                    className="w-2.5 h-2.5 rounded-full shrink-0"
+                    style={{ backgroundColor: meta.accentHex }}
+                    aria-hidden="true"
+                  />
+                  <span className="text-xs font-bold text-[#111113] truncate">
+                    {meta.label}
+                  </span>
+                  {profile.connected && profile.handle && (
+                    <span className="text-[11px] text-[#71717A] truncate">
+                      {profile.handle}
+                    </span>
+                  )}
+                </div>
+                <span className="text-[11px] text-[#71717A] tabular-nums whitespace-nowrap shrink-0">
+                  {comparisonLabel}
+                </span>
+              </div>
+
+              {!evo.connected ? (
+                <p className="text-xs text-[#71717A] py-2">
+                  Conta não conectada — conecte na aba Publicar para acompanhar a evolução diária.
+                </p>
+              ) : (
+                <>
+                  <div className="flex items-baseline justify-between gap-2 pt-0.5">
+                    <div className="flex items-baseline gap-2 min-w-0">
+                      {activeDelta !== null ? (
+                        <span
+                          className={`font-display text-2xl font-bold tracking-tight tabular-nums inline-flex items-center gap-0.5 ${getDeltaColorClass(activeDelta)}`}
+                        >
+                          {activeDelta > 0 ? (
+                            <ArrowUpRight className="w-4 h-4 shrink-0" />
+                          ) : activeDelta < 0 ? (
+                            <ArrowDownRight className="w-4 h-4 shrink-0" />
+                          ) : (
+                            <Minus className="w-3.5 h-3.5 shrink-0" />
+                          )}
+                          {formatSignedDelta(activeDelta)}
+                        </span>
+                      ) : (
+                        <span className="font-display text-2xl font-bold tracking-tight text-[#111113] tabular-nums">
+                          {formatCompactCount(currentTotal)}
+                        </span>
+                      )}
+
+                      {activePct !== null && (
+                        <span
+                          className={`text-xs font-mono font-semibold tabular-nums ${getDeltaColorClass(activeDelta)}`}
+                        >
+                          {activePct > 0 ? '+' : ''}
+                          {activePct.toFixed(1).replace('.', ',')}%
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="text-right text-[11px] text-[#52525B] tabular-nums shrink-0">
+                      <div>
+                        Hoje:{' '}
+                        <span className="font-semibold text-[#111113]">
+                          {formatCompactCount(currentTotal)}
+                        </span>
+                      </div>
+                      {prevTotal !== null && (
+                        <div className="text-[#71717A]">
+                          Ant.: {formatCompactCount(prevTotal)}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Compact cross-metric daily deltas */}
+                  <div className="pt-2 mt-0.5 border-t border-[#F1F1ED] flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] tabular-nums text-[#52525B]">
+                    <span>
+                      {meta.followersLabel}:{' '}
+                      <strong className={getDeltaColorClass(evo.deltas.followers)}>
+                        {evo.deltas.followers !== null
+                          ? formatSignedDelta(evo.deltas.followers)
+                          : formatCompactCount(evo.today?.followersCount)}
+                      </strong>
+                    </span>
+                    <span>
+                      Views:{' '}
+                      <strong className={getDeltaColorClass(evo.deltas.views)}>
+                        {evo.deltas.views !== null
+                          ? formatSignedDelta(evo.deltas.views)
+                          : formatCompactCount(evo.today?.viewsCount)}
+                      </strong>
+                    </span>
+                    <span>
+                      Vídeos:{' '}
+                      <strong className={getDeltaColorClass(evo.deltas.videos)}>
+                        {evo.deltas.videos !== null
+                          ? formatSignedDelta(evo.deltas.videos)
+                          : formatCompactCount(evo.today?.videosCount)}
+                      </strong>
+                    </span>
+                  </div>
+                </>
+              )}
+            </div>
+          );
+        })}
+      </div>
+
+      {/* Daily Chart + Day-by-Day Table */}
+      {timelineDates.length > 0 && (
+        <div className="border-t border-[#ECECE7] bg-[#FAF9F7] px-4 sm:px-5 py-4 flex flex-col gap-4">
+          {/* Grouped Bar Visualization */}
+          <div className="flex flex-col gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs font-semibold text-[#111113]">
+                {chartData.useDeltas
+                  ? `Ganho diário de ${METRIC_LABELS[selectedMetric].toLowerCase()} por rede (últimos ${chartData.rows.length} dias)`
+                  : `Registro inicial de ${METRIC_LABELS[selectedMetric].toLowerCase()} por rede`}
+              </span>
+              <div className="flex items-center gap-3 text-[11px] text-[#52525B]">
+                {platforms.map((p) => (
+                  <span key={p} className="inline-flex items-center gap-1.5">
+                    <span
+                      className="w-2 h-2 rounded-full"
+                      style={{ backgroundColor: PLATFORM_META[p].accentHex }}
+                    />
+                    {PLATFORM_META[p].label}
+                  </span>
+                ))}
+              </div>
+            </div>
+
+            <div className="bg-white border border-[#ECECE7] rounded-xl p-3 sm:p-4">
+              <div className="grid gap-2 items-end h-[126px]" style={{ gridTemplateColumns: `repeat(${chartData.rows.length}, minmax(0, 1fr))` }}>
+                {chartData.rows.map((row) => (
+                  <div key={row.date} className="flex flex-col items-center justify-end h-full gap-1.5 min-w-0">
+                    <div className="flex-1 w-full flex items-end justify-center gap-1 sm:gap-1.5 pt-2">
+                      {platforms.map((p) => {
+                        const val = row.vals[p];
+                        if (val === null) {
+                          return (
+                            <div
+                              key={p}
+                              className="w-2.5 sm:w-3.5 h-[3px] rounded-full bg-[#ECECE7]"
+                              title={`${PLATFORM_META[p].label} (${formatShortBrDate(row.date)}): sem registro`}
+                            />
+                          );
+                        }
+                        const heightPct =
+                          val === 0
+                            ? 4
+                            : Math.max(10, Math.round((Math.abs(val) / chartData.maxAbs) * 100));
+                        const isNegative = val < 0;
+                        return (
+                          <div
+                            key={p}
+                            className="w-2.5 sm:w-3.5 rounded-t-sm transition-all"
+                            style={{
+                              height: `${heightPct}%`,
+                              backgroundColor: isNegative ? '#B91C1C' : PLATFORM_META[p].accentHex,
+                              opacity: val === 0 ? 0.25 : 0.9,
+                            }}
+                            title={`${PLATFORM_META[p].label} · ${formatShortBrDate(row.date)}: ${
+                              chartData.useDeltas ? formatSignedDelta(val) : formatCompactCount(val)
+                            }`}
+                          />
+                        );
+                      })}
+                    </div>
+                    <span className="text-[10px] font-mono text-[#71717A] tabular-nums">
+                      {formatShortBrDate(row.date)}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          {/* Compact Day-by-Day Comparison Table */}
+          <div className="overflow-x-auto bg-white border border-[#ECECE7] rounded-xl">
+            <table className="w-full text-left border-collapse text-xs tabular-nums">
+              <thead>
+                <tr className="border-b border-[#ECECE7] text-[11px] text-[#6B6B72]">
+                  <th className="py-2.5 px-3 font-semibold">Data</th>
+                  <th className="py-2.5 px-3 font-semibold">YouTube</th>
+                  <th className="py-2.5 px-3 font-semibold">Instagram</th>
+                  <th className="py-2.5 px-3 font-semibold">Facebook</th>
+                  <th className="py-2.5 px-3 font-semibold text-right">Saldo do Dia</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#F1F1ED]">
+                {[...timelineDates]
+                  .reverse()
+                  .slice(0, 7)
+                  .map((date) => {
+                    let combinedDelta = 0;
+                    let hasAnyDelta = false;
+                    for (const p of platforms) {
+                      const d = getMetricDeltaFromPoint(historyMap[p][date], selectedMetric);
+                      if (d !== null) {
+                        combinedDelta += d;
+                        hasAnyDelta = true;
+                      }
+                    }
+
+                    return (
+                      <tr key={date} className="hover:bg-[#FAF9F7] transition-colors">
+                        <td className="py-2.5 px-3 font-mono text-[#111113] font-medium whitespace-nowrap">
+                          {formatShortBrDate(date)}
+                          {date === dailyEvolution.todayDate && (
+                            <span className="ml-1.5 font-sans text-[10px] text-[#2563EB] font-semibold">
+                              Hoje
+                            </span>
+                          )}
+                        </td>
+                        {platforms.map((p) => {
+                          const pt = historyMap[p][date];
+                          const val = getMetricValueFromPoint(pt, selectedMetric);
+                          const delta = getMetricDeltaFromPoint(pt, selectedMetric);
+                          return (
+                            <td key={p} className="py-2.5 px-3 whitespace-nowrap">
+                              <span className="font-semibold text-[#111113]">
+                                {formatCompactCount(val)}
+                              </span>
+                              {delta !== null && (
+                                <span
+                                  className={`ml-1.5 font-mono text-[11px] font-semibold ${getDeltaColorClass(delta)}`}
+                                >
+                                  ({formatSignedDelta(delta)})
+                                </span>
+                              )}
+                            </td>
+                          );
+                        })}
+                        <td className="py-2.5 px-3 text-right font-mono font-semibold whitespace-nowrap">
+                          {hasAnyDelta ? (
+                            <span className={getDeltaColorClass(combinedDelta)}>
+                              {formatSignedDelta(combinedDelta)}
+                            </span>
+                          ) : (
+                            <span className="text-[#A1A1AA]">Base</span>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+    </section>
+  );
 };
 
 const VideoThumbnailTile: React.FC<{ video: SocialVideoItem }> = ({ video }) => {
@@ -151,6 +647,7 @@ const VideoThumbnailTile: React.FC<{ video: SocialVideoItem }> = ({ video }) => 
 
 const InstagramStyleProfileCard: React.FC<{
   profile: SocialProfileMetrics;
+  evolution?: DailyPlatformEvolution;
   isLoading: boolean;
   isReauthorizingMeta?: boolean;
   onRefresh: () => void;
@@ -158,6 +655,7 @@ const InstagramStyleProfileCard: React.FC<{
   onReauthorizeMeta?: () => void;
 }> = ({
   profile,
+  evolution,
   isLoading,
   isReauthorizingMeta = false,
   onRefresh,
@@ -170,6 +668,10 @@ const InstagramStyleProfileCard: React.FC<{
   useEffect(() => {
     setAvatarFailed(false);
   }, [profile.avatar]);
+
+  const compareTitle = evolution?.previous
+    ? `Evolução em relação a ${formatShortBrDate(evolution.previous.date)}`
+    : undefined;
 
   return (
     <article className="bg-white border border-[#E4E4E0] rounded-2xl overflow-hidden flex flex-col">
@@ -223,31 +725,52 @@ const InstagramStyleProfileCard: React.FC<{
           </div>
 
           <div className="flex-1 grid grid-cols-3 gap-1 text-center min-w-0">
-            <div className="flex flex-col items-center">
+            <div className="flex flex-col items-center" title={compareTitle}>
               <span className="font-display text-base font-bold text-[#111113] tabular-nums leading-tight">
                 {formatCompactCount(profile.videosCount)}
               </span>
               <span className="text-[11px] text-[#52525B] leading-tight mt-0.5 truncate max-w-full">
                 Vídeos
               </span>
+              {evolution?.deltas.videos !== null && evolution?.deltas.videos !== undefined && (
+                <span
+                  className={`text-[10px] font-mono font-semibold tabular-nums mt-0.5 ${getDeltaColorClass(evolution.deltas.videos)}`}
+                >
+                  {formatSignedDelta(evolution.deltas.videos)}
+                </span>
+              )}
             </div>
 
-            <div className="flex flex-col items-center">
+            <div className="flex flex-col items-center" title={compareTitle}>
               <span className="font-display text-base font-bold text-[#111113] tabular-nums leading-tight">
                 {formatCompactCount(profile.followersCount)}
               </span>
               <span className="text-[11px] text-[#52525B] leading-tight mt-0.5 truncate max-w-full">
                 {meta.followersLabel}
               </span>
+              {evolution?.deltas.followers !== null && evolution?.deltas.followers !== undefined && (
+                <span
+                  className={`text-[10px] font-mono font-semibold tabular-nums mt-0.5 ${getDeltaColorClass(evolution.deltas.followers)}`}
+                >
+                  {formatSignedDelta(evolution.deltas.followers)}
+                </span>
+              )}
             </div>
 
-            <div className="flex flex-col items-center">
+            <div className="flex flex-col items-center" title={compareTitle}>
               <span className="font-display text-base font-bold text-[#111113] tabular-nums leading-tight">
                 {formatCompactCount(profile.viewsCount)}
               </span>
               <span className="text-[11px] text-[#52525B] leading-tight mt-0.5 truncate max-w-full">
                 Visualizações
               </span>
+              {evolution?.deltas.views !== null && evolution?.deltas.views !== undefined && (
+                <span
+                  className={`text-[10px] font-mono font-semibold tabular-nums mt-0.5 ${getDeltaColorClass(evolution.deltas.views)}`}
+                >
+                  {formatSignedDelta(evolution.deltas.views)}
+                </span>
+              )}
             </div>
           </div>
         </div>
@@ -444,7 +967,7 @@ export const MetricsDashboard: React.FC<MetricsDashboardProps> = ({ onGoToPublis
   }, []);
 
   const fallbackProfile = (
-    platform: 'youtube' | 'instagram' | 'facebook',
+    platform: PlatformId,
     name: string
   ): SocialProfileMetrics => ({
     platform,
@@ -470,7 +993,7 @@ export const MetricsDashboard: React.FC<MetricsDashboardProps> = ({ onGoToPublis
             Métricas dos Perfis
           </h1>
           <p className="text-xs text-[#6B6B72] mt-1">
-            YouTube, Instagram e Facebook em formato de perfil com grade 3×3 dos últimos vídeos publicados
+            Evolução diária comparada ao dia anterior e grade 3×3 dos últimos vídeos no YouTube, Instagram e Facebook
           </p>
         </div>
 
@@ -495,15 +1018,24 @@ export const MetricsDashboard: React.FC<MetricsDashboardProps> = ({ onGoToPublis
         </div>
       )}
 
+      {metrics?.dailyEvolution && (
+        <DailyEvolutionPanel
+          dailyEvolution={metrics.dailyEvolution}
+          profiles={profiles}
+        />
+      )}
+
       <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5 items-start">
         <InstagramStyleProfileCard
           profile={profiles.youtube}
+          evolution={metrics?.dailyEvolution?.youtube}
           isLoading={isLoading}
           onRefresh={() => void fetchMetrics()}
           onGoToPublish={onGoToPublish}
         />
         <InstagramStyleProfileCard
           profile={profiles.instagram}
+          evolution={metrics?.dailyEvolution?.instagram}
           isLoading={isLoading}
           isReauthorizingMeta={isReauthorizingMeta}
           onRefresh={() => void fetchMetrics()}
@@ -512,6 +1044,7 @@ export const MetricsDashboard: React.FC<MetricsDashboardProps> = ({ onGoToPublis
         />
         <InstagramStyleProfileCard
           profile={profiles.facebook}
+          evolution={metrics?.dailyEvolution?.facebook}
           isLoading={isLoading}
           onRefresh={() => void fetchMetrics()}
           onGoToPublish={onGoToPublish}

@@ -376,7 +376,7 @@ export const VideoStage: React.FC<VideoStageProps> = ({
   };
 
   return (
-    <div className="bg-white border border-[#E4E4E0] rounded-2xl p-4 sm:p-5 flex flex-col gap-3.5 sm:gap-4">
+    <div className="bg-white border border-[#E4E4E0] rounded-2xl p-4 sm:p-5 lg:p-4 flex flex-col gap-3.5 sm:gap-4 lg:gap-3">
       <div className="flex items-center justify-between gap-3">
         <div className="min-w-0">
           <h2 className="font-display text-base sm:text-lg font-semibold tracking-tight text-[#111113] truncate">
@@ -433,7 +433,7 @@ export const VideoStage: React.FC<VideoStageProps> = ({
       </div>
 
       {/* 2x Retina preview (2160x3840) */}
-      <div className="relative mx-auto w-full max-w-[282px] sm:max-w-[332px] aspect-[9/16] bg-[#111113] rounded-2xl sm:rounded-xl overflow-hidden border border-[#27272A]">
+      <div className="relative mx-auto w-full max-w-[282px] sm:max-w-[332px] lg:max-w-[260px] xl:max-w-[286px] aspect-[9/16] bg-[#111113] rounded-2xl sm:rounded-xl overflow-hidden border border-[#27272A]">
         <canvas
           ref={canvasRef}
           width={CANVAS_WIDTH * 2}

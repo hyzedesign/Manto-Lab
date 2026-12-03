@@ -2413,6 +2413,10 @@ const PATTERN_NARRATIVE_PHRASES: Record<PatternStyle, string> = {
   'jacquard-weave': 'trama jacquard',
   'honeycomb-hoops': 'textura colmeia',
   'azulejo-mosaic': 'mosaico tonal',
+  'zigzag-pinstripes': 'listras zigue-zague serrilhadas',
+  'broken-brush-stripes': 'listras pinceladas em camadas',
+  'halftone-fade-stripes': 'listras geométricas com halftone',
+  'brush-fur-stripes': 'listras com pinceladas marcadas',
 };
 
 function describeSilhouetteForSpeech(params: {

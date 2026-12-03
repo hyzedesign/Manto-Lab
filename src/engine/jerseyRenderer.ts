@@ -175,6 +175,9 @@ function resolveTextColors(concept: JerseyConcept): {
     'gradient-fade',
     'halftone-band',
     'half-and-half',
+    'broken-brush-stripes',
+    'halftone-fade-stripes',
+    'brush-fur-stripes',
   ]);
   const sashPatterns = new Set<JerseyConcept['patternStyle']>([
     'diagonal-sash',
@@ -579,6 +582,312 @@ function drawPatternLayer(
         ctx.closePath();
         ctx.stroke();
       }
+    }
+  } else if (patternStyle === 'zigzag-pinstripes') {
+    // Crisp vertical serrated diamond-tooth zigzag columns across the torso
+    const zigCol =
+      colorDistance(palette.accent, palette.primary) > 70 ? palette.accent : stripeColor;
+    ctx.fillStyle = zigCol;
+    const cols = [-114, -38, 38, 114];
+    const pitch = 9.5;
+    const outerHalf = 6.5;
+    const innerHalf = 1.7;
+    const yStart = -214;
+    const yEnd = 228;
+    const steps = Math.ceil((yEnd - yStart) / pitch);
+
+    for (const cx of cols) {
+      ctx.beginPath();
+      // Right serrated edge going down
+      for (let i = 0; i <= steps; i++) {
+        const y0 = yStart + i * pitch;
+        const yMid = y0 + pitch * 0.5;
+        if (i === 0) ctx.moveTo(cx + outerHalf, y0);
+        else ctx.lineTo(cx + outerHalf, y0);
+        if (i < steps) ctx.lineTo(cx + innerHalf, yMid);
+      }
+      // Left serrated edge going back up
+      for (let i = steps; i >= 0; i--) {
+        const y0 = yStart + i * pitch;
+        const yMid = y0 + pitch * 0.5;
+        if (i < steps) ctx.lineTo(cx - innerHalf, yMid);
+        ctx.lineTo(cx - outerHalf, y0);
+      }
+      ctx.closePath();
+      ctx.fill();
+    }
+  } else if (patternStyle === 'broken-brush-stripes') {
+    // 3-tier dynamic fractured brushstroke stripes with diagonal top cut and ragged comb bristles
+    ctx.fillStyle = stripeColor;
+
+    const yTopSeam = (x: number) => -112 - x * 0.21;
+    const yMidCut = 40;
+    const drawBristleStripe = (
+      xTop: number,
+      yTop: number,
+      xBot: number,
+      yBot: number,
+      halfW: number,
+      seed: number,
+      jaggedTop: boolean,
+      jaggedBot: boolean
+    ) => {
+      const dx = xBot - xTop;
+      const dy = Math.max(1, yBot - yTop);
+      const slope = dx / dy;
+      const bristles = 6;
+
+      ctx.beginPath();
+      // Top edge (left -> right)
+      if (jaggedTop) {
+        for (let b = 0; b <= bristles; b++) {
+          const frac = b / bristles;
+          const bx = xTop - halfW + frac * (halfW * 2);
+          const notch =
+            b === 0 || b === bristles
+              ? 0
+              : ((Math.sin(seed * 7.3 + b * 3.1) * 0.5 + 0.5) * 18 - 6) *
+                (b % 2 === 0 ? 1 : -0.65);
+          const py = yTop + notch;
+          const px = bx + slope * notch;
+          if (b === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+      } else {
+        ctx.moveTo(xTop - halfW, yTop);
+        ctx.lineTo(xTop + halfW, yTop);
+      }
+
+      // Right edge with subtle organic dry-brush indents
+      const sideSteps = 5;
+      for (let s = 1; s < sideSteps; s++) {
+        const t = s / sideSteps;
+        const py = yTop + dy * t;
+        const indent = Math.sin(seed * 5.1 + s * 4.7) > 0.35 ? -3.2 : 0.8;
+        ctx.lineTo(xTop + dx * t + halfW + indent, py);
+      }
+
+      // Bottom edge (right -> left)
+      if (jaggedBot) {
+        for (let b = bristles; b >= 0; b--) {
+          const frac = b / bristles;
+          const bx = xBot - halfW + frac * (halfW * 2);
+          const notch =
+            b === 0 || b === bristles
+              ? 0
+              : ((Math.cos(seed * 6.1 + b * 2.7) * 0.5 + 0.5) * 20 - 5) *
+                (b % 2 === 0 ? -1 : 0.75);
+          const py = yBot + notch;
+          const px = bx + slope * notch;
+          ctx.lineTo(px, py);
+        }
+      } else {
+        ctx.lineTo(xBot + halfW, yBot);
+        ctx.lineTo(xBot - halfW, yBot);
+      }
+
+      // Left edge back up with subtle organic dry-brush indents
+      for (let s = sideSteps - 1; s >= 1; s--) {
+        const t = s / sideSteps;
+        const py = yTop + dy * t;
+        const indent = Math.cos(seed * 4.3 + s * 3.9) > 0.35 ? 3.2 : -0.8;
+        ctx.lineTo(xTop + dx * t - halfW + indent, py);
+      }
+
+      ctx.closePath();
+      ctx.fill();
+    };
+
+    // Tier 1: Upper shoulders/chest (angled slightly down-right, fractured along diagonal seam)
+    for (let i = -4; i <= 4; i++) {
+      const xTop = i * 44 - 8;
+      const seamY = yTopSeam(xTop);
+      drawBristleStripe(xTop, -218, xTop + 10, seamY + 4, 12.2, i + 11, false, true);
+    }
+
+    // Tier 2: Central chest/midsection (bold straight vertical stripes offset against Tier 1)
+    for (let i = -4; i <= 4; i++) {
+      const xMid = i * 44 + 13;
+      const seamY = yTopSeam(xMid);
+      drawBristleStripe(xMid, seamY - 6, xMid, yMidCut, 12.6, i + 31, true, false);
+    }
+
+    // Tier 3: Lower torso (angled downward-left with dramatic brush flare toward the hem)
+    for (let i = -4; i <= 5; i++) {
+      const xStart = i * 44 + 2;
+      drawBristleStripe(xStart, yMidCut + 2, xStart - 24, 224, 12.4, i + 57, false, true);
+    }
+  } else if (patternStyle === 'halftone-fade-stripes') {
+    // Structured 4-column athletic stripes with diagonal upper hatching, diamond halftone fade & spear needles
+    const innerCol = stripeColor;
+    const outerCol =
+      colorDistance(palette.accent, palette.primary) > 75 &&
+      colorDistance(palette.accent, innerCol) > 65
+        ? palette.accent
+        : colorDistance(palette.trim, palette.primary) > 75 &&
+            colorDistance(palette.trim, innerCol) > 65
+          ? palette.trim
+          : shadeHex(innerCol, hexLuminance(innerCol) > 0.5 ? -36 : 42);
+
+    const bands: Array<{ x1: number; x2: number; col: string; dir: -1 | 1 }> = [
+      { x1: -140, x2: -100, col: outerCol, dir: -1 },
+      { x1: -58, x2: -15, col: innerCol, dir: -1 },
+      { x1: 15, x2: 58, col: innerCol, dir: 1 },
+      { x1: 100, x2: 140, col: outerCol, dir: 1 },
+    ];
+
+    const ySolidEnd = 18;
+    const yFadeEnd = 166;
+    const dotStep = 6.4;
+
+    for (const band of bands) {
+      const bw = band.x2 - band.x1;
+      // 1. Solid upper stripe body
+      ctx.fillStyle = band.col;
+      ctx.fillRect(band.x1, -214, bw, ySolidEnd - -214);
+
+      // 2. Diagonal tonal hatching across the upper zone (mirrored symmetrically)
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(band.x1, -214, bw, ySolidEnd - -214);
+      ctx.clip();
+      ctx.strokeStyle = shadeHex(band.col, hexLuminance(band.col) > 0.5 ? -22 : 24);
+      ctx.globalAlpha = 0.34;
+      ctx.lineWidth = 2.3;
+      const hatchSpacing = 8.5;
+      for (let hy = -250; hy <= ySolidEnd + 55; hy += hatchSpacing) {
+        ctx.beginPath();
+        if (band.dir === -1) {
+          ctx.moveTo(band.x1 - 6, hy);
+          ctx.lineTo(band.x2 + 6, hy + 22);
+        } else {
+          ctx.moveTo(band.x1 - 6, hy + 22);
+          ctx.lineTo(band.x2 + 6, hy);
+        }
+        ctx.stroke();
+      }
+      ctx.restore();
+
+      // 3. Lower rotated diamond halftone fade transitioning seamlessly into base
+      ctx.fillStyle = band.col;
+      const bandCenter = (band.x1 + band.x2) * 0.5;
+      for (let row = 0; ; row++) {
+        const gy = ySolidEnd + row * (dotStep * 0.88);
+        if (gy > yFadeEnd) break;
+        const xOff = row % 2 === 0 ? 0 : dotStep * 0.5;
+        for (let gx = band.x1 + 2.2 + xOff; gx <= band.x2 - 2.2; gx += dotStep) {
+          // Subtle chevron bevel along the bottom edge
+          const edgeBias = Math.abs(gx - bandCenter) / (bw * 0.5);
+          const localEnd = yFadeEnd - edgeBias * 14;
+          const progressFade = (gy - ySolidEnd) / Math.max(1, localEnd - ySolidEnd);
+          if (progressFade >= 1) continue;
+          const r = (1 - Math.pow(progressFade, 1.05)) * (dotStep * 0.56);
+          if (r < 0.48) continue;
+          ctx.beginPath();
+          ctx.moveTo(gx, gy - r);
+          ctx.lineTo(gx + r, gy);
+          ctx.lineTo(gx, gy + r);
+          ctx.lineTo(gx - r, gy);
+          ctx.closePath();
+          ctx.fill();
+        }
+      }
+    }
+
+    // 4. Tapering vertical needle spears from top (innerCol) & bottom (outerCol)
+    const spearXs = [-79, 0, 79];
+    ctx.fillStyle = innerCol;
+    for (const sx of spearXs) {
+      ctx.beginPath();
+      ctx.moveTo(sx - 3.0, -214);
+      ctx.lineTo(sx + 3.0, -214);
+      ctx.lineTo(sx, -16);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.fillStyle = outerCol;
+    for (const sx of spearXs) {
+      ctx.beginPath();
+      ctx.moveTo(sx - 2.7, 228);
+      ctx.lineTo(sx + 2.7, 228);
+      ctx.lineTo(sx, 112);
+      ctx.closePath();
+      ctx.fill();
+    }
+  } else if (patternStyle === 'brush-fur-stripes') {
+    // Expressive dry-brush / fur-edged alternating vertical stripes
+    ctx.fillStyle = stripeColor;
+    const centers = [-140, -84, -28, 28, 84, 140];
+    const yStart = -216;
+    const yEnd = 228;
+    const stepY = 2.6;
+    const count = Math.ceil((yEnd - yStart) / stepY);
+
+    for (let cIdx = 0; cIdx < centers.length; cIdx++) {
+      const cx = centers[cIdx];
+      const seed = (cIdx + 1) * 1.93;
+
+      ctx.beginPath();
+      // Right jagged bristle edge going down
+      for (let i = 0; i <= count; i++) {
+        const y = yStart + i * stepY;
+        const h1 = Math.sin(y * 0.24 + seed * 3.7);
+        const h2 = Math.cos(y * 0.67 - seed * 2.1);
+        const spike = Math.sin(y * 0.43 + seed * 5.3) > 0.58 ? 4.8 : 0;
+        const isTip = i % 2 === 0;
+        if (isTip) {
+          const len = 3.2 + Math.abs(h1 * 0.65 + h2 * 0.35) * 7.8 + spike;
+          const px = cx + 11.2 + len;
+          const py = y + len * 0.46;
+          if (i === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        } else {
+          const valley = 9.4 + Math.abs(h2) * 2.4;
+          const px = cx + valley;
+          if (i === 0) ctx.moveTo(px, y);
+          else ctx.lineTo(px, y);
+        }
+      }
+
+      // Left jagged bristle edge going back up
+      for (let i = count; i >= 0; i--) {
+        const y = yStart + i * stepY;
+        const h1 = Math.cos(y * 0.26 + seed * 4.1);
+        const h2 = Math.sin(y * 0.71 + seed * 1.7);
+        const spike = Math.cos(y * 0.39 - seed * 4.9) > 0.58 ? 4.8 : 0;
+        const isTip = i % 2 === 0;
+        if (isTip) {
+          const len = 3.2 + Math.abs(h1 * 0.65 + h2 * 0.35) * 7.8 + spike;
+          ctx.lineTo(cx - 11.2 - len, y - len * 0.46);
+        } else {
+          const valley = 9.4 + Math.abs(h2) * 2.4;
+          ctx.lineTo(cx - valley, y);
+        }
+      }
+
+      ctx.closePath();
+      ctx.fill();
+
+      // Subtle stray dry-ink bristles just outside the feathered edges
+      ctx.save();
+      ctx.strokeStyle = stripeColor;
+      ctx.globalAlpha = 0.52;
+      ctx.lineWidth = 1.05;
+      ctx.beginPath();
+      for (let y = yStart; y <= yEnd; y += 14) {
+        const flick = Math.sin(y * 0.31 + seed * 6.2);
+        if (flick > 0.32) {
+          const reach = 15 + flick * 7;
+          ctx.moveTo(cx + 12, y);
+          ctx.lineTo(cx + reach, y + 6.5);
+        } else if (flick < -0.32) {
+          const reach = 15 + Math.abs(flick) * 7;
+          ctx.moveTo(cx - 12, y);
+          ctx.lineTo(cx - reach, y - 6.5);
+        }
+      }
+      ctx.stroke();
+      ctx.restore();
     }
   }
 
@@ -3185,6 +3494,10 @@ export function renderVideoFrame(
         'jacquard-weave': 'Trama Jacquard',
         'honeycomb-hoops': 'Colmeia Hex',
         'azulejo-mosaic': 'Mosaico Tonal',
+        'zigzag-pinstripes': 'Listras Zigue-Zague',
+        'broken-brush-stripes': 'Pinceladas Quebradas',
+        'halftone-fade-stripes': 'Listras Halftone',
+        'brush-fur-stripes': 'Pincelada Feroz',
       };
       cursor.draggedPatternLabel = patternDragLabels[concept.patternStyle] ?? 'Padronagem 2D';
     } else {

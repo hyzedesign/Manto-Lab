@@ -169,6 +169,10 @@ function migrateLegacyConcept(raw: JerseyConcept): JerseyConcept {
     'jacquard-weave',
     'honeycomb-hoops',
     'azulejo-mosaic',
+    'zigzag-pinstripes',
+    'broken-brush-stripes',
+    'halftone-fade-stripes',
+    'brush-fur-stripes',
   ]);
   const validDetails = new Set([
     'none',
@@ -1249,7 +1253,7 @@ export default function App() {
   ];
 
   return (
-    <div className="min-h-screen bg-[#F8F8F6] text-[#111113] overflow-x-hidden flex flex-col">
+    <div className="min-h-screen bg-[#F8F8F6] text-[#111113] overflow-x-clip flex flex-col">
       {/* Strictly 3-zone Top Bar Contract (56px mobile, 64px desktop) */}
       <header className="sticky top-0 z-30 bg-[#F8F8F6]/92 backdrop-blur-md border-b border-[#E4E4E0]">
         <div className="max-w-[1360px] mx-auto px-4 sm:px-8 h-14 lg:h-16 flex items-center justify-between gap-4 lg:gap-8">
@@ -1457,7 +1461,7 @@ export default function App() {
           <aside
             className={`${
               mobileShowPreview ? 'block' : 'hidden'
-            } lg:block lg:col-span-5 xl:col-span-4 lg:sticky lg:top-24`}
+            } lg:block lg:col-span-5 xl:col-span-4 lg:sticky lg:top-[76px] lg:self-start lg:max-h-[calc(100vh-5.5rem)] lg:overflow-y-auto`}
           >
             <VideoStage
               concept={concept}

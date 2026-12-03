@@ -142,6 +142,235 @@ function getVaultFilePath(): string {
   return cachedVaultPath;
 }
 
+interface DailyMetricSnapshot {
+  date: string; // YYYY-MM-DD (America/Sao_Paulo)
+  updatedAt: number;
+  followersCount: number | null;
+  viewsCount: number | null;
+  videosCount: number | null;
+}
+
+interface DailyHistoryPoint extends DailyMetricSnapshot {
+  followersDelta: number | null;
+  viewsDelta: number | null;
+  videosDelta: number | null;
+}
+
+interface DailyPlatformEvolution {
+  platform: SocialPlatform;
+  connected: boolean;
+  today: DailyMetricSnapshot | null;
+  previous: DailyMetricSnapshot | null;
+  comparedToYesterday: boolean;
+  daysTracked: number;
+  deltas: {
+    followers: number | null;
+    views: number | null;
+    videos: number | null;
+    followersPct: number | null;
+    viewsPct: number | null;
+  };
+  history: DailyHistoryPoint[];
+}
+
+interface MetricsHistoryStore {
+  version: 1;
+  accounts: Record<string, DailyMetricSnapshot[]>;
+}
+
+const MAX_METRICS_HISTORY_DAYS = 90;
+let memoryMetricsHistory: MetricsHistoryStore | null = null;
+
+function getMetricsHistoryFilePath(): string {
+  return path.join(path.dirname(getVaultFilePath()), 'social-metrics-history.json');
+}
+
+function getBrazilDateKey(timestamp = Date.now()): string {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'America/Sao_Paulo',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(new Date(timestamp));
+}
+
+function getPreviousBrazilDateKey(todayDateKey: string): string {
+  const [y, m, d] = todayDateKey.split('-').map(Number);
+  const utcDate = new Date(Date.UTC(y, (m || 1) - 1, d || 1));
+  utcDate.setUTCDate(utcDate.getUTCDate() - 1);
+  return utcDate.toISOString().slice(0, 10);
+}
+
+function loadMetricsHistoryStore(): MetricsHistoryStore {
+  if (memoryMetricsHistory) return memoryMetricsHistory;
+  const filePath = getMetricsHistoryFilePath();
+  try {
+    if (fs.existsSync(filePath)) {
+      const raw = fs.readFileSync(filePath, 'utf8');
+      const parsed = JSON.parse(raw) as Partial<MetricsHistoryStore>;
+      if (parsed && parsed.version === 1 && parsed.accounts && typeof parsed.accounts === 'object') {
+        memoryMetricsHistory = { version: 1, accounts: parsed.accounts };
+        return memoryMetricsHistory;
+      }
+    }
+  } catch (err) {
+    console.warn('[socialService] Falha ao ler histórico diário de métricas:', err);
+  }
+  memoryMetricsHistory = { version: 1, accounts: {} };
+  return memoryMetricsHistory;
+}
+
+function persistMetricsHistoryStore(store: MetricsHistoryStore): void {
+  const filePath = getMetricsHistoryFilePath();
+  try {
+    const dir = path.dirname(filePath);
+    if (!fs.existsSync(dir)) {
+      fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+    }
+    const tmpPath = `${filePath}.tmp`;
+    fs.writeFileSync(tmpPath, JSON.stringify(store), { mode: 0o600 });
+    fs.renameSync(tmpPath, filePath);
+  } catch (err) {
+    console.warn('[socialService] Falha ao salvar histórico diário de métricas:', err);
+  }
+}
+
+function computeNumericDelta(
+  current: number | null | undefined,
+  previous: number | null | undefined
+): number | null {
+  if (typeof current !== 'number' || !Number.isFinite(current)) return null;
+  if (typeof previous !== 'number' || !Number.isFinite(previous)) return null;
+  return current - previous;
+}
+
+function computePercentDelta(
+  current: number | null | undefined,
+  previous: number | null | undefined
+): number | null {
+  const delta = computeNumericDelta(current, previous);
+  if (delta === null || typeof previous !== 'number' || previous <= 0) return null;
+  return Math.round((delta / previous) * 1000) / 10;
+}
+
+function buildEmptyDailyEvolution(platform: SocialPlatform): DailyPlatformEvolution {
+  return {
+    platform,
+    connected: false,
+    today: null,
+    previous: null,
+    comparedToYesterday: false,
+    daysTracked: 0,
+    deltas: {
+      followers: null,
+      views: null,
+      videos: null,
+      followersPct: null,
+      viewsPct: null,
+    },
+    history: [],
+  };
+}
+
+function recordAndComputeDailyEvolution(params: {
+  platform: SocialPlatform;
+  accountKey: string | null;
+  connected: boolean;
+  followersCount: number | null;
+  viewsCount: number | null;
+  videosCount: number | null;
+  hasError?: boolean;
+  todayDate: string;
+  yesterdayDate: string;
+  now: number;
+}): DailyPlatformEvolution {
+  if (!params.connected || !params.accountKey) {
+    return buildEmptyDailyEvolution(params.platform);
+  }
+
+  const store = loadMetricsHistoryStore();
+  const existingList = Array.isArray(store.accounts[params.accountKey])
+    ? [...store.accounts[params.accountKey]]
+    : [];
+
+  const hasAnyMetric =
+    typeof params.followersCount === 'number' ||
+    typeof params.viewsCount === 'number' ||
+    typeof params.videosCount === 'number';
+
+  if (!params.hasError && hasAnyMetric) {
+    const todayIdx = existingList.findIndex((item) => item.date === params.todayDate);
+    const prevToday = todayIdx >= 0 ? existingList[todayIdx] : null;
+    const nextSnapshot: DailyMetricSnapshot = {
+      date: params.todayDate,
+      updatedAt: params.now,
+      followersCount: params.followersCount ?? prevToday?.followersCount ?? null,
+      viewsCount: params.viewsCount ?? prevToday?.viewsCount ?? null,
+      videosCount: params.videosCount ?? prevToday?.videosCount ?? null,
+    };
+    if (todayIdx >= 0) {
+      existingList[todayIdx] = nextSnapshot;
+    } else {
+      existingList.push(nextSnapshot);
+    }
+    existingList.sort((a, b) => a.date.localeCompare(b.date));
+    const trimmed = existingList.slice(-MAX_METRICS_HISTORY_DAYS);
+    store.accounts[params.accountKey] = trimmed;
+    persistMetricsHistoryStore(store);
+  }
+
+  const snapshots = (store.accounts[params.accountKey] ?? []).sort((a, b) =>
+    a.date.localeCompare(b.date)
+  );
+  const todaySnap =
+    snapshots.find((item) => item.date === params.todayDate) ??
+    (snapshots.length > 0 ? snapshots[snapshots.length - 1] : null);
+  const priorSnaps = todaySnap
+    ? snapshots.filter((item) => item.date < todaySnap.date)
+    : [];
+  const previousSnap =
+    priorSnaps.find((item) => item.date === params.yesterdayDate) ??
+    (priorSnaps.length > 0 ? priorSnaps[priorSnaps.length - 1] : null);
+
+  const recentSnapshots = snapshots.slice(-14);
+  const history: DailyHistoryPoint[] = recentSnapshots.map((snap, idx) => {
+    const prev = idx > 0 ? recentSnapshots[idx - 1] : null;
+    return {
+      ...snap,
+      followersDelta: prev ? computeNumericDelta(snap.followersCount, prev.followersCount) : null,
+      viewsDelta: prev ? computeNumericDelta(snap.viewsCount, prev.viewsCount) : null,
+      videosDelta: prev ? computeNumericDelta(snap.videosCount, prev.videosCount) : null,
+    };
+  });
+
+  return {
+    platform: params.platform,
+    connected: true,
+    today: todaySnap,
+    previous: previousSnap,
+    comparedToYesterday: Boolean(previousSnap && previousSnap.date === params.yesterdayDate),
+    daysTracked: snapshots.length,
+    deltas: {
+      followers: todaySnap && previousSnap
+        ? computeNumericDelta(todaySnap.followersCount, previousSnap.followersCount)
+        : null,
+      views: todaySnap && previousSnap
+        ? computeNumericDelta(todaySnap.viewsCount, previousSnap.viewsCount)
+        : null,
+      videos: todaySnap && previousSnap
+        ? computeNumericDelta(todaySnap.videosCount, previousSnap.videosCount)
+        : null,
+      followersPct: todaySnap && previousSnap
+        ? computePercentDelta(todaySnap.followersCount, previousSnap.followersCount)
+        : null,
+      viewsPct: todaySnap && previousSnap
+        ? computePercentDelta(todaySnap.viewsCount, previousSnap.viewsCount)
+        : null,
+    },
+    history,
+  };
+}
+
 function encryptVaultPayload(data: VaultData): string {
   const iv = crypto.randomBytes(12);
   const cipher = crypto.createCipheriv('aes-256-gcm', getEncryptionKey(), iv);
@@ -3744,10 +3973,13 @@ export function registerSocialRoutes(app: Express): void {
   }
 
   app.get('/api/social/metrics', async (req, res) => {
+    const now = Date.now();
+    const todayDate = getBrazilDateKey(now);
+    const yesterdayDate = getPreviousBrazilDateKey(todayDate);
     const session = getOrCreateSession(req, res, false);
     if (!session) {
       res.json({
-        updatedAt: Date.now(),
+        updatedAt: now,
         profiles: {
           youtube: {
             platform: 'youtube',
@@ -3777,6 +4009,13 @@ export function registerSocialRoutes(app: Express): void {
             videos: [],
           },
         },
+        dailyEvolution: {
+          todayDate,
+          yesterdayDate,
+          youtube: buildEmptyDailyEvolution('youtube'),
+          instagram: buildEmptyDailyEvolution('instagram'),
+          facebook: buildEmptyDailyEvolution('facebook'),
+        },
       });
       return;
     }
@@ -3789,9 +4028,64 @@ export function registerSocialRoutes(app: Express): void {
       fetchFacebookMetrics(session),
     ]);
 
+    const selectedMetaPage = getSelectedMetaPage(session);
+    const ytAccountKey = session.youtube?.channelId
+      ? `youtube:${session.youtube.channelId}`
+      : session.youtube
+        ? `youtube:session:${session.id}`
+        : null;
+    const igAccountKey = selectedMetaPage?.instagramId
+      ? `instagram:${selectedMetaPage.instagramId}`
+      : null;
+    const fbAccountKey = selectedMetaPage?.pageId
+      ? `facebook:${selectedMetaPage.pageId}`
+      : null;
+
+    const dailyEvolution = {
+      todayDate,
+      yesterdayDate,
+      youtube: recordAndComputeDailyEvolution({
+        platform: 'youtube',
+        accountKey: ytAccountKey,
+        connected: youtube.connected,
+        followersCount: youtube.followersCount,
+        viewsCount: youtube.viewsCount,
+        videosCount: youtube.videosCount,
+        hasError: Boolean(youtube.error),
+        todayDate,
+        yesterdayDate,
+        now,
+      }),
+      instagram: recordAndComputeDailyEvolution({
+        platform: 'instagram',
+        accountKey: igAccountKey,
+        connected: instagram.connected,
+        followersCount: instagram.followersCount,
+        viewsCount: instagram.viewsCount,
+        videosCount: instagram.videosCount,
+        hasError: Boolean(instagram.error),
+        todayDate,
+        yesterdayDate,
+        now,
+      }),
+      facebook: recordAndComputeDailyEvolution({
+        platform: 'facebook',
+        accountKey: fbAccountKey,
+        connected: facebook.connected,
+        followersCount: facebook.followersCount,
+        viewsCount: facebook.viewsCount,
+        videosCount: facebook.videosCount,
+        hasError: Boolean(facebook.error),
+        todayDate,
+        yesterdayDate,
+        now,
+      }),
+    };
+
     res.json({
-      updatedAt: Date.now(),
+      updatedAt: now,
       profiles: { youtube, instagram, facebook },
+      dailyEvolution,
     });
   });
 }

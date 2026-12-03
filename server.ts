@@ -97,13 +97,22 @@ function getGeminiClient(): GoogleGenAI {
   });
 }
 
+function isQuotaRateLimitError(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err);
+  return (
+    msg.includes('429') ||
+    msg.includes('RESOURCE_EXHAUSTED') ||
+    /quota|rate\s*limit/i.test(msg)
+  );
+}
+
 function isTransientDemandError(err: unknown): boolean {
   const msg = err instanceof Error ? err.message : String(err);
   return (
+    isQuotaRateLimitError(err) ||
     msg.includes('503') ||
     msg.includes('UNAVAILABLE') ||
     msg.includes('high demand') ||
-    msg.includes('429') ||
     msg.includes('overloaded')
   );
 }
@@ -328,6 +337,10 @@ async function startServer() {
     'jacquard-weave': 'trama jacquard tonal',
     'honeycomb-hoops': 'textura colmeia tonal',
     'azulejo-mosaic': 'mosaico geométrico tonal',
+    'zigzag-pinstripes': 'listras zigue-zague serrilhadas',
+    'broken-brush-stripes': 'listras pinceladas quebradas',
+    'halftone-fade-stripes': 'listras geométricas com degradê halftone',
+    'brush-fur-stripes': 'listras verticais com pincelada texturizada',
   };
 
   const SIGNATURE_CATCHPHRASE_SERVER =
@@ -512,6 +525,10 @@ REGRAS OBRIGATÓRIAS DE DESIGN FUTEBOLÍSTICO:
               'jacquard-weave',
               'honeycomb-hoops',
               'azulejo-mosaic',
+              'zigzag-pinstripes',
+              'broken-brush-stripes',
+              'halftone-fade-stripes',
+              'brush-fur-stripes',
             ],
           },
           detailStyle: {
@@ -655,10 +672,17 @@ REGRAS OBRIGATÓRIAS DE DESIGN FUTEBOLÍSTICO:
       res.json({ concept: parsed });
     } catch (error: unknown) {
       console.error('[/api/concept] Error:', error);
+      if (isQuotaRateLimitError(error)) {
+        res.status(429).json({
+          error:
+            'Limite de requisições ou cota da sua chave GEMINI_API_KEY atingido (erro 429). Aguarde 1 minuto ou verifique a cota/faturamento da chave no Google AI Studio e clique em "Recriar IA" novamente.',
+        });
+        return;
+      }
       if (isTransientDemandError(error)) {
         res.status(503).json({
           error:
-            'O serviço de IA está com alta demanda neste instante. Aguarde alguns segundos e clique em "Recriar Conceito IA" novamente — você já pode editar o molde e exportar o vídeo normalmente.',
+            'Os servidores do Gemini estão temporariamente congestionados (erro 503). Aguarde alguns segundos e clique em "Recriar IA" novamente — você já pode editar o molde e exportar o vídeo normalmente.',
         });
         return;
       }
@@ -819,10 +843,17 @@ Crie também uma "socialCaption" original no mesmo estilo (sem hashtags, pois se
       });
     } catch (error: unknown) {
       console.error('[/api/script] Error:', error);
+      if (isQuotaRateLimitError(error)) {
+        res.status(429).json({
+          error:
+            'Limite de requisições ou cota da sua chave GEMINI_API_KEY atingido (erro 429). Aguarde 1 minuto ou verifique a cota da chave e clique em "Nova Narrativa IA" novamente.',
+        });
+        return;
+      }
       if (isTransientDemandError(error)) {
         res.status(503).json({
           error:
-            'O serviço de IA está com alta demanda neste instante. Aguarde alguns segundos e clique em "Nova Narrativa IA" novamente.',
+            'Os servidores do Gemini estão temporariamente congestionados (erro 503). Aguarde alguns segundos e clique em "Nova Narrativa IA" novamente.',
         });
         return;
       }
@@ -977,10 +1008,17 @@ Crie também uma "socialCaption" original no mesmo estilo (sem hashtags, pois se
       });
     } catch (error: unknown) {
       console.error('[/api/narrate] Error:', error);
+      if (isQuotaRateLimitError(error)) {
+        res.status(429).json({
+          error:
+            'Limite de cota da sua chave GEMINI_API_KEY atingido para voz (erro 429). Aguarde 1 minuto ou verifique o plano da chave no Google AI Studio.',
+        });
+        return;
+      }
       if (isTransientDemandError(error)) {
         res.status(503).json({
           error:
-            'O serviço de voz está com alta demanda agora. Tente novamente em alguns segundos.',
+            'Os servidores de voz do Gemini estão temporariamente congestionados (erro 503). Tente novamente em alguns segundos.',
         });
         return;
       }

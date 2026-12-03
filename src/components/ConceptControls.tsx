@@ -87,6 +87,10 @@ const PATTERN_OPTIONS: Array<{ value: PatternStyle; label: string }> = [
   { value: 'jacquard-weave', label: 'Trama Jacquard Losangos' },
   { value: 'honeycomb-hoops', label: 'Colmeia Hexagonal Tonal' },
   { value: 'azulejo-mosaic', label: 'Mosaico Geométrico Tonal' },
+  { value: 'zigzag-pinstripes', label: 'Listras Zigue-Zague Serrilhadas' },
+  { value: 'broken-brush-stripes', label: 'Listras Pinceladas Quebradas' },
+  { value: 'halftone-fade-stripes', label: 'Listras Geométricas Halftone' },
+  { value: 'brush-fur-stripes', label: 'Listras Pincelada Feroz' },
 ];
 
 const DETAIL_OPTIONS: Array<{ value: DetailStyle; label: string }> = [

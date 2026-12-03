@@ -30,7 +30,11 @@ export type PatternStyle =
   | 'half-and-half'
   | 'jacquard-weave'
   | 'honeycomb-hoops'
-  | 'azulejo-mosaic';
+  | 'azulejo-mosaic'
+  | 'zigzag-pinstripes'
+  | 'broken-brush-stripes'
+  | 'halftone-fade-stripes'
+  | 'brush-fur-stripes';
 
 export type DetailStyle =
   | 'none'
