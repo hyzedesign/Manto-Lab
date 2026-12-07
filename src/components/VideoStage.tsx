@@ -39,6 +39,7 @@ import {
   VIDEO_DURATION_SEC,
 } from '../engine/studioAudio';
 import { ensureSupplierLogoLoaded, subscribeCrestLoaded } from '../engine/crestRenderer';
+import { subscribeCustomPatternLoaded } from '../engine/customPatternStore';
 import type { RecordedVideoAsset } from './SocialPublishPanel';
 
 interface VideoStageProps {
@@ -51,6 +52,7 @@ interface VideoStageProps {
   sfxEnabled: boolean;
   onToggleSfx: () => void;
   crestVersion: number;
+  customPatternVersion?: number;
   coverTheme: CoverTheme;
   onCoverThemeChange: (theme: CoverTheme) => void;
   coverRevealClub: boolean;
@@ -92,6 +94,7 @@ export const VideoStage: React.FC<VideoStageProps> = ({
   sfxEnabled,
   onToggleSfx,
   crestVersion,
+  customPatternVersion = 0,
   coverTheme,
   onCoverThemeChange,
   coverRevealClub,
@@ -183,9 +186,12 @@ export const VideoStage: React.FC<VideoStageProps> = ({
     setIsPlaying(false);
   }, [stopAudio]);
 
-  // Repaint automatically when an official crest image or webfont finishes loading
+  // Repaint automatically when an official crest, external pattern or webfont finishes loading
   useEffect(() => {
     const unsubCrest = subscribeCrestLoaded(() => {
+      setLoadedTick((n) => n + 1);
+    });
+    const unsubPattern = subscribeCustomPatternLoaded(() => {
       setLoadedTick((n) => n + 1);
     });
     let cancelled = false;
@@ -199,6 +205,7 @@ export const VideoStage: React.FC<VideoStageProps> = ({
     return () => {
       cancelled = true;
       unsubCrest();
+      unsubPattern();
       if (typeof document !== 'undefined' && 'fonts' in document) {
         document.fonts.removeEventListener?.('loadingdone', onFontsDone);
       }
@@ -248,6 +255,7 @@ export const VideoStage: React.FC<VideoStageProps> = ({
     currentTime,
     loadedTick,
     crestVersion,
+    customPatternVersion,
     configureCanvasResolution,
     stageMode,
     coverTheme,

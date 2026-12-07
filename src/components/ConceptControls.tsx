@@ -1,5 +1,17 @@
 import React, { useRef, useState } from 'react';
-import { Check, Copy, Lock, Mic, RotateCcw, Save, Sliders, Sparkles, Upload } from 'lucide-react';
+import {
+  Check,
+  Copy,
+  Image as ImageIcon,
+  Lock,
+  Mic,
+  RefreshCw,
+  RotateCcw,
+  Save,
+  Sliders,
+  Sparkles,
+  Upload,
+} from 'lucide-react';
 import {
   CollarStyle,
   CrestColorMode,
@@ -29,6 +41,11 @@ interface ConceptControlsProps {
   onUploadCustomCrest: (dataUrl: string) => void;
   onResetCustomCrest: () => void;
   hasCustomCrest: boolean;
+  onUploadCustomPattern: (dataUrl: string, fileName: string) => void;
+  onResetCustomPattern: () => void;
+  hasCustomPattern: boolean;
+  customPatternPreviewUrl: string | null;
+  customPatternFileName: string | null;
   narrativeStyle: NarrativeStylePreference;
   onNarrativeStyleChange: (style: NarrativeStylePreference) => void;
   onRegenerateScript: () => void;
@@ -41,6 +58,8 @@ interface ConceptControlsProps {
   narrationReady: boolean;
   narrationError: string | null;
   conceptError: string | null;
+  onRetryConcept?: () => void;
+  isGeneratingConcept?: boolean;
   onSaveToArchive: () => void;
   savedJustNow: boolean;
   viewSection?: 'all' | 'design' | 'script';
@@ -146,6 +165,11 @@ export const ConceptControls: React.FC<ConceptControlsProps> = ({
   onUploadCustomCrest,
   onResetCustomCrest,
   hasCustomCrest,
+  onUploadCustomPattern,
+  onResetCustomPattern,
+  hasCustomPattern,
+  customPatternPreviewUrl,
+  customPatternFileName,
   narrativeStyle,
   onNarrativeStyleChange,
   onRegenerateScript,
@@ -158,16 +182,26 @@ export const ConceptControls: React.FC<ConceptControlsProps> = ({
   narrationReady,
   narrationError,
   conceptError,
+  onRetryConcept,
+  isGeneratingConcept = false,
   onSaveToArchive,
   savedJustNow,
   viewSection = 'all',
 }) => {
   const [copiedSocial, setCopiedSocial] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const patternFileInputRef = useRef<HTMLInputElement | null>(null);
   const showDesign = viewSection === 'all' || viewSection === 'design';
   const showScript = viewSection === 'all' || viewSection === 'script';
   const activeProTemplate = getProTemplateMeta(concept.templateId);
   const usingProTemplate = isProTemplate(concept.templateId);
+  const patternSelectOptions =
+    hasCustomPattern || concept.patternStyle === 'custom-upload'
+      ? [
+          ...PATTERN_OPTIONS,
+          { value: 'custom-upload' as PatternStyle, label: 'Padronagem Externa (Enviada)' },
+        ]
+      : PATTERN_OPTIONS;
 
   const scriptWords = concept.narrationScript
     .trim()
@@ -196,6 +230,19 @@ export const ConceptControls: React.FC<ConceptControlsProps> = ({
     reader.onload = () => {
       if (typeof reader.result === 'string') {
         onUploadCustomCrest(reader.result);
+      }
+    };
+    reader.readAsDataURL(file);
+    e.target.value = '';
+  };
+
+  const handlePatternFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        onUploadCustomPattern(reader.result, file.name);
       }
     };
     reader.readAsDataURL(file);
@@ -236,8 +283,19 @@ export const ConceptControls: React.FC<ConceptControlsProps> = ({
         </div>
 
         {conceptError && (
-          <div className="text-xs text-[#FCA5A5] bg-[#450A0A]/45 border border-[#991B1B]/60 rounded-lg px-3.5 py-2.5">
-            {conceptError}
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs text-[#FDE68A] bg-[#451A03]/45 border border-[#92400E]/60 rounded-lg px-3.5 py-2.5">
+            <span className="leading-relaxed">{conceptError}</span>
+            {onRetryConcept && (
+              <button
+                type="button"
+                onClick={onRetryConcept}
+                disabled={isGeneratingConcept}
+                className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 text-[11px] font-semibold text-[#F4F5F7] bg-[#1C1F26] hover:bg-[#252A34] border border-[#2C313C] rounded-md whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
+              >
+                <RefreshCw className={`w-3 h-3 ${isGeneratingConcept ? 'animate-spin' : ''}`} />
+                {isGeneratingConcept ? 'Tentando...' : 'Tentar IA novamente'}
+              </button>
+            )}
           </div>
         )}
 
@@ -312,7 +370,7 @@ export const ConceptControls: React.FC<ConceptControlsProps> = ({
               )}
             </div>
 
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-2.5">
               <button
                 type="button"
                 onClick={() => onUpdateConcept({ templateId: 'custom' })}
@@ -401,7 +459,7 @@ export const ConceptControls: React.FC<ConceptControlsProps> = ({
                   }
                   className="min-h-[44px] sm:min-h-0 text-[15px] sm:text-xs font-medium text-[#F4F5F7] bg-[#1C1F26] border border-[#2C313C] rounded-xl sm:rounded-lg px-3 sm:px-2.5 py-2 focus:outline-none focus:ring-2 focus:ring-[#3B82F6]/35"
                 >
-                  {PATTERN_OPTIONS.map((opt) => (
+                  {patternSelectOptions.map((opt) => (
                     <option key={opt.value} value={opt.value} className="bg-[#14161B] text-[#F4F5F7]">
                       {opt.label}
                     </option>
@@ -454,7 +512,7 @@ export const ConceptControls: React.FC<ConceptControlsProps> = ({
                   }
                   className="min-h-[44px] sm:min-h-0 text-[15px] sm:text-xs font-medium text-[#F4F5F7] bg-[#1C1F26] border border-[#2C313C] rounded-xl sm:rounded-lg px-3 sm:px-2.5 py-2 focus:outline-none focus:ring-2 focus:ring-[#3B82F6]/35"
                 >
-                  {PATTERN_OPTIONS.map((opt) => (
+                  {patternSelectOptions.map((opt) => (
                     <option key={opt.value} value={opt.value} className="bg-[#14161B] text-[#F4F5F7]">
                       {opt.label}
                     </option>
@@ -480,6 +538,164 @@ export const ConceptControls: React.FC<ConceptControlsProps> = ({
               </label>
             </div>
           )}
+
+          {/* External Custom Pattern Upload (works on Pro Templates & Molde Livre) */}
+          <div className="rounded-xl bg-[#101217] border border-[#262A33] p-3.5 flex flex-col gap-3">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-10 h-10 rounded-lg bg-[#1A1D24] border border-[#2C313C] overflow-hidden flex items-center justify-center shrink-0">
+                  {customPatternPreviewUrl ? (
+                    <img
+                      src={customPatternPreviewUrl}
+                      alt="Prévia da padronagem externa"
+                      className="w-full h-full object-cover"
+                    />
+                  ) : (
+                    <ImageIcon className="w-4 h-4 text-[#8E95A3]" />
+                  )}
+                </div>
+                <div className="min-w-0">
+                  <p className="text-xs font-semibold text-[#F4F5F7]">
+                    Padronagem Externa (Subir Arte)
+                  </p>
+                  <p className="text-[11px] text-[#8E95A3] truncate">
+                    {hasCustomPattern && customPatternFileName
+                      ? customPatternFileName
+                      : 'Envie PNG, JPG, WEBP ou SVG para estampar uma padronagem própria na camisa'}
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-1.5 shrink-0">
+                <input
+                  ref={patternFileInputRef}
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp,image/svg+xml"
+                  onChange={handlePatternFileChange}
+                  className="hidden"
+                />
+                {hasCustomPattern && concept.patternStyle !== 'custom-upload' && (
+                  <button
+                    type="button"
+                    onClick={() => onUpdateConcept({ patternStyle: 'custom-upload' })}
+                    className="min-h-[38px] sm:min-h-0 inline-flex items-center justify-center px-3 py-1.5 text-xs font-medium text-[#60A5FA] bg-[#2563EB]/15 hover:bg-[#2563EB]/25 border border-[#3B82F6]/30 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
+                  >
+                    Aplicar
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => patternFileInputRef.current?.click()}
+                  className="min-h-[38px] sm:min-h-0 inline-flex items-center justify-center gap-1.5 px-3 py-1.5 text-xs font-medium text-[#F4F5F7] bg-[#1C1F26] hover:bg-[#252A34] border border-[#2C313C] rounded-lg transition-colors whitespace-nowrap cursor-pointer"
+                >
+                  <Upload className="w-3.5 h-3.5" />
+                  {hasCustomPattern ? 'Trocar Padronagem' : 'Subir Padronagem'}
+                </button>
+                {hasCustomPattern && (
+                  <button
+                    type="button"
+                    onClick={onResetCustomPattern}
+                    className="min-h-[38px] min-w-[38px] sm:min-h-0 sm:min-w-0 inline-flex items-center justify-center p-2 text-[#A1A7B4] hover:text-[#F4F5F7] bg-[#1C1F26] border border-[#2C313C] rounded-lg cursor-pointer"
+                    title="Remover padronagem externa"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {hasCustomPattern && concept.patternStyle === 'custom-upload' && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 pt-2.5 border-t border-[#1F232B]">
+                <div className="flex flex-col gap-1">
+                  <span className="text-[11px] text-[#A1A7B4]">Encaixe</span>
+                  <div className="grid grid-cols-2 gap-1 p-0.5 bg-[#14161B] border border-[#222630] rounded-lg">
+                    {(
+                      [
+                        ['cover', 'Preencher'],
+                        ['tile', 'Repetir'],
+                      ] as const
+                    ).map(([mode, label]) => (
+                      <button
+                        key={mode}
+                        type="button"
+                        onClick={() => onUpdateConcept({ customPatternMode: mode })}
+                        className={`px-2 py-1 text-[11px] font-medium rounded-md transition-colors cursor-pointer ${
+                          (concept.customPatternMode ?? 'cover') === mode
+                            ? 'bg-[#232732] text-[#F4F5F7]'
+                            : 'text-[#8E95A3] hover:text-[#F4F5F7]'
+                        }`}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <label className="flex flex-col gap-1">
+                  <span className="text-[11px] text-[#A1A7B4]">Mesclagem</span>
+                  <select
+                    value={concept.customPatternBlend ?? 'normal'}
+                    onChange={(e) =>
+                      onUpdateConcept({
+                        customPatternBlend: e.target.value as 'normal' | 'multiply' | 'overlay',
+                      })
+                    }
+                    className="text-xs font-medium text-[#F4F5F7] bg-[#1C1F26] border border-[#2C313C] rounded-lg px-2.5 py-1.5 focus:outline-none focus:ring-2 focus:ring-[#3B82F6]/35"
+                  >
+                    <option value="normal" className="bg-[#14161B] text-[#F4F5F7]">
+                      Normal (Cores originais)
+                    </option>
+                    <option value="multiply" className="bg-[#14161B] text-[#F4F5F7]">
+                      Multiplicar (Fundir na cor base)
+                    </option>
+                    <option value="overlay" className="bg-[#14161B] text-[#F4F5F7]">
+                      Sobrepor (Textura tonal)
+                    </option>
+                  </select>
+                </label>
+
+                <label className="flex flex-col gap-1">
+                  <div className="flex items-center justify-between text-[11px]">
+                    <span className="text-[#A1A7B4]">Escala</span>
+                    <span className="font-mono text-[#D1D5DB] tabular-nums">
+                      {Math.round((concept.customPatternScale ?? 1) * 100)}%
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    min={0.3}
+                    max={2.2}
+                    step={0.05}
+                    value={concept.customPatternScale ?? 1}
+                    onChange={(e) =>
+                      onUpdateConcept({ customPatternScale: Number(e.target.value) })
+                    }
+                    className="w-full accent-[#60A5FA] cursor-pointer mt-1"
+                  />
+                </label>
+
+                <label className="flex flex-col gap-1">
+                  <div className="flex items-center justify-between text-[11px]">
+                    <span className="text-[#A1A7B4]">Opacidade</span>
+                    <span className="font-mono text-[#D1D5DB] tabular-nums">
+                      {Math.round((concept.customPatternOpacity ?? 0.95) * 100)}%
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    min={0.2}
+                    max={1}
+                    step={0.05}
+                    value={concept.customPatternOpacity ?? 0.95}
+                    onChange={(e) =>
+                      onUpdateConcept({ customPatternOpacity: Number(e.target.value) })
+                    }
+                    className="w-full accent-[#60A5FA] cursor-pointer mt-1"
+                  />
+                </label>
+              </div>
+            )}
+          </div>
 
           {/* Official Crest Position, Color Mode & Custom Crest Upload */}
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">

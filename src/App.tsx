@@ -57,6 +57,12 @@ import {
   hasCustomClubCrest,
   setCustomClubCrest,
 } from './engine/crestRenderer';
+import {
+  clearCustomPatternImage,
+  getCustomPatternMeta,
+  hasCustomPatternImage,
+  setCustomPatternImage,
+} from './engine/customPatternStore';
 
 type AppPage = 'estudio' | 'roteiro' | 'publicar' | 'metricas' | 'historico';
 
@@ -173,6 +179,7 @@ function migrateLegacyConcept(raw: JerseyConcept): JerseyConcept {
     'broken-brush-stripes',
     'halftone-fade-stripes',
     'brush-fur-stripes',
+    'custom-upload',
   ]);
   const validDetails = new Set([
     'none',
@@ -205,6 +212,13 @@ function migrateLegacyConcept(raw: JerseyConcept): JerseyConcept {
     'adidas-teamgeist-06',
     'adidas-originals-90s',
     'puma-2024',
+    'adidas-spain-retro',
+    'adidas-2026-v',
+    'adidas-japan-98',
+    'nike-retro-polo-00s',
+    'nike-2024-pro',
+    'adidas-raglan-block-crew',
+    'adidas-raglan-center',
   ]);
 
   return {
@@ -222,9 +236,12 @@ function migrateLegacyConcept(raw: JerseyConcept): JerseyConcept {
     panelStyle: validPanels.has(c.panelStyle ?? '')
       ? raw.panelStyle
       : 'lateral-stripe',
-    patternStyle: validPatterns.has(c.patternStyle ?? '')
-      ? raw.patternStyle
-      : 'chest-horizontal-band',
+    patternStyle:
+      c.patternStyle === 'custom-upload' && !hasCustomPatternImage()
+        ? 'solid-clean'
+        : validPatterns.has(c.patternStyle ?? '')
+          ? raw.patternStyle
+          : 'chest-horizontal-band',
     detailStyle: validDetails.has(c.detailStyle ?? '')
       ? raw.detailStyle
       : 'none',
@@ -280,15 +297,18 @@ export default function App() {
   const [concept, setConcept] = useState<JerseyConcept>(() => buildLocalConcept(dailyClub));
   const [currentTime, setCurrentTime] = useState<number>(VIDEO_DURATION_SEC);
   const [crestVersion, setCrestVersion] = useState<number>(0);
+  const [customPatternVersion, setCustomPatternVersion] = useState<number>(0);
 
   const [isDrawing, setIsDrawing] = useState(false);
   const [isGeneratingConcept, setIsGeneratingConcept] = useState(false);
   const [conceptError, setConceptError] = useState<string | null>(null);
+  const conceptAbortRef = useRef<AbortController | null>(null);
 
   const [narrativeStyle, setNarrativeStyle] = useState<NarrativeStylePreference>('auto');
   const [isGeneratingScript, setIsGeneratingScript] = useState(false);
   const [scriptError, setScriptError] = useState<string | null>(null);
   const recentNarrativeStylesRef = useRef<NarrativeStyleId[]>([]);
+  const recentScriptsRef = useRef<string[]>([]);
 
   const [narrationVoice, setNarrationVoice] = useState<NarrationVoice>('Charon');
   const [narrationBase64, setNarrationBase64] = useState<string | null>(null);
@@ -380,6 +400,7 @@ export default function App() {
         window.clearInterval(drawTimerRef.current);
       }
       renderAbortRef.current?.abort();
+      conceptAbortRef.current?.abort();
     };
   }, []);
 
@@ -392,16 +413,28 @@ export default function App() {
     }
   }, []);
 
-  const recordUsedNarrativeStyle = useCallback((style?: NarrativeStyleId) => {
-    if (!style) return;
-    recentNarrativeStylesRef.current = [
-      style,
-      ...recentNarrativeStylesRef.current.filter((s) => s !== style),
-    ].slice(0, 4);
+  const recordUsedNarrativeStyle = useCallback((style?: NarrativeStyleId, script?: string) => {
+    if (style) {
+      recentNarrativeStylesRef.current = [
+        style,
+        ...recentNarrativeStylesRef.current.filter((s) => s !== style),
+      ].slice(0, 4);
+    }
+    if (script && script.trim()) {
+      const trimmed = script.trim();
+      recentScriptsRef.current = [
+        trimmed,
+        ...recentScriptsRef.current.filter((s) => s !== trimmed),
+      ].slice(0, 4);
+    }
   }, []);
 
   const generateConceptWithGemini = useCallback(
     async (club: BrazilianClub, reference?: ReferenceTemplate, edition?: KitEdition) => {
+      conceptAbortRef.current?.abort();
+      const abortController = new AbortController();
+      conceptAbortRef.current = abortController;
+
       setIsGeneratingConcept(true);
       setConceptError(null);
       setScriptError(null);
@@ -419,30 +452,45 @@ export default function App() {
           : undefined;
         const lockedTemplateMeta = getProTemplateMeta(lockedTemplateId);
 
-        const res = await fetch('/api/concept', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            club,
-            kitEdition: edition ?? 'tradicional',
-            activeTemplateId: lockedTemplateId,
-            narrativeStyle,
-            avoidStyles: recentNarrativeStylesRef.current,
-            referenceHint: reference
-              ? `${reference.title}: ${reference.subtitle} (gola=${reference.collarStyle}, recorte=${reference.panelStyle}, escudo=${reference.crestPosition})`
-              : lockedTemplateMeta
-                ? `Molde oficial travado: ${lockedTemplateMeta.name} (${lockedTemplateMeta.collarNote})`
-                : undefined,
-          }),
+        const requestPayload = JSON.stringify({
+          club,
+          kitEdition: edition ?? 'tradicional',
+          activeTemplateId: lockedTemplateId,
+          narrativeStyle,
+          avoidStyles: recentNarrativeStylesRef.current,
+          recentScripts: recentScriptsRef.current,
+          referenceHint: reference
+            ? `${reference.title}: ${reference.subtitle} (gola=${reference.collarStyle}, recorte=${reference.panelStyle}, escudo=${reference.crestPosition})`
+            : lockedTemplateMeta
+              ? `Molde oficial travado: ${lockedTemplateMeta.name} (${lockedTemplateMeta.collarNote})`
+              : undefined,
         });
 
-        const data = (await res.json()) as GeminiConceptResponse;
-        if (!res.ok || !data.concept) {
+        let res: Response | null = null;
+        let data: GeminiConceptResponse = {};
+        for (let attempt = 0; attempt < 2; attempt++) {
+          res = await fetch('/api/concept', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: requestPayload,
+            signal: abortController.signal,
+          });
+          data = (await res.json()) as GeminiConceptResponse;
+          if (res.ok && data.concept) break;
+          if (res.status === 503 && attempt === 0) {
+            await new Promise((r) => setTimeout(r, 2200));
+            if (abortController.signal.aborted) return;
+            continue;
+          }
+          break;
+        }
+
+        if (!res || !res.ok || !data.concept) {
           throw new Error(data.error || 'Falha ao gerar conceito com IA.');
         }
 
         const ai = data.concept;
-        recordUsedNarrativeStyle(ai.narrativeStyle);
+        recordUsedNarrativeStyle(ai.narrativeStyle, ai.narrationScript);
 
         const stageCaptions = buildDefaultStageCaptions(
           club,
@@ -502,13 +550,19 @@ export default function App() {
         setCoverHeadline('');
         setCurrentTime(VIDEO_DURATION_SEC);
       } catch (err) {
+        if (err instanceof DOMException && err.name === 'AbortError') {
+          return;
+        }
         setConceptError(
           err instanceof Error
             ? err.message
             : 'Erro ao conectar com o servidor para criar o conceito.'
         );
       } finally {
-        setIsGeneratingConcept(false);
+        if (conceptAbortRef.current === abortController) {
+          conceptAbortRef.current = null;
+          setIsGeneratingConcept(false);
+        }
       }
     },
     [concept.templateId, narrativeStyle, recordUsedNarrativeStyle]
@@ -516,6 +570,9 @@ export default function App() {
 
   const handleSelectClub = useCallback(
     (club: BrazilianClub) => {
+      conceptAbortRef.current?.abort();
+      conceptAbortRef.current = null;
+      setIsGeneratingConcept(false);
       setSelectedClub(club);
       setConcept((prev) => {
         const activeTemplate = isProTemplate(prev.templateId) ? prev.templateId : undefined;
@@ -524,7 +581,7 @@ export default function App() {
           narrativeStyle: narrativeStyle === 'auto' ? undefined : narrativeStyle,
           avoidStyles: recentNarrativeStylesRef.current,
         });
-        recordUsedNarrativeStyle(base.narrativeStyle);
+        recordUsedNarrativeStyle(base.narrativeStyle, base.narrationScript);
         if (activeTemplate) {
           const meta = getProTemplateMeta(activeTemplate);
           return {
@@ -602,7 +659,7 @@ export default function App() {
           narrativeStyle: narrativeStyle === 'auto' ? undefined : narrativeStyle,
           avoidStyles: recentNarrativeStylesRef.current,
         });
-        recordUsedNarrativeStyle(winnerLocal.narrativeStyle);
+        recordUsedNarrativeStyle(winnerLocal.narrativeStyle, winnerLocal.narrationScript);
         setConcept(winnerLocal);
         setIsDrawing(false);
         setCurrentTime(VIDEO_DURATION_SEC);
@@ -634,37 +691,50 @@ export default function App() {
             )
           : [];
 
-      const res = await fetch('/api/script', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          club: selectedClub,
-          concept: {
-            conceptTitle: concept.conceptTitle,
-            kitEdition: concept.kitEdition,
-            templateId: concept.templateId,
-            collarStyle: concept.collarStyle,
-            panelStyle: concept.panelStyle,
-            patternStyle: concept.patternStyle,
-            detailStyle: concept.detailStyle,
-            crestPosition: concept.crestPosition,
-            crestColorMode: concept.crestColorMode,
-            chestWordmark: concept.chestWordmark,
-            backName: concept.backName,
-            backNumber: concept.backNumber,
-          },
-          narrativeStyle,
-          avoidStyles: avoidList,
-          previousScript: concept.narrationScript,
-        }),
+      const payload = JSON.stringify({
+        club: selectedClub,
+        concept: {
+          conceptTitle: concept.conceptTitle,
+          kitEdition: concept.kitEdition,
+          templateId: concept.templateId,
+          collarStyle: concept.collarStyle,
+          panelStyle: concept.panelStyle,
+          patternStyle: concept.patternStyle,
+          detailStyle: concept.detailStyle,
+          crestPosition: concept.crestPosition,
+          crestColorMode: concept.crestColorMode,
+          chestWordmark: concept.chestWordmark,
+          backName: concept.backName,
+          backNumber: concept.backNumber,
+        },
+        narrativeStyle,
+        avoidStyles: avoidList,
+        previousScript: concept.narrationScript,
+        recentScripts: recentScriptsRef.current,
       });
 
-      const data = (await res.json()) as GeminiScriptResponse;
-      if (!res.ok || !data.narrationScript) {
+      let res: Response | null = null;
+      let data: GeminiScriptResponse = {};
+      for (let attempt = 0; attempt < 2; attempt++) {
+        res = await fetch('/api/script', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: payload,
+        });
+        data = (await res.json()) as GeminiScriptResponse;
+        if (res.ok && data.narrationScript) break;
+        if (res.status === 503 && attempt === 0) {
+          await new Promise((r) => setTimeout(r, 2200));
+          continue;
+        }
+        break;
+      }
+
+      if (!res || !res.ok || !data.narrationScript) {
         throw new Error(data.error || 'Falha ao gerar nova narrativa com IA.');
       }
 
-      recordUsedNarrativeStyle(data.narrativeStyle);
+      recordUsedNarrativeStyle(data.narrativeStyle, data.narrationScript);
       setConcept((prev) => {
         const nextCaptions = prev.stageCaptions.map((cap) => ({ ...cap }));
         if (data.stageHighlights) {
@@ -934,6 +1004,39 @@ export default function App() {
     setRecordedVideo(null);
     setSavedQueueNotice(null);
   }, [selectedClub.id]);
+
+  const handleUploadCustomPattern = useCallback(async (dataUrl: string, fileName: string) => {
+    try {
+      await setCustomPatternImage(dataUrl, fileName);
+      setCustomPatternVersion((v) => v + 1);
+      setConcept((prev) => ({
+        ...prev,
+        patternStyle: 'custom-upload',
+        customPatternMode: prev.customPatternMode ?? 'cover',
+        customPatternScale: prev.customPatternScale ?? 1,
+        customPatternOpacity: prev.customPatternOpacity ?? 0.95,
+        customPatternBlend: prev.customPatternBlend ?? 'normal',
+      }));
+      setRecordedVideo(null);
+      setSavedQueueNotice(null);
+      setQueueSaveError(null);
+    } catch (err) {
+      setConceptError(
+        err instanceof Error ? err.message : 'Erro ao carregar a imagem da padronagem.'
+      );
+    }
+  }, []);
+
+  const handleResetCustomPattern = useCallback(() => {
+    clearCustomPatternImage();
+    setCustomPatternVersion((v) => v + 1);
+    setConcept((prev) => ({
+      ...prev,
+      patternStyle: prev.patternStyle === 'custom-upload' ? 'solid-clean' : prev.patternStyle,
+    }));
+    setRecordedVideo(null);
+    setSavedQueueNotice(null);
+  }, []);
 
   const handleSaveToArchive = useCallback(() => {
     const previewDataUrl = createCompactPreviewDataUrl(concept);
@@ -1379,6 +1482,11 @@ export default function App() {
                   onUploadCustomCrest={(url) => void handleUploadCustomCrest(url)}
                   onResetCustomCrest={handleResetCustomCrest}
                   hasCustomCrest={hasCustomClubCrest(selectedClub.id)}
+                  onUploadCustomPattern={(url, name) => void handleUploadCustomPattern(url, name)}
+                  onResetCustomPattern={handleResetCustomPattern}
+                  hasCustomPattern={hasCustomPatternImage()}
+                  customPatternPreviewUrl={getCustomPatternMeta()?.dataUrl ?? null}
+                  customPatternFileName={getCustomPatternMeta()?.fileName ?? null}
                   narrativeStyle={narrativeStyle}
                   onNarrativeStyleChange={setNarrativeStyle}
                   onRegenerateScript={() => void handleRegenerateScript()}
@@ -1391,6 +1499,10 @@ export default function App() {
                   narrationReady={Boolean(narrationBase64)}
                   narrationError={narrationError}
                   conceptError={conceptError}
+                  onRetryConcept={() =>
+                    void generateConceptWithGemini(selectedClub, undefined, concept.kitEdition)
+                  }
+                  isGeneratingConcept={isGeneratingConcept}
                   onSaveToArchive={handleSaveToArchive}
                   savedJustNow={savedJustNow}
                   viewSection="design"
@@ -1408,6 +1520,11 @@ export default function App() {
                 onUploadCustomCrest={(url) => void handleUploadCustomCrest(url)}
                 onResetCustomCrest={handleResetCustomCrest}
                 hasCustomCrest={hasCustomClubCrest(selectedClub.id)}
+                onUploadCustomPattern={(url, name) => void handleUploadCustomPattern(url, name)}
+                onResetCustomPattern={handleResetCustomPattern}
+                hasCustomPattern={hasCustomPatternImage()}
+                customPatternPreviewUrl={getCustomPatternMeta()?.dataUrl ?? null}
+                customPatternFileName={getCustomPatternMeta()?.fileName ?? null}
                 narrativeStyle={narrativeStyle}
                 onNarrativeStyleChange={setNarrativeStyle}
                 onRegenerateScript={() => void handleRegenerateScript()}
@@ -1420,6 +1537,10 @@ export default function App() {
                 narrationReady={Boolean(narrationBase64)}
                 narrationError={narrationError}
                 conceptError={conceptError}
+                onRetryConcept={() =>
+                  void generateConceptWithGemini(selectedClub, undefined, concept.kitEdition)
+                }
+                isGeneratingConcept={isGeneratingConcept}
                 onSaveToArchive={handleSaveToArchive}
                 savedJustNow={savedJustNow}
                 viewSection="script"
@@ -1473,6 +1594,7 @@ export default function App() {
               sfxEnabled={sfxEnabled}
               onToggleSfx={() => setSfxEnabled((v) => !v)}
               crestVersion={crestVersion}
+              customPatternVersion={customPatternVersion}
               coverTheme={coverTheme}
               onCoverThemeChange={setCoverTheme}
               coverRevealClub={coverRevealClub}

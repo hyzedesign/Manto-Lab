@@ -34,7 +34,8 @@ export type PatternStyle =
   | 'zigzag-pinstripes'
   | 'broken-brush-stripes'
   | 'halftone-fade-stripes'
-  | 'brush-fur-stripes';
+  | 'brush-fur-stripes'
+  | 'custom-upload';
 
 export type DetailStyle =
   | 'none'
@@ -87,7 +88,14 @@ export type JerseyTemplateId =
   | 'nike-t90'
   | 'adidas-teamgeist-06'
   | 'adidas-originals-90s'
-  | 'puma-2024';
+  | 'puma-2024'
+  | 'adidas-spain-retro'
+  | 'adidas-2026-v'
+  | 'adidas-japan-98'
+  | 'nike-retro-polo-00s'
+  | 'nike-2024-pro'
+  | 'adidas-raglan-block-crew'
+  | 'adidas-raglan-center';
 
 export interface ClubPalette {
   primary: string;
@@ -176,6 +184,10 @@ export interface JerseyConcept {
   collarStyle: CollarStyle;
   panelStyle: PanelStyle;
   patternStyle: PatternStyle;
+  customPatternMode?: 'cover' | 'tile';
+  customPatternScale?: number;
+  customPatternOpacity?: number;
+  customPatternBlend?: 'normal' | 'multiply' | 'overlay';
   detailStyle: DetailStyle;
   fontStyle?: FontStyle;
   numberFontStyle?: NumberFontStyle;

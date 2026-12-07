@@ -153,9 +153,13 @@ function isTransientDemandError(err: unknown): boolean {
   return (
     isQuotaRateLimitError(err) ||
     msg.includes('503') ||
+    msg.includes('504') ||
     msg.includes('UNAVAILABLE') ||
+    msg.includes('DEADLINE_EXCEEDED') ||
     msg.includes('high demand') ||
-    msg.includes('overloaded')
+    msg.includes('overloaded') ||
+    msg.includes('TIMEOUT_ATTEMPT') ||
+    /fetch failed|ECONNRESET|ETIMEDOUT|socket hang up/i.test(msg)
   );
 }
 
@@ -163,22 +167,45 @@ async function sleep(ms: number) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+async function withAttemptTimeout<T>(promise: Promise<T>, timeoutMs: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      promise,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error('TIMEOUT_ATTEMPT: tempo limite excedido.')), timeoutMs);
+      }),
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
 async function generateWithRetryAndFailover<T>(
   run: (model: string) => Promise<T>,
-  models: string[]
+  models: string[],
+  options?: { rounds?: number; attemptTimeoutMs?: number }
 ): Promise<T> {
+  const rounds = options?.rounds ?? 3;
+  const attemptTimeoutMs = options?.attemptTimeoutMs ?? 12_000;
   let lastError: unknown;
-  for (const model of models) {
-    for (let attempt = 0; attempt < 2; attempt++) {
+
+  for (let round = 0; round < rounds; round++) {
+    for (const model of models) {
       try {
-        return await run(model);
+        return await withAttemptTimeout(run(model), attemptTimeoutMs);
       } catch (err) {
         lastError = err;
         if (!isTransientDemandError(err)) {
           throw err;
         }
-        await sleep(550 * (attempt + 1));
+        // Small pause before trying the alternate model in the same round
+        await sleep(220);
       }
+    }
+    if (round < rounds - 1) {
+      const jitter = Math.floor(Math.random() * 450);
+      await sleep(1100 * (round + 1) + jitter);
     }
   }
   throw lastError;
@@ -266,58 +293,58 @@ async function startServer() {
     {
       id: 'historia-tradicao',
       label: 'História & Tradição',
-      voiceTone: 'Tom reverente, elegante e autêntico de quem respeita o peso do escudo e o ano de fundação do clube.',
-      openingIdea: 'Abrir citando o ano de fundação, a tradição ou o peso histórico da camisa do clube.',
-      closingIdea: 'Perguntar se a releitura honra a história do clube e convidar a seguir e comentar o próximo time.',
+      voiceTone: 'Tom reverente, elegante e autêntico de quem respeita o peso do escudo e a história do clube.',
+      openingIdea: 'Abrir citando o ano de fundação, a tradição ou o legado histórico da camisa do clube.',
+      closingIdea: 'Perguntar de forma original qual próxima camisa ou clube merece uma releitura histórica.',
     },
     {
       id: 'street-drop',
       label: 'Estética Street / Drop',
       voiceTone: 'Tom moderno de streetwear / blokecore, direto, confiante e cheio de estilo urbano.',
-      openingIdea: 'Abrir com impacto sobre usar essa camisa fora do estádio / no rolê / como peça de rua.',
-      closingIdea: 'Perguntar se usaria no dia a dia fora de campo e chamar pra seguir e sugerir o próximo clube.',
+      openingIdea: 'Abrir destacando o caimento urbano da peça fora de campo e o impacto visual nas ruas.',
+      closingIdea: 'Perguntar qual próximo time deve ganhar um drop nesse estilo urbano.',
     },
     {
       id: 'arquibancada',
-      label: 'Arquibancada & Paixão',
-      voiceTone: 'Tom empolgado, próximo da torcida, falando direto com quem canta na arquibancada.',
-      openingIdea: 'Abrir falando diretamente com a torcida ou usando o apelido/mascote do clube.',
-      closingIdea: 'Perguntar se a arquibancada aprova esse manto e pedir pra seguir e deixar a nota nos comentários.',
+      label: 'Clima de Estádio',
+      voiceTone: 'Tom vibrante de dia de jogo, direto e apaixonado, sem usar jargões prontos ou bordões repetidos.',
+      openingIdea: 'Abrir conectando o uniforme à energia de noite de jogo, ao mascote ou à identidade do clube (PROIBIDO dizer "Alô torcida").',
+      closingIdea: 'Perguntar diretamente qual camisa deve ser desenhada no próximo vídeo (PROIBIDO dizer "aprovado na arquibancada").',
     },
     {
       id: 'bastidores-design',
       label: 'Bastidores do Designer',
-      voiceTone: 'Tom criativo de estúdio, mostrando o raciocínio de design por trás do traçado e das proporções.',
-      openingIdea: 'Abrir levando quem assiste pra dentro da prancheta/estúdio enquanto o projeto nasce.',
-      closingIdea: 'Perguntar qual escudo merece ir pra prancheta amanhã e convidar a seguir o perfil.',
+      voiceTone: 'Tom criativo de ateliê, mostrando as decisões reais de traçado, proporção e cor.',
+      openingIdea: 'Abrir explicando o ponto de partida criativo na prancheta para aquele clube específico.',
+      closingIdea: 'Perguntar qual escudo ou camisa o público quer ver na prancheta agora.',
     },
     {
       id: 'desafio-nota',
-      label: 'Desafio & Nota 0–10',
-      voiceTone: 'Tom provocativo e dinâmico de Reels/Shorts que gera curiosidade e comentários imediatos.',
-      openingIdea: 'Abrir com uma pergunta-desafio curta sobre acertar ou ousar na camisa daquele clube.',
-      closingIdea: 'Pedir uma nota sincera de zero a dez nos comentários e chamar pra seguir pro próximo episódio.',
+      label: 'Desafio Criativo',
+      voiceTone: 'Tom dinâmico e curioso de quem testa uma leitura ousada para um uniforme clássico.',
+      openingIdea: 'Abrir provocando curiosidade sobre reinventar a identidade daquele clube sem perder a essência.',
+      closingIdea: 'Perguntar qual próxima camisa o público desafia você a recriar.',
     },
     {
       id: 'classico-futuro',
       label: 'Clássico vs. Futuro',
-      voiceTone: 'Tom editorial contrastando raízes retrô do futebol brasileiro com estética limpa do futuro.',
-      openingIdea: 'Abrir conectando o passado glorioso do clube com uma leitura visual contemporânea.',
-      closingIdea: 'Perguntar se esse choque entre clássico e futurista funcionou e convidar a seguir a página.',
+      voiceTone: 'Tom editorial contrastando raízes clássicas do futebol com traços limpos contemporâneos.',
+      openingIdea: 'Abrir conectando a herança visual do clube com uma leitura limpa e atual.',
+      closingIdea: 'Perguntar qual clube deve passar por essa fusão na próxima camisa.',
     },
     {
       id: 'orgulho-cidade',
-      label: 'Orgulho da Cidade',
-      voiceTone: 'Tom regional autêntico valorizando a cidade, o estado e a identidade cultural onde o clube nasceu.',
-      openingIdea: 'Abrir trazendo a cidade/estado ou o apelido local do clube direto para a tela.',
-      closingIdea: 'Chamar quem representa aquela cidade ou estado nos comentários e convidar a seguir.',
+      label: 'Identidade Regional',
+      voiceTone: 'Tom autêntico valorizando a cidade, a região e a cultura onde o clube nasceu.',
+      openingIdea: 'Abrir trazendo a cidade ou a origem cultural do clube direto para o conceito da camisa.',
+      closingIdea: 'Perguntar qual clube ou cidade merece ser o próximo uniforme desenhado.',
     },
     {
       id: 'edicao-colecionador',
       label: 'Edição de Colecionador',
-      voiceTone: 'Tom exclusivo de lançamento limitado / peça rara numerada que todo torcedor gostaria de ter.',
-      openingIdea: 'Abrir imaginando essa peça como um lançamento especial limitado de colecionador.',
-      closingIdea: 'Perguntar se iria direto pra coleção ou pro guarda-roupa e pedir pra seguir e indicar o próximo.',
+      voiceTone: 'Tom exclusivo de peça rara e edição especial que chama atenção nos mínimos detalhes.',
+      openingIdea: 'Abrir apresentando o conceito como uma peça especial pensada para quem coleciona camisas.',
+      closingIdea: 'Perguntar qual camisa você quer ver transformada em edição especial na próxima.',
     },
   ];
 
@@ -344,6 +371,13 @@ async function startServer() {
     'adidas-teamgeist-06': 'molde estilo 2006 com arcos frontais e mangas estruturadas',
     'adidas-originals-90s': 'molde retrô anos 90 com três faixas nos ombros e gola clássica',
     'puma-2024': 'molde atlético contemporâneo com ombros limpos e recortes laterais',
+    'adidas-spain-retro': 'molde polo retrô 94 com triângulo em V, três listras longas e faixa lateral reta',
+    'adidas-2026-v': 'molde clássico 2026 com gola V bipartida, três listras longas e recortes laterais finos',
+    'adidas-japan-98': 'molde raglan 98 com gola V contrastante, ombro escuro e chama lateral curva',
+    'nike-retro-polo-00s': 'molde polo anos 2000 com vista de botão, bloco na manga e lâmina lateral',
+    'nike-2024-pro': 'molde moderno Vapor com gola careca transpassada, vivo no ombro e punho bicolor',
+    'adidas-raglan-block-crew': 'molde raglan bicolor com gola careca listrada e mangas em dois blocos',
+    'adidas-raglan-center': 'molde raglan com gola careca larga transpassada, mangas em dois blocos e escudo central',
   };
 
   const COLLAR_LABELS_PT: Record<string, string> = {
@@ -383,6 +417,7 @@ async function startServer() {
     'broken-brush-stripes': 'listras pinceladas quebradas',
     'halftone-fade-stripes': 'listras geométricas com degradê halftone',
     'brush-fur-stripes': 'listras verticais com pincelada texturizada',
+    'custom-upload': 'padronagem autoral exclusiva enviada no estúdio',
   };
 
   const SIGNATURE_CATCHPHRASE_SERVER =
@@ -404,20 +439,32 @@ async function startServer() {
   const VIDEO_TIMELINE_SYNC_RULES = `BORDÃO OBRIGATÓRIO + SINCRONIA EXATA COM AS 5 CENAS DO VÍDEO (DURAÇÃO TOTAL 20 A 25 SEGUNDOS):
 1. O campo narrationScript DEVE COMEÇAR EXATAMENTE COM O BORDÃO DA PÁGINA:
    "Como seriam as camisas dos times se fossem feitas por mim?"
-2. LOGO APÓS o bordão inicial, crie uma narrativa TOTALMENTE ORIGINAL e concisa seguindo o estilo escolhido — PROIBIDO repetir fórmulas prontas como "Hoje o sorteio trouxe...", "No molde 2D crio a gola estruturada, aplico as cores..." ou "Já segue a página e comenta qual clube você quer ver amanhã!" de forma idêntica.
-3. TAMANHO RIGOROSO: O texto INTEIRO (já contando as 11 palavras do bordão inicial!) deve ter ENTRE 40 e 48 PALAVRAS NO TOTAL (para a voz durar exatamente 20 a 24 segundos, sem passar de 25 segundos!).
-4. ORDEM EXATA DOS 5 ATOS NA TELA:
+2. ORIGINALIDADE ABSOLUTA (PROIBIDO REPETIR FRASES PRONTAS):
+   - A ÚNICA frase que se repete entre os vídeos é o bordão inicial acima. TODO o restante do roteiro precisa soar novo e diferente a cada camisa!
+   - PROIBIDO usar bordões ou muletas repetitivas como "Alô torcida", "Alô torcida do...", "Aprovado na arquibancada?", "Passou no teste?", "Hoje o sorteio trouxe...", "No molde 2D crio a gola estruturada...".
+3. PROIBIDO PEDIR LIKE, CURTIDA, INSCRIÇÃO OU PARA SEGUIR:
+   - NUNCA peça para seguir a página, seguir o perfil, deixar like, curtir ou se inscrever — nem no narrationScript, nem na socialCaption, nem no stageHighlights.ctaNote!
+   - O FECHAMENTO deve fazer APENAS uma pergunta natural e variada sobre QUAL PRÓXIMA CAMISA OU QUAL PRÓXIMO TIME fazer (ex.: "Qual camisa você quer ver agora?", "Qual clube entra na prancheta na próxima?", "Qual time eu desenho no próximo vídeo?", variando sempre o jeito de perguntar).
+4. TAMANHO RIGOROSO: O texto INTEIRO (já contando as 11 palavras do bordão inicial!) deve ter ENTRE 40 e 48 PALAVRAS NO TOTAL (para a voz durar exatamente 20 a 24 segundos, sem passar de 25 segundos!).
+5. ORDEM EXATA DOS 5 ATOS NA TELA:
 - ATO 1 [0.0s–3.5s · Tela de abertura]: EXATAMENTE o bordão "Como seriam as camisas dos times se fossem feitas por mim?" (11 palavras).
 - ATO 2 [3.5s–7.8s · Traçado 2D na tela]: Entrada criativa do clube + molde/gola reais desenhados na tela (~8–10 palavras).
 - ATO 3 [7.8s–12.6s · Pintura na tela]: Cores, edição e padronagem/listras aplicadas no corpo da camisa (~8–10 palavras).
 - ATO 4 [12.6s–17.2s · Escudo e digitação na tela]: Escudo no peito + nome/número nas costas (~7–9 palavras).
-- ATO 5 [17.2s–23.0s · Reveal final frente e costas]: Reação curta + chamada variada para comentar e seguir (~6–8 palavras).
+- ATO 5 [17.2s–23.0s · Reveal final frente e costas]: Pergunta curta e diferente em cada vídeo perguntando qual a próxima camisa fazer (~5–8 palavras).
 - Sem emojis, sem hashtags e sem marcações de tempo no texto falado. Português brasileiro natural e fluido.`;
 
   app.post('/api/concept', async (req, res) => {
     try {
-      const { club, referenceHint, kitEdition, activeTemplateId, narrativeStyle, avoidStyles } =
-        req.body as {
+      const {
+        club,
+        referenceHint,
+        kitEdition,
+        activeTemplateId,
+        narrativeStyle,
+        avoidStyles,
+        recentScripts,
+      } = req.body as {
           club?: {
             id: string;
             name: string;
@@ -445,6 +492,7 @@ async function startServer() {
           activeTemplateId?: string;
           narrativeStyle?: string;
           avoidStyles?: string[];
+          recentScripts?: string[];
         };
 
       if (!club || !club.name) {
@@ -454,6 +502,13 @@ async function startServer() {
 
       const ai = getGeminiClient();
       const archetype = pickServerArchetype(narrativeStyle, avoidStyles);
+      const recentBlock =
+        Array.isArray(recentScripts) && recentScripts.length > 0
+          ? `\nROTEIROS RECENTES JÁ USADOS (PROIBIDO reutilizar frases, construções ou perguntas de encerramento abaixo — mantenha apenas o bordão inicial e invente todo o resto do zero):\n${recentScripts
+              .slice(0, 4)
+              .map((s, idx) => `${idx + 1}. "${String(s).slice(0, 260)}"`)
+              .join('\n')}`
+          : '';
 
       const prompt = `Crie um conceito PROFISSIONAL e REALISTA de camisa de futebol 2D (molde técnico flat-sketch frente e costas estilo CorelDRAW) para o clube de futebol:
 - Clube: ${club.name} (${club.division})
@@ -475,8 +530,8 @@ REGRAS OBRIGATÓRIAS DE DESIGN FUTEBOLÍSTICO:
 2. Funda 3 pilares reais de camisas profissionais: CLÁSSICO (gola polo listrada, gola polo com vista retrô, gola padre recorte V, gola redonda friso duplo ou punhos trabalhados), ATUAL (recortes laterais anatômicos, faixa lateral limpa, moldura com vivo, uma faixa horizontal passando atrás do escudo, trama jacquard/colmeia/mosaico, degradê limpo, escudo oficial no peito esquerdo ou centralizado) e FUTURISTA (geometria limpa, painéis ergonômicos tipo ampulheta, halftone reticulado ou conceito All-Black / All-White monocromático quando adequado).
 3. Se a edição for "all-black", use paleta toda em tons de preto/grafite sofisticados e crestColorMode="all-black". Se for "all-white", use branco/off-white/prata e crestColorMode="all-white". Caso contrário, respeite fielmente as cores do clube e garanta alto contraste entre primary, secondary e accent/trim.
 4. ATENÇÃO AOS NOMES E TIPOGRAFIA NA CAMISA: Defina "chestWordmark" como o nome POPULAR e CONCISO do clube (ex: "${club.chestWordmark || club.name.toUpperCase()}", MÁXIMO 14 caracteres — NUNCA escreva nomes burocráticos longos como "ASSOCIAÇÃO CHAPECOENSE DE FUTEBOL" ou "CLUBE DE REGATAS DO FLAMENGO" para não ficar pequeno ou cortado!). Defina "backName" também curto (máx 12 caracteres, ex: "${club.defaultBackName || club.shortName}"). Para "fontStyle", priorize fontes com pegada street/retrô de futebol ("greek-freak", "lt-glockenspiel", "mexican-fiesta", "kelvinized", "retro-arch-serif", "street-blackletter", "vintage-slab-arch", "street-script", "y2k-street-wide", além de "classic-serif" ou "pro-grotesque") variando o estilo de acordo com a identidade do clube!
-5. ${VIDEO_TIMELINE_SYNC_RULES}
-6. O campo "socialCaption" também deve seguir o estilo "${archetype.label}" com texto original, envolvente e específico para esta camisa (sem repetir frases prontas genéricas).`;
+5. ${VIDEO_TIMELINE_SYNC_RULES}${recentBlock}
+6. O campo "socialCaption" e o campo "stageHighlights.ctaNote" também devem seguir o estilo "${archetype.label}", sem repetir clichês e SEM pedir like, curtida, inscrição ou para seguir — feche perguntando qual próxima camisa ou clube fazer.`;
 
       const responseSchema = {
         type: Type.OBJECT,
@@ -508,6 +563,13 @@ REGRAS OBRIGATÓRIAS DE DESIGN FUTEBOLÍSTICO:
               'adidas-teamgeist-06',
               'adidas-originals-90s',
               'puma-2024',
+              'adidas-spain-retro',
+              'adidas-2026-v',
+              'adidas-japan-98',
+              'nike-retro-polo-00s',
+              'nike-2024-pro',
+              'adidas-raglan-block-crew',
+              'adidas-raglan-center',
             ],
             description: activeTemplateId
               ? `Mantenha exatamente "${activeTemplateId}".`
@@ -677,23 +739,25 @@ REGRAS OBRIGATÓRIAS DE DESIGN FUTEBOLÍSTICO:
         ],
       };
 
-      // Automatic retry + failover from gemini-4-hydrogen to gemini-3.1-flash-lite on 503 UNAVAILABLE
+      // Automatic interleaved retry + failover between gemini-3.1-flash-lite and gemini-4-hydrogen on 503 UNAVAILABLE / timeout
       const response = await generateWithRetryAndFailover(
         (model) =>
           ai.models.generateContent({
             model,
             contents: prompt,
             config: {
-              ...(model === 'gemini-4-hydrogen'
-                ? { thinkingConfig: { thinkingLevel: ThinkingLevel.LOW } }
-                : {}),
+              thinkingConfig: {
+                thinkingLevel:
+                  model === 'gemini-4-hydrogen' ? ThinkingLevel.LOW : ThinkingLevel.MINIMAL,
+              },
               systemInstruction:
-                'Você é um designer sênior de uniformes de futebol profissional e roteirista criativo de Reels/Shorts no Brasil. Crie conceitos realistas e narrativas sempre originais, naturais e em sincronia exata com o vídeo. Responda apenas no JSON estruturado em português do Brasil.',
+                'Você é um designer sênior de uniformes de futebol profissional e roteirista criativo de Reels/Shorts no Brasil. Crie conceitos realistas e narrativas sempre inéditas, sem repetir bordões de outros vídeos (além da pergunta inicial obrigatória) e sem jamais pedir like, curtida, inscrição ou para seguir — feche perguntando qual a próxima camisa fazer. Responda apenas no JSON estruturado em português do Brasil.',
               responseMimeType: 'application/json',
               responseSchema,
             },
           }),
-        ['gemini-4-hydrogen', 'gemini-3.1-flash-lite']
+        ['gemini-3.1-flash-lite', 'gemini-4-hydrogen'],
+        { rounds: 3, attemptTimeoutMs: 11_000 }
       );
 
       const raw = (response.text ?? '').trim();
@@ -736,7 +800,8 @@ REGRAS OBRIGATÓRIAS DE DESIGN FUTEBOLÍSTICO:
 
   app.post('/api/script', async (req, res) => {
     try {
-      const { club, concept, narrativeStyle, avoidStyles, previousScript } = req.body as {
+      const { club, concept, narrativeStyle, avoidStyles, previousScript, recentScripts } =
+        req.body as {
         club?: {
           id: string;
           name: string;
@@ -765,6 +830,7 @@ REGRAS OBRIGATÓRIAS DE DESIGN FUTEBOLÍSTICO:
         narrativeStyle?: string;
         avoidStyles?: string[];
         previousScript?: string;
+        recentScripts?: string[];
       };
 
       if (!club || !club.name || !concept) {
@@ -795,6 +861,13 @@ REGRAS OBRIGATÓRIAS DE DESIGN FUTEBOLÍSTICO:
                 : 'escudo oficial'
       } ${concept.crestPosition === 'center' ? 'centralizado no peito' : 'no lado esquerdo do peito'}`;
 
+      const forbiddenExamples = [
+        ...(previousScript ? [previousScript] : []),
+        ...(Array.isArray(recentScripts) ? recentScripts : []),
+      ]
+        .filter((s, idx, arr) => typeof s === 'string' && s.trim() && arr.indexOf(s) === idx)
+        .slice(0, 4);
+
       const prompt = `Escreva uma NOVA narrativa autêntica, enxuta (20 a 24 segundos) e em sincronia exata com o vídeo para esta camisa já montada no estúdio:
 
 DADOS REAIS DO CLUBE:
@@ -817,12 +890,14 @@ ESTILO NARRATIVO OBRIGATÓRIO: "${archetype.label}" (${archetype.id})
 
 ${VIDEO_TIMELINE_SYNC_RULES}
 ${
-  previousScript
-    ? `\nROTEIRO ANTERIOR (mantenha o bordão inicial obrigatório, mas PROIBIDO repetir o desenvolvimento, expressões ou CTA abaixo — crie uma narrativa totalmente diferente após a pergunta inicial):\n"${previousScript.slice(0, 420)}"`
+  forbiddenExamples.length > 0
+    ? `\nROTEIROS ANTERIORES (mantenha o bordão inicial obrigatório, mas PROIBIDO repetir o desenvolvimento, frases ou perguntas abaixo — crie uma narrativa totalmente diferente após a pergunta inicial):\n${forbiddenExamples
+        .map((s, idx) => `${idx + 1}. "${s.slice(0, 320)}"`)
+        .join('\n')}`
     : ''
 }
 
-Crie também uma "socialCaption" original no mesmo estilo (sem hashtags, pois serão anexadas automaticamente) e "stageHighlights" curtos para os subtítulos da tela.`;
+Crie também uma "socialCaption" original no mesmo estilo (sem hashtags, pois serão anexadas automaticamente, e SEM pedir like, curtida, inscrição ou para seguir — apenas pergunte qual a próxima camisa fazer) e "stageHighlights" curtos para os subtítulos da tela.`;
 
       const responseSchema = {
         type: Type.OBJECT,
@@ -830,11 +905,12 @@ Crie também uma "socialCaption" original no mesmo estilo (sem hashtags, pois se
           narrationScript: {
             type: Type.STRING,
             description:
-              'Texto falado em PT-BR com 40 a 48 palavras no total (20–24s), começando com "Como seriam as camisas dos times se fossem feitas por mim?" e seguindo os 5 atos do vídeo.',
+              'Texto falado em PT-BR com 40 a 48 palavras no total (20–24s), começando com "Como seriam as camisas dos times se fossem feitas por mim?", sem clichês repetidos e sem pedir like/inscrição/seguir — encerrando apenas perguntando qual próxima camisa fazer.',
           },
           socialCaption: {
             type: Type.STRING,
-            description: 'Legenda envolvente e única para Instagram Reels, TikTok e YouTube Shorts.',
+            description:
+              'Legenda envolvente e única para Instagram Reels, TikTok e YouTube Shorts, sem pedir like, inscrição ou seguir — fechando perguntando qual próxima camisa fazer.',
           },
           stageHighlights: {
             type: Type.OBJECT,
@@ -857,16 +933,18 @@ Crie também uma "socialCaption" original no mesmo estilo (sem hashtags, pois se
             model,
             contents: prompt,
             config: {
-              ...(model === 'gemini-4-hydrogen'
-                ? { thinkingConfig: { thinkingLevel: ThinkingLevel.LOW } }
-                : {}),
+              thinkingConfig: {
+                thinkingLevel:
+                  model === 'gemini-4-hydrogen' ? ThinkingLevel.LOW : ThinkingLevel.MINIMAL,
+              },
               systemInstruction:
-                'Você é um roteirista brasileiro especialista em vídeos curtos (Reels, TikTok, Shorts) sobre design de camisas de futebol. Cada vídeo precisa soar único, natural, humano e perfeitamente sincronizado com o que acontece na tela. Responda apenas JSON em português do Brasil.',
+                'Você é um roteirista brasileiro especialista em vídeos curtos (Reels, TikTok, Shorts) sobre design de camisas de futebol. Cada vídeo precisa soar único, natural e sem repetir frases de vídeos anteriores (além do bordão de abertura). Nunca peça like, curtida, inscrição ou para seguir — encerre apenas perguntando qual a próxima camisa fazer. Responda apenas JSON em português do Brasil.',
               responseMimeType: 'application/json',
               responseSchema,
             },
           }),
-        ['gemini-4-hydrogen', 'gemini-3.1-flash-lite']
+        ['gemini-3.1-flash-lite', 'gemini-4-hydrogen'],
+        { rounds: 3, attemptTimeoutMs: 11_000 }
       );
 
       const raw = (response.text ?? '').trim();

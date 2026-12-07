@@ -3780,11 +3780,11 @@ export const NARRATIVE_STYLE_OPTIONS: Array<{
 }> = [
   { value: 'historia-tradicao', label: 'História & Tradição' },
   { value: 'street-drop', label: 'Estética Street / Drop' },
-  { value: 'arquibancada', label: 'Arquibancada & Paixão' },
+  { value: 'arquibancada', label: 'Clima de Estádio' },
   { value: 'bastidores-design', label: 'Bastidores do Designer' },
-  { value: 'desafio-nota', label: 'Desafio & Nota 0–10' },
+  { value: 'desafio-nota', label: 'Desafio Criativo' },
   { value: 'classico-futuro', label: 'Clássico vs. Futuro' },
-  { value: 'orgulho-cidade', label: 'Orgulho da Cidade' },
+  { value: 'orgulho-cidade', label: 'Identidade Regional' },
   { value: 'edicao-colecionador', label: 'Edição de Colecionador' },
 ];
 
@@ -3803,6 +3803,13 @@ const TEMPLATE_NARRATIVE_PHRASES: Record<JerseyTemplateId, string> = {
   'adidas-teamgeist-06': 'as linhas curvas 2006',
   'adidas-originals-90s': 'o molde retrô 90s',
   'puma-2024': 'o corte atlético limpo',
+  'adidas-spain-retro': 'o corte polo retrô 94',
+  'adidas-2026-v': 'o molde clássico de gola V',
+  'adidas-japan-98': 'o recorte raglan 98',
+  'nike-retro-polo-00s': 'a polo retrô anos 2000',
+  'nike-2024-pro': 'o corte Vapor moderno',
+  'adidas-raglan-block-crew': 'a manga raglan bicolor',
+  'adidas-raglan-center': 'o raglan de escudo central',
 };
 
 const COLLAR_NARRATIVE_PHRASES: Record<CollarStyle, string> = {
@@ -3832,6 +3839,7 @@ const PATTERN_NARRATIVE_PHRASES: Record<PatternStyle, string> = {
   'broken-brush-stripes': 'listras pinceladas em camadas',
   'halftone-fade-stripes': 'listras geométricas com halftone',
   'brush-fur-stripes': 'listras com pinceladas marcadas',
+  'custom-upload': 'padronagem autoral exclusiva',
 };
 
 function describeSilhouetteForSpeech(params: {
@@ -3887,18 +3895,51 @@ function describeIdentityForSpeech(params: {
   return `${crestFinish} ${pos} e a ${num} nas costas`;
 }
 
+let localNarrationCounter = 0;
+
+function pickNonRepeating<T>(items: T[], seed: number): T {
+  const idx = Math.abs(seed) % items.length;
+  return items[idx];
+}
+
+function hashSeed(input: string): number {
+  let hash = 2166136261;
+  for (let i = 0; i < input.length; i++) {
+    hash ^= input.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return Math.abs(hash);
+}
+
+const NEXT_SHIRT_CLOSINGS: string[] = [
+  'Qual camisa você quer ver agora?',
+  'Qual time merece o próximo desenho?',
+  'Qual clube eu faço no próximo vídeo?',
+  'Qual manto entra na prancheta agora?',
+  'Qual camisa devo recriar na sequência?',
+  'Qual escudo você quer ver no próximo?',
+  'Qual camisa você pede pra próxima?',
+  'Qual clube vem agora nos comentários?',
+  'Qual time eu desenho na próxima vez?',
+  'Me diz aí: qual camisa faço agora?',
+];
+
+const NEXT_SHIRT_CAPTION_CLOSINGS: string[] = [
+  'Qual camisa você quer ver no próximo vídeo? Comenta aí!',
+  'Qual time merece ganhar um conceito novo na sequência?',
+  'Qual clube eu devo desenhar agora? Deixa nos comentários!',
+  'Qual próxima camisa entra na prancheta? Comenta o seu time!',
+  'Qual manto você quer ver recriado no próximo episódio?',
+  'Manda nos comentários qual escudo eu desenho agora!',
+];
+
 export function pickNextNarrativeStyle(
   seedKey: string,
   avoidStyles: NarrativeStyleId[] = []
 ): NarrativeStyleId {
   const pool = ALL_NARRATIVE_STYLE_IDS.filter((id) => !avoidStyles.includes(id));
   const candidates = pool.length > 0 ? pool : ALL_NARRATIVE_STYLE_IDS;
-  let hash = 2166136261;
-  for (let i = 0; i < seedKey.length; i++) {
-    hash ^= seedKey.charCodeAt(i);
-    hash = Math.imul(hash, 16777619);
-  }
-  return candidates[Math.abs(hash) % candidates.length];
+  return candidates[hashSeed(seedKey) % candidates.length];
 }
 
 export function buildVariedLocalNarration(params: {
@@ -3922,80 +3963,93 @@ export function buildVariedLocalNarration(params: {
   hookHeadline: string;
 } {
   const { club, conceptTitle } = params;
+  localNarrationCounter += 1;
+  const seed = hashSeed(
+    `${club.id}-${params.kitEdition}-${params.patternStyle}-${localNarrationCounter}-${Date.now() % 1009}`
+  );
   const style =
     params.style ??
-    pickNextNarrativeStyle(`${club.id}-${params.kitEdition}-${Date.now() % 97}`, params.avoidStyles);
+    pickNextNarrativeStyle(`${club.id}-${params.kitEdition}-${localNarrationCounter}`, params.avoidStyles);
 
   const silhouette = describeSilhouetteForSpeech(params);
   const colors = describeColorsForSpeech(params);
   const identity = describeIdentityForSpeech(params);
+  const closing = NEXT_SHIRT_CLOSINGS[localNarrationCounter % NEXT_SHIRT_CLOSINGS.length];
+  const captionClosing =
+    NEXT_SHIRT_CAPTION_CLOSINGS[localNarrationCounter % NEXT_SHIRT_CAPTION_CLOSINGS.length];
 
-  switch (style) {
-    case 'historia-tradicao':
-      return {
-        narrativeStyle: style,
-        hookHeadline: SIGNATURE_CATCHPHRASE,
-        narrationScript: `${SIGNATURE_CATCHPHRASE} Resgatando ${club.founded} do ${club.name}, risco ${silhouette}. Aplico ${colors} e fecho com ${identity}. Honrou a história? Segue e comenta o próximo!`,
-        socialCaption: `Homenagem à história de ${club.founded} do ${club.name}: nasce o conceito "${conceptTitle}", com ${silhouette} e ${colors}. Você usaria esse manto no estádio? Segue o perfil e pede o próximo clube nos comentários!`,
-      };
+  const styleOpenings: Record<NarrativeStyleId, string[]> = {
+    'historia-tradicao': [
+      `Olhando para ${club.founded} do ${club.name}, trago ${silhouette}.`,
+      `A memória de ${club.founded} guia esse ${club.name} com ${silhouette}.`,
+      `Honrando o legado do ${club.name}, construo ${silhouette}.`,
+    ],
+    'street-drop': [
+      `Esse ${club.name} nasceu pras ruas com ${silhouette}.`,
+      `Pegada urbana pro ${club.name}: a base vem com ${silhouette}.`,
+      `Drop de rua pro ${club.name} começando com ${silhouette}.`,
+    ],
+    arquibancada: [
+      `Noite de jogo grande pro ${club.name}: risco ${silhouette}.`,
+      `A força do ${club.nickname} entra em cena com ${silhouette}.`,
+      `No clima de campo do ${club.name}, monto ${silhouette}.`,
+    ],
+    'bastidores-design': [
+      `Na prancheta do ${club.name}, começo com ${silhouette}.`,
+      `Abro o projeto do ${club.name} traçando ${silhouette}.`,
+      `No estúdio pro ${club.name}, defino ${silhouette}.`,
+    ],
+    'desafio-nota': [
+      `O desafio hoje é reinventar o ${club.name} usando ${silhouette}.`,
+      `Nova leitura pro ${club.name} trazendo ${silhouette}.`,
+      `Hora de ousar no ${club.name}, começando com ${silhouette}.`,
+    ],
+    'classico-futuro': [
+      `Cruzei a raiz de ${club.founded} do ${club.name} com ${silhouette}.`,
+      `Passado e futuro do ${club.name} se unem com ${silhouette}.`,
+      `Da história do ${club.name} pro atual: nasce ${silhouette}.`,
+    ],
+    'orgulho-cidade': [
+      `Direto de ${club.city}, o ${club.name} ganha ${silhouette}.`,
+      `A identidade de ${club.city} inspira esse ${club.name} com ${silhouette}.`,
+      `Levando ${club.city} pro tecido do ${club.name} com ${silhouette}.`,
+    ],
+    'edicao-colecionador': [
+      `Peça numerada pro ${club.name} criada com ${silhouette}.`,
+      `Edição especial pro ${club.name}, começando com ${silhouette}.`,
+      `Pra coleção do ${club.name}, essa camisa nasce com ${silhouette}.`,
+    ],
+  };
 
-    case 'street-drop':
-      return {
-        narrativeStyle: style,
-        hookHeadline: SIGNATURE_CATCHPHRASE,
-        narrationScript: `${SIGNATURE_CATCHPHRASE} Esse manto do ${club.name} nasceu pras ruas: começo traçando ${silhouette}. Jogo ${colors} e finalizo com ${identity}. Usaria no rolê? Segue e marca o próximo!`,
-        socialCaption: `Estética blokecore no talo para o ${club.name} (${club.division}): conceito "${conceptTitle}" desenhado com ${silhouette}. Iria de rolê com essa camisa ou só no dia de jogo? Segue a página e comenta qual time vem agora!`,
-      };
+  const middleConnectors: string[] = [
+    `Aplico ${colors} e fecho com ${identity}.`,
+    `Entram ${colors}, finalizando no ${identity}.`,
+    `Na pintura, brilham ${colors} e ${identity}.`,
+    `O tecido ganha ${colors} e ${identity}.`,
+    `A paleta traz ${colors}, selada pelo ${identity}.`,
+    `Sobre a base, marco ${colors} e ${identity}.`,
+  ];
 
-    case 'arquibancada':
-      return {
-        narrativeStyle: style,
-        hookHeadline: SIGNATURE_CATCHPHRASE,
-        narrationScript: `${SIGNATURE_CATCHPHRASE} Alô torcida do ${club.name}! Desenho ${silhouette} frente e costas, pinto ${colors} e carimbo o ${identity}. Aprovado na arquibancada? Deixa sua nota e segue!`,
-        socialCaption: `Alô torcida do ${club.nickname}! Desenhamos o conceito "${conceptTitle}" pensando na força da arquibancada de ${club.city}. Passou no teste da torcida? Comenta sua nota de 0 a 10 e segue a página!`,
-      };
+  const captionOpenings: Record<NarrativeStyleId, string> = {
+    'historia-tradicao': `Releitura inspirada na história de ${club.founded} do ${club.name}: conceito "${conceptTitle}" com ${silhouette} e ${colors}.`,
+    'street-drop': `Visual street para o ${club.name} (${club.division}): conceito "${conceptTitle}" combinando ${silhouette} e ${colors}.`,
+    arquibancada: `Feita para noite de jogo do ${club.name}: nasce "${conceptTitle}" com ${silhouette} e ${colors}.`,
+    'bastidores-design': `Do traço 2D ao acabamento final para o ${club.name} (${club.city}, ${club.state}): "${conceptTitle}" une ${silhouette} e ${colors}.`,
+    'desafio-nota': `Recriamos a camisa do ${club.name} no conceito "${conceptTitle}", juntando ${silhouette} com ${colors}.`,
+    'classico-futuro': `Entre a raiz de ${club.founded} e um traço limpo atual: "${conceptTitle}" para o ${club.name} com ${silhouette} e ${colors}.`,
+    'orgulho-cidade': `Direto de ${club.city} (${club.state}) para o estúdio: o ${club.name} ganhou o conceito "${conceptTitle}" com ${silhouette} e ${colors}.`,
+    'edicao-colecionador': `Edição especial "${conceptTitle}" imaginada para o ${club.name}, construída com ${silhouette} e ${colors}.`,
+  };
 
-    case 'bastidores-design':
-      return {
-        narrativeStyle: style,
-        hookHeadline: SIGNATURE_CATCHPHRASE,
-        narrationScript: `${SIGNATURE_CATCHPHRASE} Prancheta aberta pro ${club.name}: construo ${silhouette}, aplico ${colors} e selo com ${identity}. Qual escudo merece ir pra bancada amanhã? Já segue o perfil!`,
-        socialCaption: `Bastidores do traçado 2D para o ${club.name} (${club.city}, ${club.state}): unimos ${silhouette} e ${colors} no conceito "${conceptTitle}". Qual time você quer ver na prancheta no próximo episódio?`,
-      };
+  const openingLine = pickNonRepeating(styleOpenings[style], localNarrationCounter + seed);
+  const middleLine = middleConnectors[localNarrationCounter % middleConnectors.length];
 
-    case 'desafio-nota':
-      return {
-        narrativeStyle: style,
-        hookHeadline: SIGNATURE_CATCHPHRASE,
-        narrationScript: `${SIGNATURE_CATCHPHRASE} Será que acertei no ${club.name}? Estruturo ${silhouette}, trago ${colors} e completo com ${identity}. De zero a dez, qual sua nota? Segue e pede o próximo!`,
-        socialCaption: `Desafio lançado: recriamos o manto do ${club.name} no conceito "${conceptTitle}". Acertamos ou você mudaria algum detalhe? Deixa sua nota de 0 a 10 nos comentários e já segue a página!`,
-      };
-
-    case 'classico-futuro':
-      return {
-        narrativeStyle: style,
-        hookHeadline: SIGNATURE_CATCHPHRASE,
-        narrationScript: `${SIGNATURE_CATCHPHRASE} Uni a raiz de ${club.founded} do ${club.name} ao futuro: nasce ${silhouette}, entram ${colors} e fecha o ${identity}. Curtiu a mistura? Segue e comenta!`,
-        socialCaption: `Entre a tradição de ${club.founded} e o design contemporâneo: nasceu "${conceptTitle}" para o ${club.name}. Essa fusão funcionou? Segue o perfil e comenta qual escudo merece esse tratamento!`,
-      };
-
-    case 'orgulho-cidade':
-      return {
-        narrativeStyle: style,
-        hookHeadline: SIGNATURE_CATCHPHRASE,
-        narrationScript: `${SIGNATURE_CATCHPHRASE} Direto de ${club.city}, hoje é vez do ${club.nickname}! Risco ${silhouette}, aplico ${colors} e assino com ${identity}. Quem representa ${club.state}? Segue e comenta!`,
-        socialCaption: `Direto de ${club.city} (${club.state}) para o estúdio 2D: o ${club.name} ganhou o conceito "${conceptTitle}". Torcedores do ${club.nickname}, aprovaram o resultado? Comenta aí e segue a página!`,
-      };
-
-    case 'edicao-colecionador':
-    default:
-      return {
-        narrativeStyle: 'edicao-colecionador',
-        hookHeadline: SIGNATURE_CATCHPHRASE,
-        narrationScript: `${SIGNATURE_CATCHPHRASE} Imagina essa edição limitada pro ${club.name}: base com ${silhouette}, pintura usando ${colors} e ${identity}. Ia pra coleção? Segue e escolhe o próximo!`,
-        socialCaption: `Se o ${club.name} lançasse a edição limitada "${conceptTitle}", você colocava na coleção? Criado no molde 2D com ${silhouette} e ${colors}. Segue a página e comenta qual clube vem depois!`,
-      };
-  }
+  return {
+    narrativeStyle: style,
+    hookHeadline: SIGNATURE_CATCHPHRASE,
+    narrationScript: `${SIGNATURE_CATCHPHRASE} ${openingLine} ${middleLine} ${closing}`,
+    socialCaption: `${captionOpenings[style]} ${captionClosing}`,
+  };
 }
 
 export function buildDefaultStageCaptions(
@@ -4043,7 +4097,7 @@ export function buildDefaultStageCaptions(
       endSec: 22.0,
       label: 'Reveal Final',
       headline: `${club.name} — ${conceptTitle}`,
-      detail: 'Qual time você quer ver no próximo episódio?',
+      detail: 'Comente qual camisa você quer ver no próximo vídeo.',
     },
   ];
 }

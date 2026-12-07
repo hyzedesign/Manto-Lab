@@ -1,6 +1,7 @@
 import { BrazilianClub, FontStyle, JerseyConcept, NumberFontStyle } from '../types/jersey';
 import { BRAZILIAN_CLUBS } from '../data/clubs';
 import { drawClubCrest, drawSupplierLogo } from './crestRenderer';
+import { getCustomPatternImage } from './customPatternStore';
 import { mapDisplayTimeToAnimTime, VIDEO_DURATION_SEC } from './studioAudio';
 import {
   PRO_TEMPLATE_WAYPOINTS,
@@ -887,6 +888,56 @@ function drawPatternLayer(
         }
       }
       ctx.stroke();
+      ctx.restore();
+    }
+  } else if (patternStyle === 'custom-upload') {
+    const customImg = getCustomPatternImage();
+    if (customImg && customImg.naturalWidth > 0 && customImg.naturalHeight > 0) {
+      const boxX = -170;
+      const boxY = -212;
+      const boxW = 340;
+      const boxH = 442;
+      const scale = Math.max(0.25, Math.min(3, concept.customPatternScale ?? 1));
+      const opacity = Math.max(0.1, Math.min(1, concept.customPatternOpacity ?? 0.95));
+      const mode = concept.customPatternMode ?? 'cover';
+      const blend = concept.customPatternBlend ?? 'normal';
+
+      ctx.save();
+      ctx.globalAlpha = opacity;
+      ctx.globalCompositeOperation =
+        blend === 'multiply' ? 'multiply' : blend === 'overlay' ? 'overlay' : 'source-over';
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = 'high';
+
+      if (mode === 'tile') {
+        const aspect = customImg.naturalWidth / customImg.naturalHeight;
+        const tileW = Math.max(24, 150 * scale);
+        const tileH = Math.max(24, tileW / Math.max(0.1, aspect));
+        const cols = Math.ceil(boxW / tileW) + 2;
+        const rows = Math.ceil(boxH / tileH) + 2;
+        const startX = -Math.ceil(cols / 2) * tileW;
+        const startY = 8 - Math.ceil(rows / 2) * tileH;
+        for (let r = 0; r < rows; r++) {
+          for (let c = 0; c < cols; c++) {
+            ctx.drawImage(customImg, startX + c * tileW, startY + r * tileH, tileW + 0.6, tileH + 0.6);
+          }
+        }
+      } else {
+        const imgAspect = customImg.naturalWidth / customImg.naturalHeight;
+        const boxAspect = boxW / boxH;
+        let drawW = boxW;
+        let drawH = boxH;
+        if (imgAspect > boxAspect) {
+          drawH = boxH * scale;
+          drawW = drawH * imgAspect;
+        } else {
+          drawW = boxW * scale;
+          drawH = drawW / imgAspect;
+        }
+        const drawX = boxX + (boxW - drawW) / 2;
+        const drawY = boxY + (boxH - drawH) / 2;
+        ctx.drawImage(customImg, drawX, drawY, drawW, drawH);
+      }
       ctx.restore();
     }
   }
@@ -2604,7 +2655,7 @@ export function drawJerseyFlatSketch(
     drawProTemplateStitching(ctx, concept, proTemplateId, view, outlineProgress, baseFillProgress);
   } else {
     // Custom atelier pipeline
-    if (concept.panelStyle !== 'raglan-arch') {
+    if (concept.panelStyle !== 'raglan-arch' || concept.patternStyle === 'custom-upload') {
       drawPatternLayer(ctx, concept, patternProgress, false);
     }
 
@@ -3498,6 +3549,7 @@ export function renderVideoFrame(
         'broken-brush-stripes': 'Pinceladas Quebradas',
         'halftone-fade-stripes': 'Listras Halftone',
         'brush-fur-stripes': 'Pincelada Feroz',
+        'custom-upload': 'Padronagem Externa',
       };
       cursor.draggedPatternLabel = patternDragLabels[concept.patternStyle] ?? 'Padronagem 2D';
     } else {
@@ -3748,12 +3800,12 @@ export function renderVideoFrame(
 
     ctx.fillStyle = '#FFFFFF';
     ctx.font = '700 40px "Bricolage Grotesque", system-ui, sans-serif';
-    ctx.fillText('Segue a página pro próximo manto!', 104, 1664, 870);
+    ctx.fillText('Qual camisa você quer ver agora?', 104, 1664, 870);
 
     ctx.fillStyle = '#D4D4D8';
     ctx.font = '400 26px "Plus Jakarta Sans", system-ui, sans-serif';
     ctx.fillText(
-      concept.stageCaptions[4]?.detail || 'Comente seu clube da Série A, B ou C e avalie de 0 a 10.',
+      concept.stageCaptions[4]?.detail || 'Comente qual time merece o próximo desenho.',
       104,
       1720,
       870

@@ -84,6 +84,76 @@ export const PRO_JERSEY_TEMPLATES: ProTemplateMeta[] = [
     defaultCrestPosition: 'left',
     isPoloCollar: false,
   },
+  {
+    id: 'adidas-spain-retro',
+    brand: 'Adidas',
+    name: 'Adidas Retrô 94 Polo',
+    shortName: 'Adidas 94',
+    collarNote: 'Gola polo com triângulo em V, 3 listras longas e faixa lateral reta',
+    imagePath: '/assets/aistudio/image_0ab3f19b.png',
+    defaultCrestPosition: 'left',
+    isPoloCollar: true,
+  },
+  {
+    id: 'adidas-2026-v',
+    brand: 'Adidas',
+    name: 'Adidas 2026 Clássico',
+    shortName: 'Adidas 26',
+    collarNote: 'Gola V bipartida com friso duplo, 3 listras longas e recorte lateral fino',
+    imagePath: '/assets/aistudio/image_74467226.png',
+    defaultCrestPosition: 'left',
+    isPoloCollar: false,
+  },
+  {
+    id: 'adidas-japan-98',
+    brand: 'Adidas',
+    name: 'Adidas 98 Raglan V',
+    shortName: 'Adidas 98',
+    collarNote: 'Gola V reta com friso contrastante, ombro escuro e chama lateral curva',
+    imagePath: '/assets/aistudio/image_a367517e.png',
+    defaultCrestPosition: 'left',
+    isPoloCollar: false,
+  },
+  {
+    id: 'nike-retro-polo-00s',
+    brand: 'Nike',
+    name: 'Nike Polo 2000s',
+    shortName: 'Nike Polo 00',
+    collarNote: 'Gola polo com vista de botão, bloco na manga e lâmina lateral contrastante',
+    imagePath: '/assets/aistudio/image_a2ea3796.png',
+    defaultCrestPosition: 'left',
+    isPoloCollar: true,
+  },
+  {
+    id: 'nike-2024-pro',
+    brand: 'Nike',
+    name: 'Nike 2024 Vapor',
+    shortName: 'Nike Vapor 24',
+    collarNote: 'Gola careca transpassada, vivo no ombro, punho bicolor e faixa lateral',
+    imagePath: '/assets/aistudio/image_83618b28.png',
+    defaultCrestPosition: 'left',
+    isPoloCollar: false,
+  },
+  {
+    id: 'adidas-raglan-block-crew',
+    brand: 'Adidas',
+    name: 'Adidas Raglan Bicolor',
+    shortName: 'Raglan Bicolor',
+    collarNote: 'Gola careca listrada 3 frisos, manga raglan 2 blocos e punho listrado',
+    imagePath: '/assets/aistudio/image_54bd5195.png',
+    defaultCrestPosition: 'left',
+    isPoloCollar: false,
+  },
+  {
+    id: 'adidas-raglan-center',
+    brand: 'Adidas',
+    name: 'Adidas Raglan Central',
+    shortName: 'Raglan Central',
+    collarNote: 'Gola careca larga transpassada, manga raglan 2 blocos e escudo central',
+    imagePath: '/assets/aistudio/image_35354abb.png',
+    defaultCrestPosition: 'center',
+    isPoloCollar: false,
+  },
 ];
 
 export function isProTemplate(templateId?: JerseyTemplateId): templateId is ProTemplateId {
@@ -1333,6 +1403,566 @@ export function drawProTemplatePanelsAndSeams(
       }
       ctx.restore();
     }
+  } else if (templateId === 'adidas-spain-retro') {
+    // ═══════════════════════════════════════════════════════════════════
+    // 8. ADIDAS RETRÔ 94 POLO (image_0ab3f19b.png)
+    // Flowing dark lower-sleeve + continuous vertical side panel, full-length
+    // 3 shoulder stripes, arched back yoke dome & gold back-flank crescent
+    // ═══════════════════════════════════════════════════════════════════
+    if (fillP > 0.01) {
+      ctx.save();
+      ctx.globalAlpha = fillP;
+
+      for (const dir of [-1, 1] as const) {
+        const [splitCuffX, splitCuffY] = sleeveCuffPoint(dir, 0.48, -4);
+
+        if (view === 'front') {
+          // 1. Continuous dark lower-sleeve + vertical full-length torso side panel
+          ctx.beginPath();
+          ctx.moveTo(dir * 64, -186);
+          ctx.quadraticCurveTo(dir * 138, -142, splitCuffX, splitCuffY);
+          ctx.lineTo(dir * 224, -18);
+          ctx.lineTo(dir * 136, -22);
+          ctx.lineTo(dir * 136, 226);
+          ctx.lineTo(dir * 107, 226);
+          ctx.lineTo(dir * 107, -22);
+          ctx.bezierCurveTo(dir * 105, -96, dir * 94, -152, dir * 56, -188);
+          ctx.closePath();
+          ctx.fillStyle = c.darkBlock;
+          ctx.fill();
+          ctx.strokeStyle = c.ink;
+          ctx.lineWidth = 1.45;
+          ctx.stroke();
+
+          // 2. Full-length 3 Adidas shoulder stripes along upper body-colored sleeve strip!
+          drawShoulderThreeStripes(ctx, dir, 48, 250, c.lightAccent, 5.2, 3.6);
+        } else {
+          // Back: golden-accent crescent peek on upper torso flank (drawn beneath dark arch!)
+          ctx.beginPath();
+          ctx.moveTo(dir * 106, -28);
+          ctx.lineTo(dir * 136, -24);
+          ctx.lineTo(dir * 136, 62);
+          ctx.quadraticCurveTo(dir * 116, 18, dir * 106, -28);
+          ctx.closePath();
+          ctx.fillStyle = c.lightAccent;
+          ctx.fill();
+          ctx.strokeStyle = c.ink;
+          ctx.lineWidth = 1.3;
+          ctx.stroke();
+
+          // Back: continuous dark lower-sleeve + sweeping upper-shoulder arch + straight side panel
+          ctx.beginPath();
+          ctx.moveTo(dir * 52, -198);
+          ctx.bezierCurveTo(dir * 102, -162, dir * 138, -118, splitCuffX, splitCuffY);
+          ctx.lineTo(dir * 224, -18);
+          ctx.lineTo(dir * 136, -22);
+          ctx.lineTo(dir * 136, 226);
+          ctx.lineTo(dir * 107, 226);
+          ctx.lineTo(dir * 107, -18);
+          ctx.bezierCurveTo(dir * 104, -118, dir * 84, -172, dir * 52, -198);
+          ctx.closePath();
+          ctx.fillStyle = c.darkBlock;
+          ctx.fill();
+          ctx.strokeStyle = c.ink;
+          ctx.lineWidth = 1.45;
+          ctx.stroke();
+        }
+
+        // 3. Double-band tipping cuff (body inner + lightAccent outer edge)
+        fillSleeveCuffBand(ctx, dir, 0, 1, 13, c.body, c.ink);
+        fillSleeveCuffBand(ctx, dir, 0, 1, 6.2, c.lightAccent);
+        strokeSleeveCuffLine(ctx, dir, 0, 1, 6.2, c.ink, 1.15, true);
+      }
+
+      ctx.restore();
+    }
+
+    if (seamP > 0.01 && view === 'back') {
+      ctx.save();
+      ctx.globalAlpha = seamP;
+      // Signature arched upper-back dome seam curving across shoulder blades
+      ctx.strokeStyle = c.seamInk;
+      ctx.lineWidth = 1.45;
+      ctx.beginPath();
+      ctx.moveTo(-104, -46);
+      ctx.bezierCurveTo(-96, -158, -54, -192, 0, -192);
+      ctx.bezierCurveTo(54, -192, 96, -158, 104, -46);
+      ctx.stroke();
+      ctx.restore();
+    }
+  } else if (templateId === 'adidas-2026-v') {
+    // ═══════════════════════════════════════════════════════════════════
+    // 9. ADIDAS 2026 CLÁSSICO (image_74467226.png)
+    // Full-length 3 dark shoulder stripes, clean set-in sleeves, sleek tapered
+    // upper-flank dark wedges & double-trimmed cuffs
+    // ═══════════════════════════════════════════════════════════════════
+    if (fillP > 0.01) {
+      ctx.save();
+      ctx.globalAlpha = fillP;
+
+      for (const dir of [-1, 1] as const) {
+        if (view === 'front') {
+          // 1. Full-length 3 bold Adidas shoulder stripes from collar to cuff
+          drawShoulderThreeStripes(ctx, dir, 46, 250, c.darkBlock, 5.2, 3.8);
+
+          // 2. Tapered dark upper-flank side gusset curving from armpit to mid-waist
+          ctx.beginPath();
+          ctx.moveTo(dir * 136, -22);
+          ctx.lineTo(dir * 114, -22);
+          ctx.bezierCurveTo(dir * 116, 36, dir * 124, 88, dir * 136, 134);
+          ctx.closePath();
+          ctx.fillStyle = c.darkBlock;
+          ctx.fill();
+          ctx.strokeStyle = c.ink;
+          ctx.lineWidth = 1.35;
+          ctx.stroke();
+        } else {
+          // Back: bold curved dark upper-flank side wedge
+          ctx.beginPath();
+          ctx.moveTo(dir * 136, -22);
+          ctx.lineTo(dir * 108, -22);
+          ctx.quadraticCurveTo(dir * 114, 46, dir * 136, 118);
+          ctx.closePath();
+          ctx.fillStyle = c.darkBlock;
+          ctx.fill();
+          ctx.strokeStyle = c.ink;
+          ctx.lineWidth = 1.35;
+          ctx.stroke();
+        }
+
+        // 3. Double-trimmed cuffs (darkBlock outer + crisp lightAccent inner stripe)
+        fillSleeveCuffBand(ctx, dir, 0, 1, 11.5, c.darkBlock, c.ink);
+        strokeSleeveCuffLine(ctx, dir, 0, 1, 6.2, c.lightAccent, 2.8, true);
+      }
+
+      ctx.restore();
+    }
+
+    if (seamP > 0.01) {
+      ctx.save();
+      ctx.globalAlpha = seamP;
+      ctx.strokeStyle = c.seamInk;
+      ctx.lineWidth = 1.45;
+      for (const dir of [-1, 1] as const) {
+        // Set-in sleeve armhole seam
+        ctx.beginPath();
+        ctx.moveTo(dir * 116, -182);
+        ctx.quadraticCurveTo(dir * 106, -98, dir * 134, -22);
+        ctx.stroke();
+
+        // Subtle curved lower side tailoring seam continuing to hem
+        ctx.beginPath();
+        ctx.moveTo(dir * 114, -22);
+        ctx.bezierCurveTo(dir * 116, 56, dir * 122, 132, dir * 132, 200);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+  } else if (templateId === 'adidas-japan-98') {
+    // ═══════════════════════════════════════════════════════════════════
+    // 10. ADIDAS 98 RAGLAN V (image_a367517e.png)
+    // Dark upper raglan shoulder strip with 3 bright full-length stripes,
+    // fiery curved accent side flares & 2-tone contrast cuffs
+    // ═══════════════════════════════════════════════════════════════════
+    const stripeFill = hexLuminance(c.panelContrast) < 0.35 ? '#F5F4EE' : c.darkBlock;
+    if (fillP > 0.01) {
+      ctx.save();
+      ctx.globalAlpha = fillP;
+
+      for (const dir of [-1, 1] as const) {
+        const [capCuffX, capCuffY] = sleeveCuffPoint(dir, 0.36, -4);
+
+        // 1. Upper dark shoulder raglan cap (front & back)
+        ctx.beginPath();
+        ctx.moveTo(dir * 48, -214);
+        ctx.lineTo(dir * 132, -174);
+        ctx.lineTo(dir * 254, -120);
+        ctx.lineTo(capCuffX, capCuffY);
+        ctx.quadraticCurveTo(dir * 158, -124, dir * 104, -138);
+        ctx.quadraticCurveTo(dir * 78, -162, dir * 48, -184);
+        ctx.closePath();
+        ctx.fillStyle = c.panelContrast;
+        ctx.fill();
+        ctx.strokeStyle = c.ink;
+        ctx.lineWidth = 1.4;
+        ctx.stroke();
+
+        // 2. Front: 3 crisp bright Adidas stripes running full length along dark shoulder cap
+        if (view === 'front') {
+          ctx.save();
+          ctx.beginPath();
+          ctx.moveTo(dir * 46, -214);
+          ctx.lineTo(dir * 132, -174);
+          ctx.lineTo(dir * 254, -120);
+          ctx.lineTo(capCuffX, capCuffY);
+          ctx.quadraticCurveTo(dir * 158, -124, dir * 104, -138);
+          ctx.lineTo(dir * 46, -184);
+          ctx.closePath();
+          ctx.clip();
+          drawShoulderThreeStripes(ctx, dir, 48, 252, stripeFill, 4.8, 3.4);
+          ctx.restore();
+        }
+
+        // 3. Bold curved contrast side flare panel sweeping from armpit down waist
+        ctx.beginPath();
+        ctx.moveTo(dir * 136, -22);
+        ctx.lineTo(dir * 112, -22);
+        ctx.bezierCurveTo(dir * 98, 28, dir * 114, 102, dir * 136, 162);
+        ctx.closePath();
+        ctx.fillStyle = c.piping;
+        ctx.fill();
+        ctx.strokeStyle = c.ink;
+        ctx.lineWidth = 1.45;
+        ctx.stroke();
+
+        // 4. 2-band contrast cuff (panelContrast inner + bright piping outer edge)
+        fillSleeveCuffBand(ctx, dir, 0, 1, 11.5, c.panelContrast, c.ink);
+        fillSleeveCuffBand(ctx, dir, 0, 1, 5.2, c.piping);
+        strokeSleeveCuffLine(ctx, dir, 0, 1, 5.2, c.ink, 1.1, true);
+      }
+
+      ctx.restore();
+    }
+
+    if (seamP > 0.01) {
+      ctx.save();
+      ctx.globalAlpha = seamP;
+      ctx.strokeStyle = c.seamInk;
+      ctx.lineWidth = 1.45;
+      if (view === 'front') {
+        for (const dir of [-1, 1] as const) {
+          // Curved raglan front seam
+          ctx.beginPath();
+          ctx.moveTo(dir * 52, -180);
+          ctx.bezierCurveTo(dir * 96, -148, dir * 110, -84, dir * 112, -22);
+          ctx.stroke();
+        }
+      } else {
+        // Arched raglan back dome seam
+        ctx.beginPath();
+        ctx.moveTo(-112, -22);
+        ctx.bezierCurveTo(-104, -138, -56, -188, 0, -188);
+        ctx.bezierCurveTo(56, -188, 104, -138, 112, -22);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+  } else if (templateId === 'nike-retro-polo-00s') {
+    // ═══════════════════════════════════════════════════════════════════
+    // 11. NIKE POLO 2000s (image_a2ea3796.png)
+    // Raglan seams, mid-sleeve architectural contrast inset block, sharp
+    // tapered bright boomerang side blades & micro-checkered narrow cuffs
+    // ═══════════════════════════════════════════════════════════════════
+    if (fillP > 0.01) {
+      ctx.save();
+      ctx.globalAlpha = fillP;
+
+      for (const dir of [-1, 1] as const) {
+        // 1. Mid-sleeve rectangular/curved architectural contrast inset block
+        ctx.beginPath();
+        ctx.moveTo(dir * 122, -88);
+        ctx.lineTo(dir * 184, -68);
+        ctx.lineTo(dir * 172, -18);
+        ctx.lineTo(dir * 134, -22);
+        ctx.quadraticCurveTo(dir * 124, -52, dir * 122, -88);
+        ctx.closePath();
+        ctx.fillStyle = c.panelContrast;
+        ctx.fill();
+        ctx.strokeStyle = c.ink;
+        ctx.lineWidth = 1.35;
+        ctx.stroke();
+
+        // 2. Sharp tapered boomerang blade side panel (matching front & back!)
+        ctx.beginPath();
+        ctx.moveTo(dir * 136, -22);
+        ctx.lineTo(dir * 106, -22);
+        ctx.lineTo(dir * 108, 42);
+        ctx.lineTo(dir * 136, 156);
+        ctx.closePath();
+        ctx.fillStyle = c.lightAccent;
+        ctx.fill();
+        ctx.strokeStyle = c.ink;
+        ctx.lineWidth = 1.4;
+        ctx.stroke();
+
+        // 3. Narrow cuff with distinctive micro-checkered/dashed accent trim
+        fillSleeveCuffBand(ctx, dir, 0, 1, 10.5, c.darkBlock, c.ink);
+        ctx.save();
+        ctx.setLineDash([3.2, 2.8]);
+        strokeSleeveCuffLine(ctx, dir, 0, 1, 3.6, c.lightAccent, 2.2, true);
+        ctx.lineDashOffset = 3.0;
+        strokeSleeveCuffLine(ctx, dir, 0, 1, 6.8, c.lightAccent, 2.2, true);
+        ctx.restore();
+      }
+
+      ctx.restore();
+    }
+
+    if (seamP > 0.01) {
+      ctx.save();
+      ctx.globalAlpha = seamP;
+      ctx.strokeStyle = c.seamInk;
+      ctx.lineWidth = 1.4;
+      if (view === 'front') {
+        for (const dir of [-1, 1] as const) {
+          // Graceful raglan curve flowing into vertical princess tailoring seam
+          ctx.beginPath();
+          ctx.moveTo(dir * 52, -186);
+          ctx.bezierCurveTo(dir * 98, -148, dir * 106, -84, dir * 106, -22);
+          ctx.lineTo(dir * 104, 214);
+          ctx.stroke();
+        }
+      } else {
+        // Arched upper-back dome seam + vertical lower side seams
+        ctx.beginPath();
+        ctx.moveTo(-104, 214);
+        ctx.lineTo(-106, -22);
+        ctx.bezierCurveTo(-102, -138, -56, -188, 0, -188);
+        ctx.bezierCurveTo(56, -188, 102, -138, 106, -22);
+        ctx.lineTo(104, 214);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+  } else if (templateId === 'nike-2024-pro') {
+    // ═══════════════════════════════════════════════════════════════════
+    // 12. NIKE 2024 VAPOR (image_83618b28.png)
+    // Diagonal shoulder piping dart, underarm contrast band, split 2-tone
+    // cuffs (upper accent / lower panelContrast), sleek full-length side panels
+    // & sharp upper-flank flash insert
+    // ═══════════════════════════════════════════════════════════════════
+    if (fillP > 0.01) {
+      ctx.save();
+      ctx.globalAlpha = fillP;
+
+      for (const dir of [-1, 1] as const) {
+        const [bandCuffX, bandCuffY] = sleeveCuffPoint(dir, 0.68, -4);
+
+        // 1. Full-length sleek tapered side panel (panelContrast)
+        ctx.beginPath();
+        ctx.moveTo(dir * 136, -22);
+        ctx.lineTo(dir * 112, -22);
+        ctx.bezierCurveTo(dir * 104, 48, dir * 106, 134, dir * 110, 224);
+        ctx.lineTo(dir * 136, 224);
+        ctx.closePath();
+        ctx.fillStyle = c.panelContrast;
+        ctx.fill();
+        ctx.strokeStyle = c.ink;
+        ctx.lineWidth = 1.4;
+        ctx.stroke();
+
+        // 2. Sharp upper-flank contrast flash insert right below armpit
+        if (view === 'back') {
+          ctx.beginPath();
+          ctx.moveTo(dir * 136, -22);
+          ctx.lineTo(dir * 110, -22);
+          ctx.lineTo(dir * 116, 72);
+          ctx.quadraticCurveTo(dir * 124, 26, dir * 136, -22);
+          ctx.closePath();
+          ctx.fillStyle = c.lightAccent;
+          ctx.fill();
+          ctx.strokeStyle = c.ink;
+          ctx.lineWidth = 1.3;
+          ctx.stroke();
+
+          // Inner bright white/piping highlight sliver inside back flank flash
+          ctx.beginPath();
+          ctx.moveTo(dir * 134, -22);
+          ctx.lineTo(dir * 122, -22);
+          ctx.lineTo(dir * 118, 44);
+          ctx.closePath();
+          ctx.fillStyle = c.piping;
+          ctx.fill();
+        } else {
+          // Subtle front armpit flash peek
+          ctx.beginPath();
+          ctx.moveTo(dir * 136, -22);
+          ctx.lineTo(dir * 127, -22);
+          ctx.lineTo(dir * 136, 26);
+          ctx.closePath();
+          ctx.fillStyle = c.lightAccent;
+          ctx.fill();
+        }
+
+        // 3. Lower-sleeve horizontal contrast underarm panel
+        ctx.beginPath();
+        ctx.moveTo(dir * 134, -22);
+        ctx.lineTo(dir * 126, -46);
+        ctx.quadraticCurveTo(dir * 176, -54, bandCuffX, bandCuffY);
+        ctx.lineTo(dir * 224, -18);
+        ctx.closePath();
+        ctx.fillStyle = c.panelContrast;
+        ctx.fill();
+        ctx.strokeStyle = c.ink;
+        ctx.lineWidth = 1.35;
+        ctx.stroke();
+
+        // 4. Split 2-tone sleeve cuff: upper 68% bright lightAccent, lower 32% panelContrast
+        fillSleeveCuffBand(ctx, dir, 0, 0.68, 12.5, c.lightAccent, c.ink);
+        fillSleeveCuffBand(ctx, dir, 0.68, 1.0, 12.5, c.panelContrast, c.ink);
+      }
+
+      ctx.restore();
+    }
+
+    if (seamP > 0.01) {
+      ctx.save();
+      ctx.globalAlpha = seamP;
+      for (const dir of [-1, 1] as const) {
+        // Set-in armhole seam
+        ctx.strokeStyle = c.seamInk;
+        ctx.lineWidth = 1.45;
+        ctx.beginPath();
+        ctx.moveTo(dir * 112, -184);
+        ctx.quadraticCurveTo(dir * 104, -100, dir * 134, -22);
+        ctx.stroke();
+
+        // Iconic Nike Vapor angled shoulder contrast piping dart (front & back!)
+        ctx.strokeStyle = c.lightAccent;
+        ctx.lineWidth = 2.6;
+        ctx.beginPath();
+        ctx.moveTo(dir * 52, -198);
+        ctx.quadraticCurveTo(dir * 86, -188, dir * 112, -158);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+  } else if (templateId === 'adidas-raglan-block-crew') {
+    // ═══════════════════════════════════════════════════════════════════
+    // 13. ADIDAS RAGLAN BICOLOR (image_54bd5195.png)
+    // Clean solid torso, 2-piece split raglan sleeves (dark upper shoulder cap
+    // + bright outer sleeve block), 3 stripes inside shoulder cap & 3-stripe cuffs
+    // ═══════════════════════════════════════════════════════════════════
+    if (fillP > 0.01) {
+      ctx.save();
+      ctx.globalAlpha = fillP;
+
+      for (const dir of [-1, 1] as const) {
+        // 1. Dark upper raglan shoulder cap
+        ctx.beginPath();
+        ctx.moveTo(dir * 48, -214);
+        ctx.lineTo(dir * 132, -174);
+        ctx.lineTo(dir * 176, -152);
+        ctx.lineTo(dir * 156, -20);
+        ctx.lineTo(dir * 134, -22);
+        ctx.bezierCurveTo(dir * 114, -92, dir * 98, -154, dir * 48, -188);
+        ctx.closePath();
+        ctx.fillStyle = c.darkBlock;
+        ctx.fill();
+        ctx.strokeStyle = c.ink;
+        ctx.lineWidth = 1.45;
+        ctx.stroke();
+
+        // 2. Front: 3 Adidas stripes clipped cleanly inside the dark upper raglan cap!
+        if (view === 'front') {
+          ctx.save();
+          ctx.beginPath();
+          ctx.moveTo(dir * 46, -214);
+          ctx.lineTo(dir * 132, -174);
+          ctx.lineTo(dir * 176, -152);
+          ctx.lineTo(dir * 156, -20);
+          ctx.lineTo(dir * 46, -160);
+          ctx.closePath();
+          ctx.clip();
+          drawShoulderThreeStripes(ctx, dir, 48, 178, c.lightAccent, 5.2, 3.6);
+          ctx.restore();
+        }
+
+        // 3. Bright contrast outer sleeve block (from mid-sleeve seam to cuff)
+        ctx.beginPath();
+        ctx.moveTo(dir * 176, -152);
+        ctx.lineTo(dir * 254, -120);
+        ctx.lineTo(dir * 224, -18);
+        ctx.lineTo(dir * 156, -20);
+        ctx.closePath();
+        ctx.fillStyle = c.lightAccent;
+        ctx.fill();
+        ctx.strokeStyle = c.ink;
+        ctx.lineWidth = 1.45;
+        ctx.stroke();
+
+        // 4. 3-stripe ribbed cuff (dark - light - dark) flush edge-to-edge!
+        fillSleeveCuffBand(ctx, dir, 0, 1, 12.5, c.darkBlock, c.ink);
+        strokeSleeveCuffLine(ctx, dir, 0, 1, 6.2, c.lightAccent, 3.4, true);
+      }
+
+      ctx.restore();
+    }
+  } else if (templateId === 'adidas-raglan-center') {
+    // ═══════════════════════════════════════════════════════════════════
+    // 14. ADIDAS RAGLAN CENTRAL (image_35354abb.png)
+    // Clean solid torso, centered crest, 2-piece split raglan sleeves (dark
+    // upper shoulder cap + bright outer sleeve), back top shoulder trim &
+    // solid body-colored cuffs
+    // ═══════════════════════════════════════════════════════════════════
+    if (fillP > 0.01) {
+      ctx.save();
+      ctx.globalAlpha = fillP;
+
+      for (const dir of [-1, 1] as const) {
+        // 1. Dark upper raglan shoulder cap
+        ctx.beginPath();
+        ctx.moveTo(dir * 48, -214);
+        ctx.lineTo(dir * 132, -174);
+        ctx.lineTo(dir * 176, -152);
+        ctx.lineTo(dir * 156, -20);
+        ctx.lineTo(dir * 134, -22);
+        ctx.bezierCurveTo(dir * 116, -92, dir * 100, -154, dir * 48, -188);
+        ctx.closePath();
+        ctx.fillStyle = c.darkBlock;
+        ctx.fill();
+        ctx.strokeStyle = c.ink;
+        ctx.lineWidth = 1.45;
+        ctx.stroke();
+
+        // 2. Front: 3 wide Adidas stripes inside dark shoulder cap; Back: crisp top shoulder trim
+        if (view === 'front') {
+          ctx.save();
+          ctx.beginPath();
+          ctx.moveTo(dir * 46, -214);
+          ctx.lineTo(dir * 132, -174);
+          ctx.lineTo(dir * 176, -152);
+          ctx.lineTo(dir * 156, -20);
+          ctx.lineTo(dir * 46, -160);
+          ctx.closePath();
+          ctx.clip();
+          drawShoulderThreeStripes(ctx, dir, 48, 178, c.lightAccent, 5.4, 3.8);
+          ctx.restore();
+        } else {
+          ctx.beginPath();
+          ctx.moveTo(dir * 48, -214);
+          ctx.lineTo(dir * 132, -174);
+          ctx.lineTo(dir * 176, -152);
+          ctx.lineTo(dir * 172, -142);
+          ctx.lineTo(dir * 130, -164);
+          ctx.lineTo(dir * 48, -202);
+          ctx.closePath();
+          ctx.fillStyle = c.lightAccent;
+          ctx.fill();
+          ctx.strokeStyle = c.ink;
+          ctx.lineWidth = 1.1;
+          ctx.stroke();
+        }
+
+        // 3. Bright contrast outer sleeve block
+        ctx.beginPath();
+        ctx.moveTo(dir * 176, -152);
+        ctx.lineTo(dir * 254, -120);
+        ctx.lineTo(dir * 224, -18);
+        ctx.lineTo(dir * 156, -20);
+        ctx.closePath();
+        ctx.fillStyle = c.lightAccent;
+        ctx.fill();
+        ctx.strokeStyle = c.ink;
+        ctx.lineWidth = 1.45;
+        ctx.stroke();
+
+        // 4. Solid body-colored sleeve cuff contrasting cleanly against light outer sleeve!
+        fillSleeveCuffBand(ctx, dir, 0, 1, 12.5, c.body, c.ink);
+      }
+
+      ctx.restore();
+    }
   }
 
   ctx.restore();
@@ -2102,6 +2732,708 @@ export function drawProTemplateCollar(
       ctx.lineWidth = 2.0;
       ctx.stroke();
     }
+  } else if (templateId === 'adidas-spain-retro') {
+    // ═══════════════════════════════════════════════════════════════════
+    // 8. ADIDAS RETRÔ 94 POLO COLLAR (image_0ab3f19b.png)
+    // Structured fold-down polo with dark V-triangle notch & 2-band outer tipping
+    // ═══════════════════════════════════════════════════════════════════
+    if (view === 'back') {
+      const traceBack94 = () => {
+        ctx.beginPath();
+        ctx.moveTo(-48, -225);
+        ctx.quadraticCurveTo(0, -219, 48, -225);
+        ctx.lineTo(66, -196);
+        ctx.quadraticCurveTo(0, -184, -66, -196);
+        ctx.closePath();
+      };
+      traceBack94();
+      ctx.fillStyle = c.darkBlock;
+      ctx.fill();
+
+      ctx.save();
+      traceBack94();
+      ctx.clip();
+      ctx.strokeStyle = c.body;
+      ctx.lineWidth = 4.6;
+      ctx.beginPath();
+      ctx.moveTo(-70, -202);
+      ctx.quadraticCurveTo(0, -190, 70, -202);
+      ctx.stroke();
+
+      ctx.strokeStyle = c.lightAccent;
+      ctx.lineWidth = 4.0;
+      ctx.beginPath();
+      ctx.moveTo(-70, -196);
+      ctx.quadraticCurveTo(0, -184, 70, -196);
+      ctx.stroke();
+      ctx.restore();
+
+      traceBack94();
+      ctx.strokeStyle = c.ink;
+      ctx.lineWidth = 2.0;
+      ctx.stroke();
+    } else {
+      // Interior back collar opening
+      ctx.beginPath();
+      ctx.moveTo(-48, -212);
+      ctx.quadraticCurveTo(0, -206, 48, -212);
+      ctx.lineTo(28, -162);
+      ctx.lineTo(-28, -162);
+      ctx.closePath();
+      ctx.fillStyle = c.innerLining;
+      ctx.fill();
+
+      // Inner back collar horizontal gold piping tape
+      ctx.strokeStyle = c.lightAccent;
+      ctx.lineWidth = 2.0;
+      ctx.beginPath();
+      ctx.moveTo(-42, -194);
+      ctx.quadraticCurveTo(0, -191, 42, -194);
+      ctx.stroke();
+
+      // Back top roll
+      ctx.beginPath();
+      ctx.moveTo(-50, -218);
+      ctx.quadraticCurveTo(0, -210, 50, -218);
+      ctx.lineTo(44, -198);
+      ctx.quadraticCurveTo(0, -192, -44, -198);
+      ctx.closePath();
+      ctx.fillStyle = c.darkBlock;
+      ctx.fill();
+      ctx.strokeStyle = c.ink;
+      ctx.lineWidth = 1.8;
+      ctx.stroke();
+
+      // Signature dark V-triangle chest cutout below lapels
+      ctx.beginPath();
+      ctx.moveTo(-22, -164);
+      ctx.lineTo(22, -164);
+      ctx.lineTo(0, -132);
+      ctx.closePath();
+      ctx.fillStyle = c.darkBlock;
+      ctx.fill();
+      ctx.strokeStyle = c.ink;
+      ctx.lineWidth = 1.8;
+      ctx.stroke();
+
+      // Structured fold-down polo lapels with clipped 2-band outer tipping (body + gold)
+      for (const dir of [-1, 1] as const) {
+        const traceLapel94 = () => {
+          ctx.beginPath();
+          ctx.moveTo(dir * 50, -218);
+          ctx.lineTo(dir * 71, -186);
+          ctx.lineTo(dir * 58, -153);
+          ctx.lineTo(dir * 16, -160);
+          ctx.lineTo(dir * 42, -200);
+          ctx.closePath();
+        };
+
+        traceLapel94();
+        ctx.fillStyle = c.darkBlock;
+        ctx.fill();
+
+        ctx.save();
+        traceLapel94();
+        ctx.clip();
+        ctx.strokeStyle = c.body;
+        ctx.lineWidth = 4.2;
+        ctx.beginPath();
+        ctx.moveTo(dir * 63, -196);
+        ctx.lineTo(dir * 50, -148);
+        ctx.stroke();
+
+        ctx.strokeStyle = c.lightAccent;
+        ctx.lineWidth = 3.8;
+        ctx.beginPath();
+        ctx.moveTo(dir * 69, -192);
+        ctx.lineTo(dir * 56, -148);
+        ctx.stroke();
+        ctx.restore();
+
+        traceLapel94();
+        ctx.strokeStyle = c.ink;
+        ctx.lineWidth = 2.0;
+        ctx.stroke();
+      }
+    }
+  } else if (templateId === 'adidas-2026-v') {
+    // ═══════════════════════════════════════════════════════════════════
+    // 9. ADIDAS 2026 CLÁSSICO COLLAR (image_74467226.png)
+    // Iconic notched-tip V-collar with crisp outer light trim & dark V-rib
+    // ═══════════════════════════════════════════════════════════════════
+    if (view === 'back') {
+      // Dark curved back-neck yoke patch underneath collar
+      ctx.beginPath();
+      ctx.moveTo(-54, -204);
+      ctx.quadraticCurveTo(0, -180, 54, -204);
+      ctx.closePath();
+      ctx.fillStyle = c.darkBlock;
+      ctx.fill();
+      ctx.strokeStyle = c.ink;
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+
+      const traceBack26 = () => {
+        ctx.beginPath();
+        ctx.moveTo(-56, -204);
+        ctx.lineTo(-46, -214);
+        ctx.quadraticCurveTo(0, -204, 46, -214);
+        ctx.lineTo(56, -204);
+        ctx.quadraticCurveTo(0, -191, -56, -204);
+        ctx.closePath();
+      };
+      traceBack26();
+      ctx.fillStyle = c.lightAccent;
+      ctx.fill();
+
+      ctx.save();
+      traceBack26();
+      ctx.clip();
+      ctx.strokeStyle = c.darkBlock;
+      ctx.lineWidth = 4.2;
+      ctx.beginPath();
+      ctx.moveTo(-56, -210);
+      ctx.quadraticCurveTo(0, -200, 56, -210);
+      ctx.stroke();
+      ctx.restore();
+
+      traceBack26();
+      ctx.strokeStyle = c.ink;
+      ctx.lineWidth = 1.9;
+      ctx.stroke();
+    } else {
+      // Inner lining
+      ctx.beginPath();
+      ctx.moveTo(-46, -205);
+      ctx.quadraticCurveTo(0, -198, 46, -205);
+      ctx.bezierCurveTo(42, -168, 22, -148, 0, -140);
+      ctx.bezierCurveTo(-22, -148, -42, -168, -46, -205);
+      ctx.closePath();
+      ctx.fillStyle = c.innerLining;
+      ctx.fill();
+
+      // Inner back-neck rib band
+      ctx.beginPath();
+      ctx.moveTo(-48, -206);
+      ctx.quadraticCurveTo(0, -199, 48, -206);
+      ctx.lineTo(44, -192);
+      ctx.quadraticCurveTo(0, -187, -44, -192);
+      ctx.closePath();
+      ctx.fillStyle = c.darkBlock;
+      ctx.fill();
+      ctx.strokeStyle = c.ink;
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+
+      // Outer notched-tip V-collar band (lightAccent outer frame + darkBlock inner rib)
+      const traceV26 = () => {
+        ctx.beginPath();
+        ctx.moveTo(-56, -204);
+        ctx.lineTo(-43, -205);
+        ctx.bezierCurveTo(-40, -170, -22, -150, 0, -141);
+        ctx.bezierCurveTo(22, -150, 40, -170, 43, -205);
+        ctx.lineTo(56, -204);
+        ctx.bezierCurveTo(52, -162, 30, -139, 9, -130);
+        ctx.lineTo(0, -137);
+        ctx.lineTo(-9, -130);
+        ctx.bezierCurveTo(-30, -139, -52, -162, -56, -204);
+        ctx.closePath();
+      };
+
+      traceV26();
+      ctx.fillStyle = c.lightAccent;
+      ctx.fill();
+
+      ctx.save();
+      traceV26();
+      ctx.clip();
+      ctx.strokeStyle = c.darkBlock;
+      ctx.lineWidth = 5.4;
+      ctx.beginPath();
+      ctx.moveTo(-48, -206);
+      ctx.bezierCurveTo(-44, -168, -24, -146, 0, -137);
+      ctx.bezierCurveTo(24, -146, 44, -168, 48, -206);
+      ctx.stroke();
+      ctx.restore();
+
+      traceV26();
+      ctx.strokeStyle = c.ink;
+      ctx.lineWidth = 2.0;
+      ctx.stroke();
+    }
+  } else if (templateId === 'adidas-japan-98') {
+    // ═══════════════════════════════════════════════════════════════════
+    // 10. ADIDAS 98 RAGLAN V COLLAR (image_a367517e.png)
+    // Flat-bottomed V-neck rib with bold bright contrast outer trim
+    // ═══════════════════════════════════════════════════════════════════
+    if (view === 'back') {
+      const traceBack98 = () => {
+        ctx.beginPath();
+        ctx.moveTo(-56, -204);
+        ctx.lineTo(-46, -214);
+        ctx.quadraticCurveTo(0, -204, 46, -214);
+        ctx.lineTo(56, -204);
+        ctx.quadraticCurveTo(0, -191, -56, -204);
+        ctx.closePath();
+      };
+      traceBack98();
+      ctx.fillStyle = c.panelContrast;
+      ctx.fill();
+
+      ctx.save();
+      traceBack98();
+      ctx.clip();
+      ctx.strokeStyle = c.piping;
+      ctx.lineWidth = 4.2;
+      ctx.beginPath();
+      ctx.moveTo(-54, -212);
+      ctx.quadraticCurveTo(0, -202, 54, -212);
+      ctx.stroke();
+      ctx.restore();
+
+      traceBack98();
+      ctx.strokeStyle = c.ink;
+      ctx.lineWidth = 2.0;
+      ctx.stroke();
+    } else {
+      // Interior lining
+      ctx.beginPath();
+      ctx.moveTo(-46, -205);
+      ctx.quadraticCurveTo(0, -198, 46, -205);
+      ctx.lineTo(14, -140);
+      ctx.lineTo(-14, -140);
+      ctx.closePath();
+      ctx.fillStyle = c.innerLining;
+      ctx.fill();
+
+      // Inner back-neck rib + bright top accent piping
+      ctx.beginPath();
+      ctx.moveTo(-48, -206);
+      ctx.quadraticCurveTo(0, -199, 48, -206);
+      ctx.lineTo(44, -193);
+      ctx.quadraticCurveTo(0, -188, -44, -193);
+      ctx.closePath();
+      ctx.fillStyle = c.panelContrast;
+      ctx.fill();
+      ctx.strokeStyle = c.piping;
+      ctx.lineWidth = 3.0;
+      ctx.beginPath();
+      ctx.moveTo(-47, -204);
+      ctx.quadraticCurveTo(0, -197, 47, -204);
+      ctx.stroke();
+      ctx.strokeStyle = c.ink;
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(-44, -193);
+      ctx.quadraticCurveTo(0, -188, 44, -193);
+      ctx.stroke();
+
+      // Flat-bottomed dark triangle V-insert at center bottom
+      ctx.beginPath();
+      ctx.moveTo(-16, -152);
+      ctx.lineTo(16, -152);
+      ctx.lineTo(10, -137);
+      ctx.lineTo(-10, -137);
+      ctx.closePath();
+      ctx.fillStyle = c.panelContrast;
+      ctx.fill();
+      ctx.strokeStyle = c.ink;
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+
+      // Left & right angled V-neck rib wings with crisp bright inner piping
+      const traceV98 = () => {
+        ctx.beginPath();
+        ctx.moveTo(-56, -204);
+        ctx.lineTo(-43, -205);
+        ctx.lineTo(-12, -140);
+        ctx.lineTo(12, -140);
+        ctx.lineTo(43, -205);
+        ctx.lineTo(56, -204);
+        ctx.lineTo(16, -134);
+        ctx.lineTo(-16, -134);
+        ctx.closePath();
+      };
+
+      traceV98();
+      ctx.fillStyle = c.panelContrast;
+      ctx.fill();
+
+      ctx.save();
+      traceV98();
+      ctx.clip();
+      ctx.strokeStyle = c.piping;
+      ctx.lineWidth = 3.8;
+      ctx.beginPath();
+      ctx.moveTo(-46, -206);
+      ctx.lineTo(-13, -138);
+      ctx.moveTo(46, -206);
+      ctx.lineTo(13, -138);
+      ctx.stroke();
+      ctx.restore();
+
+      traceV98();
+      ctx.strokeStyle = c.ink;
+      ctx.lineWidth = 2.0;
+      ctx.stroke();
+    }
+  } else if (templateId === 'nike-retro-polo-00s') {
+    // ═══════════════════════════════════════════════════════════════════
+    // 11. NIKE POLO 2000s COLLAR (image_a2ea3796.png)
+    // Classic 1-button placket fold-down polo with thin accent edge piping
+    // ═══════════════════════════════════════════════════════════════════
+    if (view === 'back') {
+      const traceBackNikePolo = () => {
+        ctx.beginPath();
+        ctx.moveTo(-46, -224);
+        ctx.quadraticCurveTo(0, -218, 46, -224);
+        ctx.lineTo(62, -197);
+        ctx.quadraticCurveTo(0, -186, -62, -197);
+        ctx.closePath();
+      };
+      traceBackNikePolo();
+      ctx.fillStyle = c.darkBlock;
+      ctx.fill();
+
+      ctx.save();
+      traceBackNikePolo();
+      ctx.clip();
+      ctx.strokeStyle = c.lightAccent;
+      ctx.lineWidth = 2.0;
+      ctx.beginPath();
+      ctx.moveTo(-64, -200);
+      ctx.quadraticCurveTo(0, -189, 64, -200);
+      ctx.stroke();
+      ctx.restore();
+
+      traceBackNikePolo();
+      ctx.strokeStyle = c.ink;
+      ctx.lineWidth = 2.0;
+      ctx.stroke();
+    } else {
+      // Interior back opening
+      ctx.beginPath();
+      ctx.moveTo(-46, -212);
+      ctx.quadraticCurveTo(0, -206, 46, -212);
+      ctx.lineTo(24, -160);
+      ctx.lineTo(-24, -160);
+      ctx.closePath();
+      ctx.fillStyle = c.innerLining;
+      ctx.fill();
+
+      // Back collar roll
+      ctx.beginPath();
+      ctx.moveTo(-48, -217);
+      ctx.quadraticCurveTo(0, -210, 48, -217);
+      ctx.lineTo(42, -198);
+      ctx.quadraticCurveTo(0, -193, -42, -198);
+      ctx.closePath();
+      ctx.fillStyle = c.darkBlock;
+      ctx.fill();
+      ctx.strokeStyle = c.ink;
+      ctx.lineWidth = 1.8;
+      ctx.stroke();
+
+      // Classic centered 1-button placket box
+      ctx.beginPath();
+      ctx.rect(-10, -164, 20, 32);
+      ctx.fillStyle = c.darkBlock;
+      ctx.fill();
+      ctx.strokeStyle = c.ink;
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+
+      // Accent button circle inside placket
+      ctx.beginPath();
+      ctx.arc(0, -148, 3.2, 0, Math.PI * 2);
+      ctx.fillStyle = c.lightAccent;
+      ctx.fill();
+      ctx.strokeStyle = c.ink;
+      ctx.lineWidth = 1.0;
+      ctx.stroke();
+
+      // Pointed fold-down polo lapels with fine outer lightAccent piping
+      for (const dir of [-1, 1] as const) {
+        const traceLapel00 = () => {
+          ctx.beginPath();
+          ctx.moveTo(dir * 48, -217);
+          ctx.lineTo(dir * 66, -190);
+          ctx.lineTo(dir * 52, -155);
+          ctx.lineTo(dir * 11, -163);
+          ctx.lineTo(dir * 40, -200);
+          ctx.closePath();
+        };
+        traceLapel00();
+        ctx.fillStyle = c.darkBlock;
+        ctx.fill();
+
+        ctx.save();
+        traceLapel00();
+        ctx.clip();
+        ctx.strokeStyle = c.lightAccent;
+        ctx.lineWidth = 2.0;
+        ctx.beginPath();
+        ctx.moveTo(dir * 63, -192);
+        ctx.lineTo(dir * 49, -159);
+        ctx.lineTo(dir * 10, -167);
+        ctx.stroke();
+        ctx.restore();
+
+        traceLapel00();
+        ctx.strokeStyle = c.ink;
+        ctx.lineWidth = 2.0;
+        ctx.stroke();
+      }
+    }
+  } else if (templateId === 'nike-2024-pro') {
+    // ═══════════════════════════════════════════════════════════════════
+    // 12. NIKE 2024 VAPOR COLLAR (image_83618b28.png)
+    // Signature asymmetric overlapping crew neck rib band
+    // ═══════════════════════════════════════════════════════════════════
+    if (view === 'back') {
+      ctx.beginPath();
+      ctx.moveTo(-56, -204);
+      ctx.lineTo(-46, -213);
+      ctx.quadraticCurveTo(0, -203, 46, -213);
+      ctx.lineTo(56, -204);
+      ctx.quadraticCurveTo(0, -191, -56, -204);
+      ctx.closePath();
+      ctx.fillStyle = c.panelContrast;
+      ctx.fill();
+      ctx.strokeStyle = c.ink;
+      ctx.lineWidth = 2.0;
+      ctx.stroke();
+    } else {
+      ctx.beginPath();
+      ctx.moveTo(-46, -205);
+      ctx.quadraticCurveTo(0, -199, 46, -205);
+      ctx.bezierCurveTo(44, -166, 24, -153, 0, -153);
+      ctx.bezierCurveTo(-24, -153, -44, -166, -46, -205);
+      ctx.closePath();
+      ctx.fillStyle = c.innerLining;
+      ctx.fill();
+
+      // Inner back-neck collar rib
+      ctx.beginPath();
+      ctx.moveTo(-48, -206);
+      ctx.quadraticCurveTo(0, -200, 48, -206);
+      ctx.lineTo(45, -191);
+      ctx.quadraticCurveTo(0, -187, -45, -191);
+      ctx.closePath();
+      ctx.fillStyle = c.panelContrast;
+      ctx.fill();
+      ctx.strokeStyle = c.ink;
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+
+      const traceVaporCollar = () => {
+        ctx.beginPath();
+        ctx.moveTo(-56, -204);
+        ctx.lineTo(-44, -205);
+        ctx.bezierCurveTo(-41, -169, -22, -154, 0, -154);
+        ctx.bezierCurveTo(22, -154, 41, -169, 44, -205);
+        ctx.lineTo(56, -204);
+        ctx.bezierCurveTo(53, -158, 28, -140, 0, -140);
+        ctx.bezierCurveTo(-28, -140, -53, -158, -56, -204);
+        ctx.closePath();
+      };
+
+      traceVaporCollar();
+      ctx.fillStyle = c.panelContrast;
+      ctx.fill();
+
+      // Asymmetric Nike 2024 overlapping crossover tuck seam strictly clipped inside band!
+      ctx.save();
+      traceVaporCollar();
+      ctx.clip();
+      ctx.strokeStyle = c.ink;
+      ctx.lineWidth = 1.75;
+      ctx.beginPath();
+      ctx.moveTo(-28, -144);
+      ctx.quadraticCurveTo(-8, -153, 10, -155);
+      ctx.stroke();
+      ctx.restore();
+
+      traceVaporCollar();
+      ctx.strokeStyle = c.ink;
+      ctx.lineWidth = 2.0;
+      ctx.stroke();
+    }
+  } else if (templateId === 'adidas-raglan-block-crew') {
+    // ═══════════════════════════════════════════════════════════════════
+    // 13. ADIDAS RAGLAN BICOLOR COLLAR (image_54bd5195.png)
+    // Classic 3-stripe ribbed crew collar (dark - light - dark)
+    // ═══════════════════════════════════════════════════════════════════
+    if (view === 'back') {
+      const traceBackRaglanCrew = () => {
+        ctx.beginPath();
+        ctx.moveTo(-56, -204);
+        ctx.lineTo(-46, -214);
+        ctx.quadraticCurveTo(0, -204, 46, -214);
+        ctx.lineTo(56, -204);
+        ctx.quadraticCurveTo(0, -191, -56, -204);
+        ctx.closePath();
+      };
+      traceBackRaglanCrew();
+      ctx.fillStyle = c.darkBlock;
+      ctx.fill();
+
+      ctx.save();
+      traceBackRaglanCrew();
+      ctx.clip();
+      ctx.strokeStyle = c.lightAccent;
+      ctx.lineWidth = 4.2;
+      ctx.beginPath();
+      ctx.moveTo(-58, -207);
+      ctx.quadraticCurveTo(0, -196, 58, -207);
+      ctx.stroke();
+      ctx.restore();
+
+      traceBackRaglanCrew();
+      ctx.strokeStyle = c.ink;
+      ctx.lineWidth = 2.0;
+      ctx.stroke();
+    } else {
+      ctx.beginPath();
+      ctx.moveTo(-46, -205);
+      ctx.quadraticCurveTo(0, -199, 46, -205);
+      ctx.bezierCurveTo(44, -166, 24, -153, 0, -153);
+      ctx.bezierCurveTo(-24, -153, -44, -166, -46, -205);
+      ctx.closePath();
+      ctx.fillStyle = c.innerLining;
+      ctx.fill();
+
+      // Inner back-neck 3-stripe rib strip
+      ctx.beginPath();
+      ctx.moveTo(-48, -206);
+      ctx.quadraticCurveTo(0, -200, 48, -206);
+      ctx.lineTo(45, -192);
+      ctx.quadraticCurveTo(0, -187, -45, -192);
+      ctx.closePath();
+      ctx.fillStyle = c.darkBlock;
+      ctx.fill();
+      ctx.strokeStyle = c.lightAccent;
+      ctx.lineWidth = 3.0;
+      ctx.beginPath();
+      ctx.moveTo(-46, -199);
+      ctx.quadraticCurveTo(0, -193, 46, -199);
+      ctx.stroke();
+      ctx.strokeStyle = c.ink;
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(-48, -206);
+      ctx.quadraticCurveTo(0, -200, 48, -206);
+      ctx.moveTo(-45, -192);
+      ctx.quadraticCurveTo(0, -187, 45, -192);
+      ctx.stroke();
+
+      const traceRaglanCrewBand = () => {
+        ctx.beginPath();
+        ctx.moveTo(-56, -204);
+        ctx.lineTo(-43, -205);
+        ctx.bezierCurveTo(-40, -169, -22, -154, 0, -154);
+        ctx.bezierCurveTo(22, -154, 40, -169, 43, -205);
+        ctx.lineTo(56, -204);
+        ctx.bezierCurveTo(53, -157, 28, -139, 0, -139);
+        ctx.bezierCurveTo(-28, -139, -53, -157, -56, -204);
+        ctx.closePath();
+      };
+
+      traceRaglanCrewBand();
+      ctx.fillStyle = c.darkBlock;
+      ctx.fill();
+
+      ctx.save();
+      traceRaglanCrewBand();
+      ctx.clip();
+      ctx.strokeStyle = c.lightAccent;
+      ctx.lineWidth = 4.4;
+      ctx.beginPath();
+      ctx.moveTo(-50, -206);
+      ctx.bezierCurveTo(-47, -163, -25, -146.5, 0, -146.5);
+      ctx.bezierCurveTo(25, -146.5, 47, -163, 50, -206);
+      ctx.stroke();
+      ctx.restore();
+
+      traceRaglanCrewBand();
+      ctx.strokeStyle = c.ink;
+      ctx.lineWidth = 2.0;
+      ctx.stroke();
+    }
+  } else if (templateId === 'adidas-raglan-center') {
+    // ═══════════════════════════════════════════════════════════════════
+    // 14. ADIDAS RAGLAN CENTRAL COLLAR (image_35354abb.png)
+    // Wide solid bright overlapping wrap-over crew collar
+    // ═══════════════════════════════════════════════════════════════════
+    if (view === 'back') {
+      ctx.beginPath();
+      ctx.moveTo(-56, -204);
+      ctx.lineTo(-46, -214);
+      ctx.quadraticCurveTo(0, -204, 46, -214);
+      ctx.lineTo(56, -204);
+      ctx.quadraticCurveTo(0, -191, -56, -204);
+      ctx.closePath();
+      ctx.fillStyle = c.lightAccent;
+      ctx.fill();
+      ctx.strokeStyle = c.ink;
+      ctx.lineWidth = 2.0;
+      ctx.stroke();
+    } else {
+      ctx.beginPath();
+      ctx.moveTo(-46, -205);
+      ctx.quadraticCurveTo(0, -199, 46, -205);
+      ctx.bezierCurveTo(44, -166, 24, -153, 0, -153);
+      ctx.bezierCurveTo(-24, -153, -44, -166, -46, -205);
+      ctx.closePath();
+      ctx.fillStyle = c.innerLining;
+      ctx.fill();
+
+      // Solid bright back-neck inner rib strip
+      ctx.beginPath();
+      ctx.moveTo(-48, -206);
+      ctx.quadraticCurveTo(0, -200, 48, -206);
+      ctx.lineTo(45, -191);
+      ctx.quadraticCurveTo(0, -187, -45, -191);
+      ctx.closePath();
+      ctx.fillStyle = c.lightAccent;
+      ctx.fill();
+      ctx.strokeStyle = c.ink;
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+
+      const traceWrapCrew = () => {
+        ctx.beginPath();
+        ctx.moveTo(-57, -204);
+        ctx.lineTo(-43, -205);
+        ctx.bezierCurveTo(-40, -169, -22, -154, 0, -154);
+        ctx.bezierCurveTo(22, -154, 40, -169, 43, -205);
+        ctx.lineTo(57, -204);
+        ctx.bezierCurveTo(54, -155, 29, -137, 0, -137);
+        ctx.bezierCurveTo(-29, -137, -54, -155, -57, -204);
+        ctx.closePath();
+      };
+
+      traceWrapCrew();
+      ctx.fillStyle = c.lightAccent;
+      ctx.fill();
+
+      // Signature diagonal wrap-over crossover seam clipped inside wide crew band!
+      ctx.save();
+      traceWrapCrew();
+      ctx.clip();
+      ctx.strokeStyle = c.ink;
+      ctx.lineWidth = 1.75;
+      ctx.beginPath();
+      ctx.moveTo(-26, -141);
+      ctx.quadraticCurveTo(-6, -152, 14, -155);
+      ctx.stroke();
+      ctx.restore();
+
+      traceWrapCrew();
+      ctx.strokeStyle = c.ink;
+      ctx.lineWidth = 2.0;
+      ctx.stroke();
+    }
   }
 
   ctx.restore();
@@ -2169,6 +3501,13 @@ export function drawProTemplateStitching(
     'adidas-teamgeist-06': 14.5,
     'adidas-originals-90s': 13.5,
     'puma-2024': 17.5,
+    'adidas-spain-retro': 16.5,
+    'adidas-2026-v': 15.0,
+    'adidas-japan-98': 15.0,
+    'nike-retro-polo-00s': 14.0,
+    'nike-2024-pro': null,
+    'adidas-raglan-block-crew': 16.0,
+    'adidas-raglan-center': 16.0,
   };
   const stitchOffset = cuffStitchOffset[templateId];
   if (stitchOffset !== null) {
