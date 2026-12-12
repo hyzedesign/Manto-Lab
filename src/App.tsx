@@ -162,6 +162,18 @@ function migrateLegacyConcept(raw: JerseyConcept): JerseyConcept {
   ]);
   const validPatterns = new Set([
     'solid-clean',
+    'sao-paulo-tricolor-band',
+    'boca-chest-band',
+    'ajax-center-pillar',
+    'psg-hechter-stripe',
+    'river-sash-bold',
+    'sampdoria-quad-band',
+    'celtic-thick-hoops',
+    'checkered-croatia',
+    'chevron-v-chest',
+    'quarters-harlequin',
+    'argyle-retro-90s',
+    'sunburst-rays',
     'chest-horizontal-band',
     'vertical-pinstripes',
     'bold-vertical-stripes',
@@ -404,13 +416,49 @@ export default function App() {
     };
   }, []);
 
+  useEffect(() => {
+    let active = true;
+    const localArchive = loadSavedArchive();
+    void fetch('/api/history/archive/sync', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'include',
+      body: JSON.stringify({ entries: localArchive }),
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { entries?: SavedConceptEntry[] } | null) => {
+        if (!active || !data || !Array.isArray(data.entries)) return;
+        const migrated = data.entries.map((entry) => ({
+          ...entry,
+          concept: migrateLegacyConcept(entry.concept),
+        }));
+        setArchive(migrated);
+        try {
+          localStorage.setItem(ARCHIVE_STORAGE_KEY, JSON.stringify(migrated.slice(0, 30)));
+        } catch {
+          // ignore
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
+
   const persistArchive = useCallback((next: SavedConceptEntry[]) => {
-    setArchive(next);
+    const capped = next.slice(0, 60);
+    setArchive(capped);
     try {
-      localStorage.setItem(ARCHIVE_STORAGE_KEY, JSON.stringify(next.slice(0, 18)));
+      localStorage.setItem(ARCHIVE_STORAGE_KEY, JSON.stringify(capped.slice(0, 30)));
     } catch {
       // Ignore storage quota errors
     }
+    void fetch('/api/history/archive', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'include',
+      body: JSON.stringify({ entries: capped }),
+    }).catch(() => {});
   }, []);
 
   const recordUsedNarrativeStyle = useCallback((style?: NarrativeStyleId, script?: string) => {

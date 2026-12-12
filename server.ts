@@ -5,6 +5,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
 import { registerSocialRoutes } from './server/socialService';
+import { registerHistoryRoutes } from './server/historyService';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -223,6 +224,9 @@ async function startServer() {
   // Persistent 90-day OAuth & direct publishing routes for YouTube, Facebook & Instagram
   registerSocialRoutes(app);
 
+  // Persistent History, Ready Queue, Videos & Concepts Archive stored outside deploy folder
+  registerHistoryRoutes(app);
+
   // Same-origin official club crest proxy with in-memory caching (prevents Canvas CORS taint)
   app.get('/api/crest/:clubId', async (req, res) => {
     const { clubId } = req.params;
@@ -400,6 +404,18 @@ async function startServer() {
 
   const PATTERN_LABELS_PT: Record<string, string> = {
     'solid-clean': 'base lisa limpa',
+    'sao-paulo-tricolor-band': 'faixa tricolor no peito (estilo São Paulo)',
+    'boca-chest-band': 'faixa horizontal central larga (estilo Boca Juniors)',
+    'ajax-center-pillar': 'faixa vertical central larga (estilo Ajax)',
+    'psg-hechter-stripe': 'faixa central Hechter com filetes (estilo PSG)',
+    'river-sash-bold': 'faixa diagonal clássica marcante (estilo River/Vasco)',
+    'sampdoria-quad-band': 'faixa quádrupla no peito (estilo Sampdoria)',
+    'celtic-thick-hoops': 'faixas horizontais largas (estilo Celtic/Flamengo)',
+    'checkered-croatia': 'xadrez clássico de jogo (estilo Croácia)',
+    'chevron-v-chest': 'recorte em V no peito (estilo Vélez/Bordeaux)',
+    'quarters-harlequin': 'padronagem esquartelada em 4 quadrantes',
+    'argyle-retro-90s': 'losangos retrô anos 90 (argyle)',
+    'sunburst-rays': 'raios radiais saindo do peito',
     'chest-horizontal-band': 'faixa horizontal no peito',
     'vertical-pinstripes': 'risca de giz vertical',
     'bold-vertical-stripes': 'listras verticais clássicas',
@@ -616,6 +632,18 @@ REGRAS OBRIGATÓRIAS DE DESIGN FUTEBOLÍSTICO:
             type: Type.STRING,
             enum: [
               'solid-clean',
+              'sao-paulo-tricolor-band',
+              'boca-chest-band',
+              'ajax-center-pillar',
+              'psg-hechter-stripe',
+              'river-sash-bold',
+              'sampdoria-quad-band',
+              'celtic-thick-hoops',
+              'checkered-croatia',
+              'chevron-v-chest',
+              'quarters-harlequin',
+              'argyle-retro-90s',
+              'sunburst-rays',
               'chest-horizontal-band',
               'vertical-pinstripes',
               'bold-vertical-stripes',

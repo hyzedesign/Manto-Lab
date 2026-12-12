@@ -120,25 +120,19 @@ function shadeHex(hex: string, amount: number): string {
   return `rgb(${r}, ${g}, ${b})`;
 }
 
-function pickHighContrastColor(bgHex: string, preferred: string, fallback: string): string {
-  if (contrastRatio(bgHex, preferred) >= 3.2 && colorDistance(bgHex, preferred) >= 95) {
-    return preferred;
-  }
-  if (contrastRatio(bgHex, fallback) >= 3.2 && colorDistance(bgHex, fallback) >= 95) {
-    return fallback;
-  }
-  return hexLuminance(bgHex) > 0.42 ? '#151517' : '#F6F5F0';
-}
+
 
 function getEffectiveStripeColor(palette: JerseyConcept['palette']): string {
-  return colorDistance(palette.primary, palette.secondary) > 60
+  // Always honor the user's RGB choice for secondary; only fall back to tonal shade if literally identical to primary
+  return palette.secondary.toLowerCase() !== palette.primary.toLowerCase()
     ? palette.secondary
     : shadeHex(palette.primary, hexLuminance(palette.primary) > 0.45 ? -26 : 28);
 }
 
 function getEffectiveSashColor(palette: JerseyConcept['palette']): string {
-  if (colorDistance(palette.primary, palette.trim) > 85) return palette.trim;
-  if (colorDistance(palette.primary, palette.secondary) > 85) return palette.secondary;
+  // Honor user RGB choice for secondary directly, falling back to trim/accent only if identical to primary
+  if (palette.secondary.toLowerCase() !== palette.primary.toLowerCase()) return palette.secondary;
+  if (palette.trim.toLowerCase() !== palette.primary.toLowerCase()) return palette.trim;
   return palette.accent;
 }
 
@@ -153,14 +147,26 @@ function resolveTextColors(concept: JerseyConcept): {
 } {
   const { palette, patternStyle, kitEdition } = concept;
 
-  if (kitEdition === 'all-black') {
+  // Keep tonal stealth text on All-Black/All-White ONLY while the palette remains strictly monochrome;
+  // as soon as the user customizes any RGB color, obey their customized palette!
+  const isDefaultAllBlack =
+    kitEdition === 'all-black' &&
+    hexLuminance(palette.primary) < 0.08 &&
+    hexLuminance(palette.accent) < 0.25 &&
+    hexLuminance(palette.trim) < 0.25;
+  if (isDefaultAllBlack) {
     return {
       fill: '#787882',
       outline: '#0A0A0C',
       inlineAccent: '#18181B',
     };
   }
-  if (kitEdition === 'all-white') {
+  const isDefaultAllWhite =
+    kitEdition === 'all-white' &&
+    hexLuminance(palette.primary) > 0.82 &&
+    hexLuminance(palette.accent) > 0.55 &&
+    hexLuminance(palette.trim) > 0.55;
+  if (isDefaultAllWhite) {
     return {
       fill: '#8E8A80',
       outline: '#FFFFFF',
@@ -169,6 +175,17 @@ function resolveTextColors(concept: JerseyConcept): {
   }
 
   const twoTonePatterns = new Set<JerseyConcept['patternStyle']>([
+    'sao-paulo-tricolor-band',
+    'boca-chest-band',
+    'ajax-center-pillar',
+    'psg-hechter-stripe',
+    'sampdoria-quad-band',
+    'celtic-thick-hoops',
+    'checkered-croatia',
+    'chevron-v-chest',
+    'quarters-harlequin',
+    'argyle-retro-90s',
+    'sunburst-rays',
     'chest-horizontal-band',
     'bold-vertical-stripes',
     'double-pinstripe-pro',
@@ -183,6 +200,7 @@ function resolveTextColors(concept: JerseyConcept): {
   const sashPatterns = new Set<JerseyConcept['patternStyle']>([
     'diagonal-sash',
     'diagonal-sash-reverse',
+    'river-sash-bold',
   ]);
 
   const bgColors: string[] = [palette.primary];
@@ -320,9 +338,7 @@ function drawSleeveCuffStripes(
 
   const cuffColor = palette.collar;
   const trimColor =
-    Math.abs(hexLuminance(palette.trim) - hexLuminance(cuffColor)) > 0.14
-      ? palette.trim
-      : palette.accent;
+    palette.trim.toLowerCase() !== cuffColor.toLowerCase() ? palette.trim : palette.accent;
 
   for (const dir of [-1, 1] as const) {
     // Cuff angled line parallel to sleeve opening (254,-90) -> (208,12)
@@ -383,14 +399,210 @@ function drawPatternLayer(
   const sashColor = getEffectiveSashColor(palette);
   const tonal = shadeHex(palette.primary, hexLuminance(palette.primary) > 0.48 ? -16 : 18);
 
-  if (patternStyle === 'bold-vertical-stripes') {
+  if (patternStyle === 'sao-paulo-tricolor-band') {
+    // Iconic São Paulo FC tricolor horizontal chest band: top bar (secondary / red), crisp base gap (primary / white), bottom bar (accent / black)
+    const topBarColor = stripeColor;
+    const bottomBarColor =
+      palette.accent.toLowerCase() !== topBarColor.toLowerCase() &&
+      palette.accent.toLowerCase() !== palette.primary.toLowerCase()
+        ? palette.accent
+        : palette.collar.toLowerCase() !== topBarColor.toLowerCase()
+          ? palette.collar
+          : '#151517';
+    // Top red band
+    ctx.fillStyle = topBarColor;
+    ctx.fillRect(-170, -114, 340, 27);
+    // Clean central white/primary stripe divider
+    ctx.fillStyle = palette.primary;
+    ctx.fillRect(-170, -87, 340, 14);
+    // Bottom black band
+    ctx.fillStyle = bottomBarColor;
+    ctx.fillRect(-170, -73, 340, 27);
+    // Crisp tailored top & bottom hairlines
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.14)';
+    ctx.fillRect(-170, -114, 340, 1.5);
+    ctx.fillRect(-170, -47.5, 340, 1.5);
+  } else if (patternStyle === 'boca-chest-band') {
+    // Iconic Boca Juniors wide central horizontal band across chest & belly
+    ctx.fillStyle = stripeColor;
+    ctx.fillRect(-170, -98, 340, 114);
+    if (palette.trim.toLowerCase() !== stripeColor.toLowerCase()) {
+      ctx.fillStyle = palette.trim;
+      ctx.fillRect(-170, -101, 340, 3);
+      ctx.fillRect(-170, 16, 340, 3);
+    }
+  } else if (patternStyle === 'ajax-center-pillar') {
+    // Iconic Ajax Amsterdam wide central vertical column
+    ctx.fillStyle = stripeColor;
+    ctx.fillRect(-62, -214, 124, 440);
+    if (
+      palette.trim.toLowerCase() !== stripeColor.toLowerCase() &&
+      palette.trim.toLowerCase() !== palette.primary.toLowerCase()
+    ) {
+      ctx.fillStyle = palette.trim;
+      ctx.fillRect(-66, -214, 4, 440);
+      ctx.fillRect(62, -214, 4, 440);
+    }
+  } else if (patternStyle === 'psg-hechter-stripe') {
+    // Classic PSG Daniel Hechter central vertical stripe framed by dual crisp borders
+    ctx.fillStyle = stripeColor;
+    ctx.fillRect(-40, -214, 80, 440);
+    ctx.fillStyle = palette.trim;
+    ctx.fillRect(-52, -214, 8, 440);
+    ctx.fillRect(44, -214, 8, 440);
+    ctx.fillStyle = palette.accent;
+    ctx.fillRect(-57, -214, 2.5, 440);
+    ctx.fillRect(54.5, -214, 2.5, 440);
+  } else if (patternStyle === 'river-sash-bold') {
+    // Classic broad River Plate / Vasco diagonal sash (Left Shoulder -> Right Hip) with sharp twin trims
+    ctx.fillStyle = sashColor;
+    ctx.beginPath();
+    ctx.moveTo(-174, -206);
+    ctx.lineTo(-92, -216);
+    ctx.lineTo(174, 148);
+    ctx.lineTo(174, 228);
+    ctx.lineTo(106, 228);
+    ctx.lineTo(-174, -134);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.strokeStyle = palette.accent;
+    ctx.lineWidth = 3.2;
+    ctx.beginPath();
+    ctx.moveTo(-92, -216);
+    ctx.lineTo(174, 148);
+    ctx.moveTo(-174, -134);
+    ctx.lineTo(106, 228);
+    ctx.stroke();
+  } else if (patternStyle === 'sampdoria-quad-band') {
+    // Classic Sampdoria 4-layer chest band (trim -> secondary -> accent -> trim)
+    ctx.fillStyle = palette.trim;
+    ctx.fillRect(-170, -110, 340, 12);
+    ctx.fillStyle = stripeColor;
+    ctx.fillRect(-170, -98, 340, 22);
+    ctx.fillStyle = palette.accent;
+    ctx.fillRect(-170, -76, 340, 22);
+    ctx.fillStyle = palette.trim;
+    ctx.fillRect(-170, -54, 340, 12);
+  } else if (patternStyle === 'celtic-thick-hoops') {
+    // Authentic wide Celtic / Flamengo alternating horizontal hoops
+    ctx.fillStyle = stripeColor;
+    for (let y = -168; y <= 216; y += 92) {
+      ctx.fillRect(-170, y, 340, 46);
+    }
+    if (palette.trim.toLowerCase() !== stripeColor.toLowerCase()) {
+      ctx.fillStyle = palette.trim;
+      ctx.globalAlpha = 0.55;
+      for (let y = -168; y <= 216; y += 92) {
+        ctx.fillRect(-170, y - 1.5, 340, 2);
+        ctx.fillRect(-170, y + 45.5, 340, 2);
+      }
+      ctx.globalAlpha = 1;
+    }
+  } else if (patternStyle === 'checkered-croatia') {
+    // Classic symmetrical athletic checkerboard squares (Croatia / Boavista)
+    const size = 44;
+    ctx.fillStyle = stripeColor;
+    for (let row = -5; row <= 6; row++) {
+      for (let col = -4; col <= 4; col++) {
+        if ((row + col) % 2 === 0) {
+          ctx.fillRect(col * size - size / 2, row * size - 16, size, size);
+        }
+      }
+    }
+  } else if (patternStyle === 'chevron-v-chest') {
+    // Iconic V-chevron across the upper chest (Vélez / Bordeaux / Brescia)
+    ctx.fillStyle = stripeColor;
+    ctx.beginPath();
+    ctx.moveTo(-174, -148);
+    ctx.lineTo(-174, -92);
+    ctx.lineTo(0, 14);
+    ctx.lineTo(174, -92);
+    ctx.lineTo(174, -148);
+    ctx.lineTo(0, -42);
+    ctx.closePath();
+    ctx.fill();
+
+    // Lower crisp accent V-echo
+    ctx.strokeStyle = palette.accent;
+    ctx.lineWidth = 6.5;
+    ctx.lineJoin = 'miter';
+    ctx.beginPath();
+    ctx.moveTo(-174, -76);
+    ctx.lineTo(0, 30);
+    ctx.lineTo(174, -76);
+    ctx.stroke();
+  } else if (patternStyle === 'quarters-harlequin') {
+    // Classic 4-quarter harlequin split torso
+    ctx.fillStyle = stripeColor;
+    ctx.fillRect(0, -214, 174, 214);
+    ctx.fillRect(-174, 0, 174, 228);
+
+    ctx.strokeStyle = palette.trim;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(0, -214);
+    ctx.lineTo(0, 228);
+    ctx.moveTo(-174, 0);
+    ctx.lineTo(174, 0);
+    ctx.stroke();
+  } else if (patternStyle === 'argyle-retro-90s') {
+    // 90s retro football argyle diamonds band across the torso
+    const dx = 46;
+    const dy = 56;
+    ctx.fillStyle = stripeColor;
+    for (let row = -3; row <= 4; row++) {
+      for (let col = -4; col <= 4; col++) {
+        const cx = col * dx + (row % 2 === 0 ? 0 : dx * 0.5);
+        const cy = row * dy;
+        ctx.beginPath();
+        ctx.moveTo(cx, cy - dy * 0.46);
+        ctx.lineTo(cx + dx * 0.46, cy);
+        ctx.lineTo(cx, cy + dy * 0.46);
+        ctx.lineTo(cx - dx * 0.46, cy);
+        ctx.closePath();
+        ctx.fill();
+      }
+    }
+    ctx.strokeStyle = palette.accent;
+    ctx.lineWidth = 2.2;
+    ctx.setLineDash([6, 4]);
+    for (let i = -8; i <= 8; i++) {
+      ctx.beginPath();
+      ctx.moveTo(i * dx - 220, -220);
+      ctx.lineTo(i * dx + 220, 240);
+      ctx.moveTo(i * dx + 220, -220);
+      ctx.lineTo(i * dx - 220, 240);
+      ctx.stroke();
+    }
+    ctx.setLineDash([]);
+  } else if (patternStyle === 'sunburst-rays') {
+    // Dynamic athletic sunburst rays radiating from the chest center
+    const originX = 0;
+    const originY = -66;
+    const rayCount = 18;
+    const radius = 380;
+    for (let i = 0; i < rayCount; i++) {
+      const a0 = (i / rayCount) * Math.PI * 2;
+      const a1 = ((i + 0.46) / rayCount) * Math.PI * 2;
+      ctx.fillStyle = i % 3 === 0 ? palette.accent : stripeColor;
+      ctx.globalAlpha = i % 3 === 0 ? 0.55 : 0.85;
+      ctx.beginPath();
+      ctx.moveTo(originX, originY);
+      ctx.lineTo(originX + Math.cos(a0) * radius, originY + Math.sin(a0) * radius);
+      ctx.lineTo(originX + Math.cos(a1) * radius, originY + Math.sin(a1) * radius);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+  } else if (patternStyle === 'bold-vertical-stripes') {
     ctx.fillStyle = stripeColor;
     for (let x = -138; x <= 145; x += 52) {
       ctx.fillRect(x, -210, 26, 430);
     }
     ctx.strokeStyle = palette.trim;
-    ctx.globalAlpha = 0.25;
-    ctx.lineWidth = 1.4;
+    ctx.globalAlpha = 0.3;
+    ctx.lineWidth = 1.6;
     for (let x = -125; x <= 145; x += 52) {
       ctx.beginPath();
       ctx.moveTo(x, -210);
@@ -398,13 +610,12 @@ function drawPatternLayer(
       ctx.stroke();
     }
   } else if (patternStyle === 'double-pinstripe-pro') {
-    // Ajax-inspired alternating bold stripe + crisp metallic accent pinstripe
+    // Alternating bold stripe + crisp accent pinstripe
     ctx.fillStyle = stripeColor;
     for (let x = -140; x <= 145; x += 48) {
       ctx.fillRect(x, -210, 20, 430);
     }
-    ctx.strokeStyle =
-      colorDistance(palette.accent, palette.primary) > 75 ? palette.accent : palette.trim;
+    ctx.strokeStyle = palette.accent;
     ctx.lineWidth = 2.6;
     for (let x = -106; x <= 145; x += 48) {
       ctx.beginPath();
@@ -414,7 +625,7 @@ function drawPatternLayer(
     }
   } else if (patternStyle === 'vertical-pinstripes') {
     ctx.strokeStyle = stripeColor;
-    ctx.globalAlpha = 0.38;
+    ctx.globalAlpha = 0.55;
     ctx.lineWidth = 2.4;
     for (let x = -136; x <= 136; x += 17) {
       ctx.beginPath();
@@ -465,15 +676,14 @@ function drawPatternLayer(
     ctx.stroke();
   } else if (patternStyle === 'chest-horizontal-band') {
     // Classic single horizontal chest band crossing cleanly behind the club crest
-    const bandColor =
-      colorDistance(palette.primary, palette.secondary) > 65 ? palette.secondary : sashColor;
+    const bandColor = stripeColor;
     ctx.fillStyle = bandColor;
     ctx.fillRect(-170, -126, 340, 62);
 
     const trimLine =
-      colorDistance(palette.trim, bandColor) > 65 && colorDistance(palette.trim, palette.primary) > 65
+      palette.trim.toLowerCase() !== bandColor.toLowerCase()
         ? palette.trim
-        : colorDistance(palette.accent, bandColor) > 65
+        : palette.accent.toLowerCase() !== bandColor.toLowerCase()
           ? palette.accent
           : null;
     if (trimLine) {
@@ -490,9 +700,8 @@ function drawPatternLayer(
     ctx.fillStyle = grad;
     ctx.fillRect(-170, -210, 340, 435);
   } else if (patternStyle === 'halftone-band') {
-    // Boca-inspired geometric dot-matrix halftone gradient chest band
-    const dotCol =
-      colorDistance(palette.secondary, palette.primary) > 70 ? palette.secondary : palette.accent;
+    // Geometric dot-matrix halftone gradient chest band
+    const dotCol = stripeColor;
     ctx.fillStyle = dotCol;
     const stepX = 11;
     const stepY = 11;
@@ -587,7 +796,7 @@ function drawPatternLayer(
   } else if (patternStyle === 'zigzag-pinstripes') {
     // Crisp vertical serrated diamond-tooth zigzag columns across the torso
     const zigCol =
-      colorDistance(palette.accent, palette.primary) > 70 ? palette.accent : stripeColor;
+      palette.accent.toLowerCase() !== palette.primary.toLowerCase() ? palette.accent : stripeColor;
     ctx.fillStyle = zigCol;
     const cols = [-114, -38, 38, 114];
     const pitch = 9.5;
@@ -722,11 +931,9 @@ function drawPatternLayer(
     // Structured 4-column athletic stripes with diagonal upper hatching, diamond halftone fade & spear needles
     const innerCol = stripeColor;
     const outerCol =
-      colorDistance(palette.accent, palette.primary) > 75 &&
-      colorDistance(palette.accent, innerCol) > 65
+      palette.accent.toLowerCase() !== palette.primary.toLowerCase()
         ? palette.accent
-        : colorDistance(palette.trim, palette.primary) > 75 &&
-            colorDistance(palette.trim, innerCol) > 65
+        : palette.trim.toLowerCase() !== palette.primary.toLowerCase()
           ? palette.trim
           : shadeHex(innerCol, hexLuminance(innerCol) > 0.5 ? -36 : 42);
 
@@ -977,12 +1184,9 @@ function drawPanelCutLayer(
     }
   } else if (panelStyle === 'lateral-stripe') {
     // Clean, bold vertical stripe running down both sides of the jersey torso
-    const stripeFill =
-      colorDistance(palette.secondary, palette.primary) > 55 ? palette.secondary : palette.accent;
+    const stripeFill = palette.secondary;
     const innerTrim =
-      colorDistance(palette.accent, stripeFill) > 65 && colorDistance(palette.accent, palette.primary) > 65
-        ? palette.accent
-        : palette.trim;
+      palette.accent.toLowerCase() !== stripeFill.toLowerCase() ? palette.accent : palette.trim;
 
     for (const dir of [-1, 1] as const) {
       if (fp > 0.01) {
@@ -1232,7 +1436,9 @@ function drawPanelCutLayer(
         const dashLen = 680;
         ctx.setLineDash([dashLen * sp, dashLen]);
         ctx.strokeStyle =
-          colorDistance(palette.accent, palette.primary) > 70 ? palette.accent : palette.trim;
+          palette.accent.toLowerCase() !== palette.primary.toLowerCase()
+            ? palette.accent
+            : palette.trim;
         ctx.lineWidth = 4.2;
         ctx.beginPath();
         ctx.moveTo(dir * 60, -196);
@@ -1276,7 +1482,11 @@ function drawDetailLayer(
   ctx.clip();
   ctx.globalAlpha = p;
 
-  const detailColor = pickHighContrastColor(palette.primary, palette.secondary, palette.accent);
+  // Faithfully obey user RGB edits for structural details instead of silently swapping to black/white
+  const detailColor =
+    palette.secondary.toLowerCase() !== palette.primary.toLowerCase()
+      ? palette.secondary
+      : palette.accent;
 
   if (detailStyle === 'side-chevrons') {
     ctx.fillStyle = detailColor;
@@ -1294,7 +1504,10 @@ function drawDetailLayer(
     }
   } else if (detailStyle === 'shoulder-tri-stripes') {
     const shoulderBg = panelStyle === 'raglan-classic' ? palette.secondary : palette.primary;
-    const stripeCol = pickHighContrastColor(shoulderBg, palette.accent, palette.trim);
+    const stripeCol =
+      palette.accent.toLowerCase() !== shoulderBg.toLowerCase()
+        ? palette.accent
+        : palette.trim;
     for (const dir of [-1, 1] as const) {
       for (let i = 0; i < 3; i++) {
         const perp = i * 9.5;
@@ -1310,7 +1523,8 @@ function drawDetailLayer(
     }
   } else if (detailStyle === 'ornamental-side-tape') {
     const tapeBg = palette.secondary;
-    const tapeMotif = pickHighContrastColor(tapeBg, palette.accent, palette.trim);
+    const tapeMotif =
+      palette.accent.toLowerCase() !== tapeBg.toLowerCase() ? palette.accent : palette.trim;
     for (const dir of [-1, 1] as const) {
       const tx = dir === -1 ? -144 : 130;
       ctx.fillStyle = tapeBg;
@@ -1330,7 +1544,8 @@ function drawDetailLayer(
     }
   } else if (detailStyle === 'cuff-jacquard-band') {
     const cuffCol = palette.collar;
-    const gemCol = pickHighContrastColor(cuffCol, palette.accent, palette.trim);
+    const gemCol =
+      palette.accent.toLowerCase() !== cuffCol.toLowerCase() ? palette.accent : palette.trim;
     ctx.fillStyle = gemCol;
     for (const dir of [-1, 1] as const) {
       for (let i = 0; i < 6; i++) {
@@ -1523,9 +1738,7 @@ function drawProCollar(
   const ink = '#151518';
   const collarFill = palette.collar;
   const collarTrim =
-    Math.abs(hexLuminance(palette.trim) - hexLuminance(collarFill)) > 0.16
-      ? palette.trim
-      : palette.accent;
+    palette.trim.toLowerCase() !== collarFill.toLowerCase() ? palette.trim : palette.accent;
   const innerLining = '#D8D6CF';
 
   ctx.save();
@@ -3532,6 +3745,18 @@ export function renderVideoFrame(
       cursor.pressing = true;
       const patternDragLabels: Record<JerseyConcept['patternStyle'], string> = {
         'solid-clean': 'Recorte Lateral',
+        'sao-paulo-tricolor-band': 'Faixa Tricolor SP',
+        'boca-chest-band': 'Faixa Central Boca',
+        'ajax-center-pillar': 'Faixa Central Ajax',
+        'psg-hechter-stripe': 'Faixa Hechter PSG',
+        'river-sash-bold': 'Faixa Diagonal',
+        'sampdoria-quad-band': 'Faixa Quádrupla',
+        'celtic-thick-hoops': 'Faixas Largas',
+        'checkered-croatia': 'Xadrez Clássico',
+        'chevron-v-chest': 'V no Peito',
+        'quarters-harlequin': 'Esquartelada 4x',
+        'argyle-retro-90s': 'Losangos 90s',
+        'sunburst-rays': 'Raios Radiais',
         'chest-horizontal-band': 'Faixa Horizontal',
         'vertical-pinstripes': 'Risca de Giz',
         'bold-vertical-stripes': 'Listras 2D',

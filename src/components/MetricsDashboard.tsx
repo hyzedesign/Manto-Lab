@@ -42,10 +42,14 @@ export interface SocialProfileMetrics {
 
 export interface DailyMetricSnapshot {
   date: string;
+  firstRecordedAt?: number;
   updatedAt: number;
   followersCount: number | null;
   viewsCount: number | null;
   videosCount: number | null;
+  openingFollowersCount?: number | null;
+  openingViewsCount?: number | null;
+  openingVideosCount?: number | null;
 }
 
 export interface DailyHistoryPoint extends DailyMetricSnapshot {
@@ -68,6 +72,11 @@ export interface DailyPlatformEvolution {
     followersPct: number | null;
     viewsPct: number | null;
   };
+  intradayDeltas?: {
+    followers: number | null;
+    views: number | null;
+    videos: number | null;
+  };
   history: DailyHistoryPoint[];
 }
 
@@ -81,9 +90,153 @@ interface SocialMetricsResponse {
   dailyEvolution?: {
     todayDate: string;
     yesterdayDate: string;
+    currentBrazilTime?: string;
+    dayWindowLabel?: string;
     youtube: DailyPlatformEvolution;
     instagram: DailyPlatformEvolution;
     facebook: DailyPlatformEvolution;
+  };
+}
+
+const LOCAL_METRICS_BACKUP_KEY = 'manto-lab-metrics-daily-v1';
+
+type LocalMetricsBackup = Partial<Record<'youtube' | 'instagram' | 'facebook', DailyMetricSnapshot[]>>;
+
+function readLocalMetricsBackup(): LocalMetricsBackup {
+  try {
+    const raw = localStorage.getItem(LOCAL_METRICS_BACKUP_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as LocalMetricsBackup;
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function saveLocalMetricsBackup(data: LocalMetricsBackup): void {
+  try {
+    localStorage.setItem(LOCAL_METRICS_BACKUP_KEY, JSON.stringify(data));
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+function calcDelta(cur: number | null | undefined, prev: number | null | undefined): number | null {
+  if (typeof cur !== 'number' || !Number.isFinite(cur)) return null;
+  if (typeof prev !== 'number' || !Number.isFinite(prev)) return null;
+  return cur - prev;
+}
+
+function calcPct(cur: number | null | undefined, prev: number | null | undefined): number | null {
+  const d = calcDelta(cur, prev);
+  if (d === null || typeof prev !== 'number' || prev <= 0) return null;
+  return Math.round((d / prev) * 1000) / 10;
+}
+
+function mergeDailyEvolutionWithLocalBackup(
+  resp: SocialMetricsResponse
+): { merged: SocialMetricsResponse; missingOnServer: LocalMetricsBackup; hasMissing: boolean } {
+  if (!resp.dailyEvolution) {
+    return { merged: resp, missingOnServer: {}, hasMissing: false };
+  }
+
+  const backup = readLocalMetricsBackup();
+  const nextBackup: LocalMetricsBackup = { ...backup };
+  const missingOnServer: LocalMetricsBackup = {};
+  let hasMissing = false;
+  const { todayDate, yesterdayDate } = resp.dailyEvolution;
+  const nextDaily = { ...resp.dailyEvolution };
+
+  for (const platform of ['youtube', 'instagram', 'facebook'] as const) {
+    const serverEvo = resp.dailyEvolution[platform];
+    if (!serverEvo.connected) continue;
+
+    const serverHistory = serverEvo.history ?? [];
+    const serverDateSet = new Set(serverHistory.map((h) => h.date));
+    const localList = Array.isArray(backup[platform]) ? backup[platform]! : [];
+
+    const missingForPlatform = localList.filter(
+      (item) => item && item.date && item.date <= todayDate && !serverDateSet.has(item.date)
+    );
+    if (missingForPlatform.length > 0) {
+      missingOnServer[platform] = missingForPlatform;
+      hasMissing = true;
+    }
+
+    const byDate = new Map<string, DailyMetricSnapshot>();
+    for (const item of localList) {
+      if (item?.date && item.date <= todayDate) byDate.set(item.date, item);
+    }
+    for (const item of serverHistory) {
+      if (item?.date) {
+        const existing = byDate.get(item.date);
+        byDate.set(item.date, {
+          date: item.date,
+          firstRecordedAt: item.firstRecordedAt ?? existing?.firstRecordedAt ?? item.updatedAt,
+          updatedAt: item.updatedAt,
+          followersCount: item.followersCount,
+          viewsCount: item.viewsCount,
+          videosCount: item.videosCount,
+          openingFollowersCount: item.openingFollowersCount ?? existing?.openingFollowersCount ?? item.followersCount,
+          openingViewsCount: item.openingViewsCount ?? existing?.openingViewsCount ?? item.viewsCount,
+          openingVideosCount: item.openingVideosCount ?? existing?.openingVideosCount ?? item.videosCount,
+        });
+      }
+    }
+
+    const unified = Array.from(byDate.values())
+      .sort((a, b) => a.date.localeCompare(b.date))
+      .slice(-90);
+    nextBackup[platform] = unified;
+
+    const todaySnap =
+      unified.find((s) => s.date === todayDate) ??
+      (unified.length > 0 ? unified[unified.length - 1] : null);
+    const prior = todaySnap ? unified.filter((s) => s.date < todaySnap.date) : [];
+    const prevSnap =
+      prior.find((s) => s.date === yesterdayDate) ??
+      (prior.length > 0 ? prior[prior.length - 1] : null);
+
+    const recent14 = unified.slice(-14);
+    const historyPoints: DailyHistoryPoint[] = recent14.map((snap, idx) => {
+      const prev = idx > 0 ? recent14[idx - 1] : null;
+      return {
+        ...snap,
+        followersDelta: prev ? calcDelta(snap.followersCount, prev.followersCount) : null,
+        viewsDelta: prev ? calcDelta(snap.viewsCount, prev.viewsCount) : null,
+        videosDelta: prev ? calcDelta(snap.videosCount, prev.videosCount) : null,
+      };
+    });
+
+    nextDaily[platform] = {
+      ...serverEvo,
+      today: todaySnap,
+      previous: prevSnap,
+      comparedToYesterday: Boolean(prevSnap && prevSnap.date === yesterdayDate),
+      daysTracked: unified.length,
+      deltas: {
+        followers: todaySnap && prevSnap ? calcDelta(todaySnap.followersCount, prevSnap.followersCount) : null,
+        views: todaySnap && prevSnap ? calcDelta(todaySnap.viewsCount, prevSnap.viewsCount) : null,
+        videos: todaySnap && prevSnap ? calcDelta(todaySnap.videosCount, prevSnap.videosCount) : null,
+        followersPct: todaySnap && prevSnap ? calcPct(todaySnap.followersCount, prevSnap.followersCount) : null,
+        viewsPct: todaySnap && prevSnap ? calcPct(todaySnap.viewsCount, prevSnap.viewsCount) : null,
+      },
+      intradayDeltas: todaySnap
+        ? {
+            followers: calcDelta(todaySnap.followersCount, todaySnap.openingFollowersCount),
+            views: calcDelta(todaySnap.viewsCount, todaySnap.openingViewsCount),
+            videos: calcDelta(todaySnap.videosCount, todaySnap.openingVideosCount),
+          }
+        : { followers: null, views: null, videos: null },
+      history: historyPoints,
+    };
+  }
+
+  saveLocalMetricsBackup(nextBackup);
+  return {
+    merged: { ...resp, dailyEvolution: nextDaily },
+    missingOnServer,
+    hasMissing,
   };
 }
 
@@ -277,16 +430,19 @@ const DailyEvolutionPanel: React.FC<{
       {/* Top Bar */}
       <div className="px-4 sm:px-5 py-4 border-b border-[#1F232B] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <CalendarDays className="w-4 h-4 text-[#F4F5F7] shrink-0" />
             <h2 className="font-display text-base sm:text-lg font-bold tracking-tight text-[#F4F5F7]">
-              Evolução Diária vs. Dia Anterior
+              Comparativo Diário vs. Dia Anterior
             </h2>
+            <span className="text-[11px] font-mono text-[#93C5FD] bg-[#1E3A8A]/30 border border-[#1D4ED8]/45 px-2 py-0.5 rounded-md tabular-nums">
+              Ciclo: 00:00 às 23:59 (BRT)
+            </span>
           </div>
-          <p className="text-xs text-[#8E95A3] mt-0.5 tabular-nums">
+          <p className="text-xs text-[#8E95A3] mt-1 tabular-nums">
             {hasMultiDayComparison
-              ? `Comparativo de hoje (${formatShortBrDate(dailyEvolution.todayDate)}) frente ao registro anterior por rede social`
-              : `Base de hoje (${formatShortBrDate(dailyEvolution.todayDate)}) registrada — a variação diária em relação ao dia anterior aparece automaticamente a partir de amanhã`}
+              ? `Ontem (${formatShortBrDate(dailyEvolution.yesterdayDate)} · 00:00–23:59) vs. Hoje (${formatShortBrDate(dailyEvolution.todayDate)}${dailyEvolution.currentBrazilTime ? ` · até ${dailyEvolution.currentBrazilTime}` : ''})`
+              : `Dia atual (${formatShortBrDate(dailyEvolution.todayDate)} · 00:00–23:59) em monitoramento — o fechamento das 23:59 fica salvo automaticamente para comparar com o dia seguinte`}
           </p>
         </div>
 
@@ -409,15 +565,63 @@ const DailyEvolutionPanel: React.FC<{
 
                     <div className="text-right text-[11px] text-[#A1A7B4] tabular-nums shrink-0">
                       <div>
-                        Hoje:{' '}
+                        Hoje ({formatShortBrDate(dailyEvolution.todayDate)}):{' '}
                         <span className="font-semibold text-[#F4F5F7]">
                           {formatCompactCount(currentTotal)}
                         </span>
                       </div>
-                      {prevTotal !== null && (
-                        <div className="text-[#8E95A3]">
-                          Ant.: {formatCompactCount(prevTotal)}
-                        </div>
+                      <div className="text-[#8E95A3]">
+                        {evo.previous
+                          ? `Ontem (${formatShortBrDate(evo.previous.date)}): ${formatCompactCount(prevTotal)}`
+                          : 'Ontem: aguardando virada 00:00'}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Side-by-Side Ontem vs Hoje Comparison Bar */}
+                  <div className="grid grid-cols-3 gap-1.5 bg-[#101217] border border-[#222630] rounded-lg px-2.5 py-2 text-[11px] tabular-nums">
+                    <div className="flex flex-col">
+                      <span className="text-[10px] text-[#788090]">
+                        Ontem {evo.previous ? formatShortBrDate(evo.previous.date) : formatShortBrDate(dailyEvolution.yesterdayDate)}
+                      </span>
+                      <span className="font-semibold text-[#C8CDD8]">
+                        {prevTotal !== null ? formatCompactCount(prevTotal) : '—'}
+                      </span>
+                    </div>
+                    <div className="flex flex-col border-x border-[#1F232B] px-2">
+                      <span className="text-[10px] text-[#788090]">
+                        Hoje {formatShortBrDate(dailyEvolution.todayDate)}
+                      </span>
+                      <span className="font-semibold text-[#F4F5F7]">
+                        {formatCompactCount(currentTotal)}
+                      </span>
+                    </div>
+                    <div className="flex flex-col items-end">
+                      <span className="text-[10px] text-[#788090]">
+                        {activeDelta !== null ? 'Diferença' : 'Desde 00:00'}
+                      </span>
+                      {activeDelta !== null ? (
+                        <span className={`font-mono font-bold ${getDeltaColorClass(activeDelta)}`}>
+                          {formatSignedDelta(activeDelta)}
+                        </span>
+                      ) : (
+                        <span
+                          className={`font-mono font-semibold ${getDeltaColorClass(
+                            selectedMetric === 'views'
+                              ? evo.intradayDeltas?.views
+                              : selectedMetric === 'followers'
+                                ? evo.intradayDeltas?.followers
+                                : evo.intradayDeltas?.videos
+                          )}`}
+                        >
+                          {formatSignedDelta(
+                            selectedMetric === 'views'
+                              ? evo.intradayDeltas?.views ?? 0
+                              : selectedMetric === 'followers'
+                                ? evo.intradayDeltas?.followers ?? 0
+                                : evo.intradayDeltas?.videos ?? 0
+                          )}
+                        </span>
                       )}
                     </div>
                   </div>
@@ -775,6 +979,51 @@ const InstagramStyleProfileCard: React.FC<{
           </div>
         </div>
 
+        {/* Direct Previous-Day Comparison Strip inside each network card */}
+        {profile.connected && evolution && (
+          <div className="bg-[#101217] border border-[#222630] rounded-xl px-3 py-2 flex flex-col gap-1 text-[11px] tabular-nums">
+            <div className="flex items-center justify-between gap-2 text-[10px] text-[#8E95A3]">
+              <span className="font-semibold text-[#C8CDD8]">
+                {evolution.previous
+                  ? `vs. dia anterior (${formatShortBrDate(evolution.previous.date)} · 00:00–23:59)`
+                  : 'Ciclo hoje (00:00–23:59) · fechamento automático às 23:59'}
+              </span>
+            </div>
+            <div className="grid grid-cols-3 gap-2 pt-0.5">
+              <div className="flex flex-col">
+                <span className="text-[10px] text-[#788090]">Vídeos</span>
+                <span className={`font-mono font-semibold ${getDeltaColorClass(evolution.deltas.videos)}`}>
+                  {evolution.deltas.videos !== null
+                    ? formatSignedDelta(evolution.deltas.videos)
+                    : evolution.previous
+                      ? '—'
+                      : `${formatSignedDelta(evolution.intradayDeltas?.videos ?? 0)} hoje`}
+                </span>
+              </div>
+              <div className="flex flex-col">
+                <span className="text-[10px] text-[#788090]">{meta.followersLabel}</span>
+                <span className={`font-mono font-semibold ${getDeltaColorClass(evolution.deltas.followers)}`}>
+                  {evolution.deltas.followers !== null
+                    ? formatSignedDelta(evolution.deltas.followers)
+                    : evolution.previous
+                      ? '—'
+                      : `${formatSignedDelta(evolution.intradayDeltas?.followers ?? 0)} hoje`}
+                </span>
+              </div>
+              <div className="flex flex-col">
+                <span className="text-[10px] text-[#788090]">Views</span>
+                <span className={`font-mono font-semibold ${getDeltaColorClass(evolution.deltas.views)}`}>
+                  {evolution.deltas.views !== null
+                    ? formatSignedDelta(evolution.deltas.views)
+                    : evolution.previous
+                      ? '—'
+                      : `${formatSignedDelta(evolution.intradayDeltas?.views ?? 0)} hoje`}
+                </span>
+              </div>
+            </div>
+          </div>
+        )}
+
         {/* Display Name & Bio */}
         <div className="min-w-0">
           <h3 className="text-sm font-semibold text-[#F4F5F7] truncate">{profile.name}</h3>
@@ -911,7 +1160,16 @@ export const MetricsDashboard: React.FC<MetricsDashboardProps> = ({ onGoToPublis
       if (!res.ok) {
         throw new Error(data.error || 'Falha ao carregar métricas das redes sociais.');
       }
-      setMetrics(data);
+      const { merged, missingOnServer, hasMissing } = mergeDailyEvolutionWithLocalBackup(data);
+      setMetrics(merged);
+      if (hasMissing) {
+        void fetch('/api/social/metrics/sync-history', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          credentials: 'include',
+          body: JSON.stringify({ snapshots: missingOnServer }),
+        }).catch(() => {});
+      }
     } catch (err) {
       setLoadError(err instanceof Error ? err.message : 'Erro ao consultar métricas.');
     } finally {

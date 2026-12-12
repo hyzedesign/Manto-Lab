@@ -251,11 +251,7 @@ function hexLuminance(hex: string): number {
   return 0.2126 * toLinear(r8) + 0.7152 * toLinear(g8) + 0.0722 * toLinear(b8);
 }
 
-function colorDistance(hexA: string, hexB: string): number {
-  const [r1, g1, b1] = hexToRgb(hexA);
-  const [r2, g2, b2] = hexToRgb(hexB);
-  return Math.sqrt((r1 - r2) ** 2 + (g1 - g2) ** 2 + (b1 - b2) ** 2);
-}
+
 
 function shadeHex(hex: string, amount: number): string {
   const [r, g, b] = hexToRgb(hex);
@@ -277,70 +273,20 @@ interface ResolvedProColors {
   seamInk: string;
 }
 
-function pickDistinct(candidates: string[], avoid: string[], minDist = 48): string {
-  for (const c of candidates) {
-    if (avoid.every((a) => colorDistance(c, a) >= minDist)) {
-      return c;
-    }
-  }
-  return candidates[0];
-}
+
 
 function resolveProColors(concept: JerseyConcept): ResolvedProColors {
-  const { palette, kitEdition } = concept;
+  const { palette } = concept;
   const body = palette.primary;
   const bodyLum = hexLuminance(body);
 
-  if (kitEdition === 'all-black') {
-    return {
-      body,
-      darkBlock: '#0D0D10',
-      panelContrast: '#232329',
-      lightAccent: '#52525B',
-      piping: '#71717A',
-      innerLining: '#09090B',
-      ink: '#08080A',
-      seamInk: 'rgba(255, 255, 255, 0.22)',
-    };
-  }
-
-  if (kitEdition === 'all-white') {
-    return {
-      body,
-      darkBlock: '#D8D6CE',
-      panelContrast: '#E4E2DA',
-      lightAccent: '#FFFFFF',
-      piping: '#B8B5AA',
-      innerLining: '#DCDAD2',
-      ink: '#242428',
-      seamInk: 'rgba(24, 24, 28, 0.34)',
-    };
-  }
-
-  const darkFallback = bodyLum > 0.35 ? '#1B1D20' : shadeHex(body, -28);
-  const lightFallback = bodyLum > 0.65 ? '#23252A' : '#EDEAE0';
-
-  const darkBlock = pickDistinct([palette.collar, palette.secondary, darkFallback], [body], 42);
-
-  const panelContrast = pickDistinct(
-    [palette.secondary, palette.collar, palette.accent, darkFallback],
-    [body],
-    42
-  );
-
-  const lightAccent = pickDistinct(
-    [palette.trim, palette.accent, palette.secondary, lightFallback],
-    [body, darkBlock],
-    44
-  );
-
-  const piping = pickDistinct(
-    [palette.accent, palette.trim, palette.secondary, lightFallback],
-    [body, darkBlock],
-    40
-  );
-
-  const innerLining = bodyLum < 0.14 ? shadeHex(body, 14) : shadeHex(body, -28);
+  // Faithfully obey every user-selected RGB palette slot without silent color swaps or edition locks.
+  // Preset editions (All-Black, All-White, Retrô, Futurista) already populate palette hexes when selected.
+  const darkBlock = palette.collar;
+  const panelContrast = palette.secondary;
+  const lightAccent = palette.trim;
+  const piping = palette.accent;
+  const innerLining = bodyLum < 0.14 ? shadeHex(body, 14) : shadeHex(body, -26);
 
   return {
     body,
@@ -349,8 +295,8 @@ function resolveProColors(concept: JerseyConcept): ResolvedProColors {
     lightAccent,
     piping,
     innerLining,
-    ink: '#17171B',
-    seamInk: bodyLum < 0.035 ? 'rgba(255, 255, 255, 0.20)' : 'rgba(18, 18, 22, 0.50)',
+    ink: bodyLum < 0.04 ? '#0A0A0D' : '#17171B',
+    seamInk: bodyLum < 0.05 ? 'rgba(255, 255, 255, 0.24)' : 'rgba(18, 18, 22, 0.46)',
   };
 }
 

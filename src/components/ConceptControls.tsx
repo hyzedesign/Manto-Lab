@@ -93,6 +93,18 @@ const PANEL_OPTIONS: Array<{ value: PanelStyle; label: string }> = [
 
 const PATTERN_OPTIONS: Array<{ value: PatternStyle; label: string }> = [
   { value: 'solid-clean', label: 'Lisa Profissional' },
+  { value: 'sao-paulo-tricolor-band', label: 'Faixa Tricolor (São Paulo)' },
+  { value: 'boca-chest-band', label: 'Faixa Central Larga (Boca Jr)' },
+  { value: 'ajax-center-pillar', label: 'Faixa Vertical Central (Ajax)' },
+  { value: 'psg-hechter-stripe', label: 'Faixa Hechter Central (PSG)' },
+  { value: 'river-sash-bold', label: 'Faixa Diagonal Clássica (River / Vasco)' },
+  { value: 'sampdoria-quad-band', label: 'Faixa Quádrupla no Peito (Sampdoria)' },
+  { value: 'celtic-thick-hoops', label: 'Faixas Horizontais Largas (Celtic / Fla)' },
+  { value: 'checkered-croatia', label: 'Xadrez Clássico (Croácia)' },
+  { value: 'chevron-v-chest', label: 'V no Peito (Vélez / Bordeaux)' },
+  { value: 'quarters-harlequin', label: 'Esquartelada (4 Quadrantes)' },
+  { value: 'argyle-retro-90s', label: 'Losangos Retrô 90s (Argyle)' },
+  { value: 'sunburst-rays', label: 'Raios Radiais (Sol / Escudo)' },
   { value: 'chest-horizontal-band', label: 'Uma Faixa (Horizontal no Escudo)' },
   { value: 'vertical-pinstripes', label: 'Risca de Giz Fina' },
   { value: 'bold-vertical-stripes', label: 'Listras Verticais Clássicas' },
@@ -111,6 +123,54 @@ const PATTERN_OPTIONS: Array<{ value: PatternStyle; label: string }> = [
   { value: 'halftone-fade-stripes', label: 'Listras Geométricas Halftone' },
   { value: 'brush-fur-stripes', label: 'Listras Pincelada Feroz' },
 ];
+
+function hexToRgbTriplet(hex: string): [number, number, number] {
+  const clean = hex.replace('#', '').trim();
+  const full =
+    clean.length === 3
+      ? clean
+          .split('')
+          .map((c) => c + c)
+          .join('')
+      : clean.padEnd(6, '0').slice(0, 6);
+  const num = Number.parseInt(full, 16);
+  if (Number.isNaN(num)) return [0, 0, 0];
+  return [(num >> 16) & 255, (num >> 8) & 255, num & 255];
+}
+
+function rgbTripletToHex(r: number, g: number, b: number): string {
+  const clamp = (n: number) => Math.max(0, Math.min(255, Math.round(n)));
+  return `#${clamp(r).toString(16).padStart(2, '0')}${clamp(g)
+    .toString(16)
+    .padStart(2, '0')}${clamp(b).toString(16).padStart(2, '0')}`.toUpperCase();
+}
+
+function parseColorInput(raw: string): string | null {
+  const trimmed = raw.trim();
+  const hexMatch = trimmed.match(/^#?([0-9a-fA-F]{6}|[0-9a-fA-F]{3})$/);
+  if (hexMatch) {
+    const h = hexMatch[1];
+    const full =
+      h.length === 3
+        ? h
+            .split('')
+            .map((c) => c + c)
+            .join('')
+        : h;
+    return `#${full.toUpperCase()}`;
+  }
+  const rgbMatch = trimmed.match(
+    /^(?:rgb\s*\(\s*)?(\d{1,3})\s*[,;\s]\s*(\d{1,3})\s*[,;\s]\s*(\d{1,3})\s*\)?$/i
+  );
+  if (rgbMatch) {
+    return rgbTripletToHex(
+      Number(rgbMatch[1]),
+      Number(rgbMatch[2]),
+      Number(rgbMatch[3])
+    );
+  }
+  return null;
+}
 
 const DETAIL_OPTIONS: Array<{ value: DetailStyle; label: string }> = [
   { value: 'none', label: 'Limpo (Sem Adorno Extra)' },
@@ -849,37 +909,107 @@ export const ConceptControls: React.FC<ConceptControlsProps> = ({
             </label>
           </div>
 
-          {/* Interactive Color Swatches */}
-          <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-3 sm:gap-4 pt-1">
-            {(
-              [
-                ['primary', 'Base'],
-                ['secondary', 'Recorte'],
-                ['accent', 'Destaque'],
-                ['trim', 'Vivo/Friso'],
-                ['collar', 'Gola'],
-              ] as Array<[keyof JerseyConcept['palette'], string]>
-            ).map(([key, label]) => (
-              <label
-                key={key}
-                className="flex items-center gap-2.5 sm:gap-2 p-2 sm:p-0 bg-[#1C1F26] sm:bg-transparent border border-[#2C313C] sm:border-0 rounded-xl sm:rounded-none cursor-pointer min-h-[48px] sm:min-h-0"
-              >
-                <input
-                  type="color"
-                  value={concept.palette[key]}
-                  onChange={(e) => onUpdatePalette(key, e.target.value)}
-                  className="w-8 h-8 sm:w-7 sm:h-7 rounded-lg sm:rounded-md border border-white/20 cursor-pointer bg-transparent p-0 shrink-0"
-                />
-                <div className="flex flex-col min-w-0">
-                  <span className="text-xs sm:text-[11px] font-medium text-[#F4F5F7] leading-tight">
-                    {label}
-                  </span>
-                  <span className="text-[11px] sm:text-[10px] font-mono text-[#8E95A3] uppercase">
-                    {concept.palette[key]}
-                  </span>
-                </div>
-              </label>
-            ))}
+          {/* Interactive Color Swatches with Direct RGB + HEX Editing */}
+          <div className="flex flex-col gap-2 pt-1">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-medium text-[#A1A7B4]">
+                Paleta de Cores (Seletor, HEX ou RGB)
+              </span>
+              <span className="text-[11px] text-[#788090]">
+                Altere via seletor ou digite #HEX / R,G,B
+              </span>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
+              {(
+                [
+                  ['primary', 'Base'],
+                  ['secondary', 'Recorte'],
+                  ['accent', 'Destaque'],
+                  ['trim', 'Vivo/Friso'],
+                  ['collar', 'Gola'],
+                ] as Array<[keyof JerseyConcept['palette'], string]>
+              ).map(([key, label]) => {
+                const hexVal = concept.palette[key];
+                const [r, g, b] = hexToRgbTriplet(hexVal);
+                return (
+                  <div
+                    key={key}
+                    className="flex flex-col gap-2 p-2.5 bg-[#1C1F26] border border-[#2C313C] rounded-xl"
+                  >
+                    <div className="flex items-center gap-2">
+                      <input
+                        type="color"
+                        aria-label={`Cor ${label}`}
+                        value={hexVal}
+                        onChange={(e) => onUpdatePalette(key, e.target.value.toUpperCase())}
+                        className="w-8 h-8 rounded-lg border border-white/20 cursor-pointer bg-transparent p-0 shrink-0"
+                      />
+                      <div className="flex flex-col min-w-0 flex-1">
+                        <span className="text-xs font-semibold text-[#F4F5F7] leading-tight">
+                          {label}
+                        </span>
+                        <input
+                          key={`${key}-${hexVal}`}
+                          type="text"
+                          defaultValue={hexVal.toUpperCase()}
+                          aria-label={`HEX ou RGB de ${label}`}
+                          title="Digite #HEX ou R, G, B e pressione Enter"
+                          onBlur={(e) => {
+                            const parsed = parseColorInput(e.target.value);
+                            if (parsed) {
+                              onUpdatePalette(key, parsed);
+                            } else {
+                              e.target.value = hexVal.toUpperCase();
+                            }
+                          }}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') {
+                              const parsed = parseColorInput(e.currentTarget.value);
+                              if (parsed) {
+                                onUpdatePalette(key, parsed);
+                                e.currentTarget.blur();
+                              }
+                            }
+                          }}
+                          className="w-full mt-0.5 px-1.5 py-0.5 text-[11px] font-mono text-[#D1D5DB] bg-[#14161B] border border-[#2C313C] rounded focus:outline-none focus:border-[#3B82F6] uppercase"
+                        />
+                      </div>
+                    </div>
+                    <div className="grid grid-cols-3 gap-1">
+                      {(
+                        [
+                          ['R', r, (v: number) => rgbTripletToHex(v, g, b)],
+                          ['G', g, (v: number) => rgbTripletToHex(r, v, b)],
+                          ['B', b, (v: number) => rgbTripletToHex(r, g, v)],
+                        ] as Array<[string, number, (v: number) => string]>
+                      ).map(([ch, val, toHex]) => (
+                        <label
+                          key={ch}
+                          className="flex items-center gap-1 px-1.5 py-1 bg-[#14161B] border border-[#262A33] rounded-md"
+                        >
+                          <span className="text-[10px] font-mono font-semibold text-[#788090]">
+                            {ch}
+                          </span>
+                          <input
+                            type="number"
+                            min={0}
+                            max={255}
+                            value={val}
+                            onChange={(e) => {
+                              const next = Number.parseInt(e.target.value, 10);
+                              if (!Number.isNaN(next)) {
+                                onUpdatePalette(key, toHex(next));
+                              }
+                            }}
+                            className="w-full min-w-0 bg-transparent text-[11px] font-mono text-[#F4F5F7] tabular-nums focus:outline-none"
+                          />
+                        </label>
+                      ))}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
           </div>
         </div>
       </section>

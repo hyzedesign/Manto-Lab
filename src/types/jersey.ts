@@ -18,6 +18,18 @@ export type PanelStyle =
 
 export type PatternStyle =
   | 'solid-clean'
+  | 'sao-paulo-tricolor-band'
+  | 'boca-chest-band'
+  | 'ajax-center-pillar'
+  | 'psg-hechter-stripe'
+  | 'river-sash-bold'
+  | 'sampdoria-quad-band'
+  | 'celtic-thick-hoops'
+  | 'checkered-croatia'
+  | 'chevron-v-chest'
+  | 'quarters-harlequin'
+  | 'argyle-retro-90s'
+  | 'sunburst-rays'
   | 'chest-horizontal-band'
   | 'vertical-pinstripes'
   | 'bold-vertical-stripes'

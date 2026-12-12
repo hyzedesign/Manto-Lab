@@ -113,13 +113,17 @@ function getSigningKey(): Buffer {
 
 let cachedVaultPath: string | null = null;
 
+export function getPersistentDataDir(): string {
+  return path.dirname(getVaultFilePath());
+}
+
 function getVaultFilePath(): string {
   if (cachedVaultPath) return cachedVaultPath;
 
   const explicitDir = process.env.DATA_DIR?.trim();
   const candidates = [
     ...(explicitDir ? [path.resolve(explicitDir)] : []),
-    // Persist OUTSIDE the Git deploy folder so Hostinger updates never wipe saved sessions
+    // Persist OUTSIDE the Git deploy folder so Hostinger updates never wipe saved sessions or history
     path.join(os.homedir(), '.manto-lab-vault'),
     path.join(os.tmpdir(), 'manto-lab-vault'),
     path.join(process.cwd(), '.data'),
@@ -143,11 +147,15 @@ function getVaultFilePath(): string {
 }
 
 interface DailyMetricSnapshot {
-  date: string; // YYYY-MM-DD (America/Sao_Paulo)
+  date: string; // YYYY-MM-DD (America/Sao_Paulo, 00:00 -> 23:59)
+  firstRecordedAt?: number;
   updatedAt: number;
   followersCount: number | null;
   viewsCount: number | null;
   videosCount: number | null;
+  openingFollowersCount?: number | null;
+  openingViewsCount?: number | null;
+  openingVideosCount?: number | null;
 }
 
 interface DailyHistoryPoint extends DailyMetricSnapshot {
@@ -170,6 +178,11 @@ interface DailyPlatformEvolution {
     followersPct: number | null;
     viewsPct: number | null;
   };
+  intradayDeltas?: {
+    followers: number | null;
+    views: number | null;
+    videos: number | null;
+  };
   history: DailyHistoryPoint[];
 }
 
@@ -191,6 +204,15 @@ function getBrazilDateKey(timestamp = Date.now()): string {
     year: 'numeric',
     month: '2-digit',
     day: '2-digit',
+  }).format(new Date(timestamp));
+}
+
+function getBrazilTimeHHMM(timestamp = Date.now()): string {
+  return new Intl.DateTimeFormat('pt-BR', {
+    timeZone: 'America/Sao_Paulo',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
   }).format(new Date(timestamp));
 }
 
@@ -268,6 +290,11 @@ function buildEmptyDailyEvolution(platform: SocialPlatform): DailyPlatformEvolut
       followersPct: null,
       viewsPct: null,
     },
+    intradayDeltas: {
+      followers: null,
+      views: null,
+      videos: null,
+    },
     history: [],
   };
 }
@@ -303,10 +330,17 @@ function recordAndComputeDailyEvolution(params: {
     const prevToday = todayIdx >= 0 ? existingList[todayIdx] : null;
     const nextSnapshot: DailyMetricSnapshot = {
       date: params.todayDate,
+      firstRecordedAt: prevToday?.firstRecordedAt ?? prevToday?.updatedAt ?? params.now,
       updatedAt: params.now,
       followersCount: params.followersCount ?? prevToday?.followersCount ?? null,
       viewsCount: params.viewsCount ?? prevToday?.viewsCount ?? null,
       videosCount: params.videosCount ?? prevToday?.videosCount ?? null,
+      openingFollowersCount:
+        prevToday?.openingFollowersCount ?? prevToday?.followersCount ?? params.followersCount ?? null,
+      openingViewsCount:
+        prevToday?.openingViewsCount ?? prevToday?.viewsCount ?? params.viewsCount ?? null,
+      openingVideosCount:
+        prevToday?.openingVideosCount ?? prevToday?.videosCount ?? params.videosCount ?? null,
     };
     if (todayIdx >= 0) {
       existingList[todayIdx] = nextSnapshot;
@@ -367,6 +401,13 @@ function recordAndComputeDailyEvolution(params: {
         ? computePercentDelta(todaySnap.viewsCount, previousSnap.viewsCount)
         : null,
     },
+    intradayDeltas: todaySnap
+      ? {
+          followers: computeNumericDelta(todaySnap.followersCount, todaySnap.openingFollowersCount),
+          views: computeNumericDelta(todaySnap.viewsCount, todaySnap.openingViewsCount),
+          videos: computeNumericDelta(todaySnap.videosCount, todaySnap.openingVideosCount),
+        }
+      : { followers: null, views: null, videos: null },
     history,
   };
 }
@@ -3976,6 +4017,8 @@ export function registerSocialRoutes(app: Express): void {
     const now = Date.now();
     const todayDate = getBrazilDateKey(now);
     const yesterdayDate = getPreviousBrazilDateKey(todayDate);
+    const currentBrazilTime = getBrazilTimeHHMM(now);
+    const dayWindowLabel = '00:00 – 23:59 (Horário de Brasília)';
     const session = getOrCreateSession(req, res, false);
     if (!session) {
       res.json({
@@ -4012,6 +4055,8 @@ export function registerSocialRoutes(app: Express): void {
         dailyEvolution: {
           todayDate,
           yesterdayDate,
+          currentBrazilTime,
+          dayWindowLabel,
           youtube: buildEmptyDailyEvolution('youtube'),
           instagram: buildEmptyDailyEvolution('instagram'),
           facebook: buildEmptyDailyEvolution('facebook'),
@@ -4044,6 +4089,8 @@ export function registerSocialRoutes(app: Express): void {
     const dailyEvolution = {
       todayDate,
       yesterdayDate,
+      currentBrazilTime,
+      dayWindowLabel,
       youtube: recordAndComputeDailyEvolution({
         platform: 'youtube',
         accountKey: ytAccountKey,
@@ -4088,5 +4135,193 @@ export function registerSocialRoutes(app: Express): void {
       dailyEvolution,
     });
   });
+
+  // Backfill prior-day real snapshots cached in browser localStorage if server disk was recreated
+  app.post('/api/social/metrics/sync-history', (req, res) => {
+    const session = getOrCreateSession(req, res, false);
+    if (!session) {
+      res.json({ ok: true, merged: 0 });
+      return;
+    }
+
+    const body = req.body as {
+      snapshots?: Partial<Record<SocialPlatform, DailyMetricSnapshot[]>>;
+    };
+    if (!body?.snapshots || typeof body.snapshots !== 'object') {
+      res.status(400).json({ error: 'Payload inválido.' });
+      return;
+    }
+
+    const todayDate = getBrazilDateKey(Date.now());
+    const selectedMetaPage = getSelectedMetaPage(session);
+    const accountKeys: Record<SocialPlatform, string | null> = {
+      youtube: session.youtube?.channelId
+        ? `youtube:${session.youtube.channelId}`
+        : session.youtube
+          ? `youtube:session:${session.id}`
+          : null,
+      instagram: selectedMetaPage?.instagramId
+        ? `instagram:${selectedMetaPage.instagramId}`
+        : null,
+      facebook: selectedMetaPage?.pageId ? `facebook:${selectedMetaPage.pageId}` : null,
+    };
+
+    const store = loadMetricsHistoryStore();
+    let merged = 0;
+
+    for (const platform of ['youtube', 'instagram', 'facebook'] as SocialPlatform[]) {
+      const accountKey = accountKeys[platform];
+      const incoming = body.snapshots[platform];
+      if (!accountKey || !Array.isArray(incoming) || incoming.length === 0) continue;
+
+      const existingList = Array.isArray(store.accounts[accountKey])
+        ? [...store.accounts[accountKey]]
+        : [];
+      const byDate = new Map(existingList.map((s) => [s.date, s]));
+
+      for (const snap of incoming) {
+        if (!snap || typeof snap.date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(snap.date)) {
+          continue;
+        }
+        if (snap.date > todayDate) continue;
+        if (byDate.has(snap.date)) continue;
+
+        const cleanNum = (v: unknown): number | null =>
+          typeof v === 'number' && Number.isFinite(v) && v >= 0 ? Math.round(v) : null;
+
+        byDate.set(snap.date, {
+          date: snap.date,
+          firstRecordedAt:
+            typeof snap.firstRecordedAt === 'number' ? snap.firstRecordedAt : snap.updatedAt || Date.now(),
+          updatedAt: typeof snap.updatedAt === 'number' ? snap.updatedAt : Date.now(),
+          followersCount: cleanNum(snap.followersCount),
+          viewsCount: cleanNum(snap.viewsCount),
+          videosCount: cleanNum(snap.videosCount),
+          openingFollowersCount: cleanNum(snap.openingFollowersCount ?? snap.followersCount),
+          openingViewsCount: cleanNum(snap.openingViewsCount ?? snap.viewsCount),
+          openingVideosCount: cleanNum(snap.openingVideosCount ?? snap.videosCount),
+        });
+        merged += 1;
+      }
+
+      if (merged > 0) {
+        store.accounts[accountKey] = Array.from(byDate.values())
+          .sort((a, b) => a.date.localeCompare(b.date))
+          .slice(-MAX_METRICS_HISTORY_DAYS);
+      }
+    }
+
+    if (merged > 0) {
+      persistMetricsHistoryStore(store);
+    }
+
+    res.json({ ok: true, merged });
+  });
+
+  // Automatic background daily snapshot capture (00:00 -> 23:59 Horário de Brasília)
+  // Captures opening & closing snapshots for all connected sessions even if the dashboard isn't open at 23:59
+  const captureAllSessionsDailyMetrics = async () => {
+    try {
+      const now = Date.now();
+      const todayDate = getBrazilDateKey(now);
+      const yesterdayDate = getPreviousBrazilDateKey(todayDate);
+      const hhmm = getBrazilTimeHHMM(now);
+      const [hh, mm] = hhmm.split(':').map(Number);
+      const isClosingWindow = hh === 23 && mm >= 45;
+      const isOpeningWindow = hh === 0 && mm <= 20;
+
+      const activeSessions = Object.values(memoryVault.sessions).filter(
+        (s) => s && s.expiresAt > now && (s.youtube || s.meta)
+      );
+      if (activeSessions.length === 0) return;
+
+      const store = loadMetricsHistoryStore();
+
+      for (const session of activeSessions) {
+        const selectedMetaPage = getSelectedMetaPage(session);
+        const ytAccountKey = session.youtube?.channelId
+          ? `youtube:${session.youtube.channelId}`
+          : session.youtube
+            ? `youtube:session:${session.id}`
+            : null;
+        const igAccountKey = selectedMetaPage?.instagramId
+          ? `instagram:${selectedMetaPage.instagramId}`
+          : null;
+        const fbAccountKey = selectedMetaPage?.pageId
+          ? `facebook:${selectedMetaPage.pageId}`
+          : null;
+
+        const keys = [ytAccountKey, igAccountKey, fbAccountKey].filter(Boolean) as string[];
+        const needsCapture =
+          isClosingWindow ||
+          isOpeningWindow ||
+          keys.some((k) => {
+            const list = store.accounts[k] ?? [];
+            const todaySnap = list.find((s) => s.date === todayDate);
+            return !todaySnap || now - todaySnap.updatedAt > 3 * 60 * 60 * 1000;
+          });
+
+        if (!needsCapture) continue;
+
+        try {
+          await maybeRefreshMetaLongLivedToken(session);
+          const [youtube, instagram, facebook] = await Promise.all([
+            fetchYouTubeMetrics(session),
+            fetchInstagramMetrics(session),
+            fetchFacebookMetrics(session),
+          ]);
+
+          recordAndComputeDailyEvolution({
+            platform: 'youtube',
+            accountKey: ytAccountKey,
+            connected: youtube.connected,
+            followersCount: youtube.followersCount,
+            viewsCount: youtube.viewsCount,
+            videosCount: youtube.videosCount,
+            hasError: Boolean(youtube.error),
+            todayDate,
+            yesterdayDate,
+            now,
+          });
+          recordAndComputeDailyEvolution({
+            platform: 'instagram',
+            accountKey: igAccountKey,
+            connected: instagram.connected,
+            followersCount: instagram.followersCount,
+            viewsCount: instagram.viewsCount,
+            videosCount: instagram.videosCount,
+            hasError: Boolean(instagram.error),
+            todayDate,
+            yesterdayDate,
+            now,
+          });
+          recordAndComputeDailyEvolution({
+            platform: 'facebook',
+            accountKey: fbAccountKey,
+            connected: facebook.connected,
+            followersCount: facebook.followersCount,
+            viewsCount: facebook.viewsCount,
+            videosCount: facebook.videosCount,
+            hasError: Boolean(facebook.error),
+            todayDate,
+            yesterdayDate,
+            now,
+          });
+        } catch (err) {
+          console.warn('[socialService] Captura automática diária falhou para sessão:', err);
+        }
+      }
+    } catch (err) {
+      console.warn('[socialService] Erro no agendador diário de métricas:', err);
+    }
+  };
+
+  // Run once shortly after startup and every 12 minutes so 00:00 and 23:45-23:59 BRT are always captured
+  setTimeout(() => {
+    void captureAllSessionsDailyMetrics();
+  }, 20_000).unref();
+  setInterval(() => {
+    void captureAllSessionsDailyMetrics();
+  }, 12 * 60 * 1000).unref();
 }
 
