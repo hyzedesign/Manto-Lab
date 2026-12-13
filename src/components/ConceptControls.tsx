@@ -93,6 +93,7 @@ const PANEL_OPTIONS: Array<{ value: PanelStyle; label: string }> = [
 
 const PATTERN_OPTIONS: Array<{ value: PatternStyle; label: string }> = [
   { value: 'solid-clean', label: 'Lisa Profissional' },
+  { value: 'santa-cruz-coral-hoops', label: 'Faixas Tricolores Coral (Santa Cruz)' },
   { value: 'sao-paulo-tricolor-band', label: 'Faixa Tricolor (São Paulo)' },
   { value: 'boca-chest-band', label: 'Faixa Central Larga (Boca Jr)' },
   { value: 'ajax-center-pillar', label: 'Faixa Vertical Central (Ajax)' },

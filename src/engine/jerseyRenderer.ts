@@ -175,6 +175,7 @@ function resolveTextColors(concept: JerseyConcept): {
   }
 
   const twoTonePatterns = new Set<JerseyConcept['patternStyle']>([
+    'santa-cruz-coral-hoops',
     'sao-paulo-tricolor-band',
     'boca-chest-band',
     'ajax-center-pillar',
@@ -399,7 +400,38 @@ function drawPatternLayer(
   const sashColor = getEffectiveSashColor(palette);
   const tonal = shadeHex(palette.primary, hexLuminance(palette.primary) > 0.48 ? -16 : 18);
 
-  if (patternStyle === 'sao-paulo-tricolor-band') {
+  const isSantaCruz = concept.clubId === 'santa-cruz';
+
+  if (patternStyle === 'santa-cruz-coral-hoops') {
+    // Iconic Santa Cruz (Cobra Coral) horizontal tricolor hoops:
+    // RED (secondary) and BLACK (accent) NEVER touch — ALWAYS separated by crisp WHITE (primary) stripes!
+    // Upper shoulder zone (y < -128) stays primary white so a black collar never touches red.
+    const redBand = stripeColor;
+    const blackBand =
+      palette.accent.toLowerCase() !== redBand.toLowerCase() &&
+      palette.accent.toLowerCase() !== palette.primary.toLowerCase()
+        ? palette.accent
+        : '#141417';
+    const separatorWhite = palette.primary;
+    const bandH = 26;
+    const gapH = 15;
+    const cycleH = (bandH + gapH) * 2; // Red -> White -> Black -> White
+
+    for (let y = -124; y <= 220; y += cycleH) {
+      // Red hoop
+      ctx.fillStyle = redBand;
+      ctx.fillRect(-170, y, 340, bandH);
+      // Mandatory white separator between red and black
+      ctx.fillStyle = separatorWhite;
+      ctx.fillRect(-170, y + bandH, 340, gapH);
+      // Black hoop
+      ctx.fillStyle = blackBand;
+      ctx.fillRect(-170, y + bandH + gapH, 340, bandH);
+      // Mandatory white separator before next red hoop
+      ctx.fillStyle = separatorWhite;
+      ctx.fillRect(-170, y + bandH * 2 + gapH, 340, gapH);
+    }
+  } else if (patternStyle === 'sao-paulo-tricolor-band') {
     // Iconic São Paulo FC tricolor horizontal chest band: top bar (secondary / red), crisp base gap (primary / white), bottom bar (accent / black)
     const topBarColor = stripeColor;
     const bottomBarColor =
@@ -447,12 +479,12 @@ function drawPatternLayer(
     // Classic PSG Daniel Hechter central vertical stripe framed by dual crisp borders
     ctx.fillStyle = stripeColor;
     ctx.fillRect(-40, -214, 80, 440);
-    ctx.fillStyle = palette.trim;
-    ctx.fillRect(-52, -214, 8, 440);
-    ctx.fillRect(44, -214, 8, 440);
+    ctx.fillStyle = isSantaCruz ? '#F7F7F5' : palette.trim;
+    ctx.fillRect(-52, -214, 12, 440);
+    ctx.fillRect(40, -214, 12, 440);
     ctx.fillStyle = palette.accent;
-    ctx.fillRect(-57, -214, 2.5, 440);
-    ctx.fillRect(54.5, -214, 2.5, 440);
+    ctx.fillRect(-57, -214, 3, 440);
+    ctx.fillRect(54, -214, 3, 440);
   } else if (patternStyle === 'river-sash-bold') {
     // Classic broad River Plate / Vasco diagonal sash (Left Shoulder -> Right Hip) with sharp twin trims
     ctx.fillStyle = sashColor;
@@ -466,24 +498,54 @@ function drawPatternLayer(
     ctx.closePath();
     ctx.fill();
 
-    ctx.strokeStyle = palette.accent;
-    ctx.lineWidth = 3.2;
-    ctx.beginPath();
-    ctx.moveTo(-92, -216);
-    ctx.lineTo(174, 148);
-    ctx.moveTo(-174, -134);
-    ctx.lineTo(106, 228);
-    ctx.stroke();
+    if (isSantaCruz) {
+      // Santa Cruz rule: white buffer separates red sash from outer black edge lines
+      ctx.strokeStyle = '#F7F7F5';
+      ctx.lineWidth = 10;
+      ctx.beginPath();
+      ctx.moveTo(-92, -216);
+      ctx.lineTo(174, 148);
+      ctx.moveTo(-174, -134);
+      ctx.lineTo(106, 228);
+      ctx.stroke();
+
+      ctx.strokeStyle = palette.accent;
+      ctx.lineWidth = 3.2;
+      ctx.beginPath();
+      ctx.moveTo(-84, -220);
+      ctx.lineTo(182, 144);
+      ctx.moveTo(-182, -130);
+      ctx.lineTo(98, 232);
+      ctx.stroke();
+    } else {
+      ctx.strokeStyle = palette.accent;
+      ctx.lineWidth = 3.2;
+      ctx.beginPath();
+      ctx.moveTo(-92, -216);
+      ctx.lineTo(174, 148);
+      ctx.moveTo(-174, -134);
+      ctx.lineTo(106, 228);
+      ctx.stroke();
+    }
   } else if (patternStyle === 'sampdoria-quad-band') {
-    // Classic Sampdoria 4-layer chest band (trim -> secondary -> accent -> trim)
+    // Classic Sampdoria 4-layer chest band (on Santa Cruz, inserts crisp white divider between red & black)
     ctx.fillStyle = palette.trim;
     ctx.fillRect(-170, -110, 340, 12);
     ctx.fillStyle = stripeColor;
-    ctx.fillRect(-170, -98, 340, 22);
-    ctx.fillStyle = palette.accent;
-    ctx.fillRect(-170, -76, 340, 22);
-    ctx.fillStyle = palette.trim;
-    ctx.fillRect(-170, -54, 340, 12);
+    ctx.fillRect(-170, -98, 340, 20);
+    if (isSantaCruz) {
+      ctx.fillStyle = '#F7F7F5';
+      ctx.fillRect(-170, -78, 340, 8);
+      ctx.fillStyle = palette.accent;
+      ctx.fillRect(-170, -70, 340, 20);
+      ctx.fillStyle = palette.trim;
+      ctx.fillRect(-170, -50, 340, 12);
+    } else {
+      ctx.fillStyle = palette.accent;
+      ctx.fillRect(-170, -78, 340, 22);
+      ctx.fillStyle = palette.trim;
+      ctx.fillRect(-170, -56, 340, 12);
+    }
   } else if (patternStyle === 'celtic-thick-hoops') {
     // Authentic wide Celtic / Flamengo alternating horizontal hoops
     ctx.fillStyle = stripeColor;
@@ -3745,6 +3807,7 @@ export function renderVideoFrame(
       cursor.pressing = true;
       const patternDragLabels: Record<JerseyConcept['patternStyle'], string> = {
         'solid-clean': 'Recorte Lateral',
+        'santa-cruz-coral-hoops': 'Faixas Cobra Coral',
         'sao-paulo-tricolor-band': 'Faixa Tricolor SP',
         'boca-chest-band': 'Faixa Central Boca',
         'ajax-center-pillar': 'Faixa Central Ajax',

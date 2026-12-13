@@ -162,6 +162,7 @@ function migrateLegacyConcept(raw: JerseyConcept): JerseyConcept {
   ]);
   const validPatterns = new Set([
     'solid-clean',
+    'santa-cruz-coral-hoops',
     'sao-paulo-tricolor-band',
     'boca-chest-band',
     'ajax-center-pillar',

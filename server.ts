@@ -57,7 +57,7 @@ const CLUB_CREST_URLS: Record<string, string> = {
   ferroviaria: 'https://a.espncdn.com/i/teamlogos/soccer/500/18126.png',
   'volta-redonda': 'https://a.espncdn.com/i/teamlogos/soccer/500/4806.png',
   'athletic-club': 'https://a.espncdn.com/i/teamlogos/soccer/500/20851.png',
-  // Série C (20)
+  // Série C (24)
   'ponte-preta': 'https://a.espncdn.com/i/teamlogos/soccer/500/3459.png',
   guarani: 'https://a.espncdn.com/i/teamlogos/soccer/500/3448.png',
   ituano: 'https://a.espncdn.com/i/teamlogos/soccer/500/4774.png',
@@ -79,6 +79,10 @@ const CLUB_CREST_URLS: Record<string, string> = {
   retro: 'https://upload.wikimedia.org/wikipedia/pt/4/4b/Retr%C3%B4_FC_Brasil-PE_%28BRA%29.png',
   itabaiana: 'https://a.espncdn.com/i/teamlogos/soccer/500/6214.png',
   floresta: 'https://a.espncdn.com/i/teamlogos/soccer/500/18958.png',
+  'santa-cruz': 'https://a.espncdn.com/i/teamlogos/soccer/500/4929.png',
+  'barra-sc': 'https://upload.wikimedia.org/wikipedia/commons/4/40/Barra_FC_2021_crest.png',
+  'inter-de-limeira': 'https://a.espncdn.com/i/teamlogos/soccer/500/18963.png',
+  maranhao: 'https://upload.wikimedia.org/wikipedia/pt/6/6d/Maranh%C3%A3o_Atl%C3%A9tico_Clube.png',
   // Europa (30)
   'real-madrid': 'https://a.espncdn.com/i/teamlogos/soccer/500/86.png',
   barcelona: 'https://a.espncdn.com/i/teamlogos/soccer/500/83.png',
@@ -404,6 +408,7 @@ async function startServer() {
 
   const PATTERN_LABELS_PT: Record<string, string> = {
     'solid-clean': 'base lisa limpa',
+    'santa-cruz-coral-hoops': 'faixas tricolores da Cobra Coral separadas pelo branco',
     'sao-paulo-tricolor-band': 'faixa tricolor no peito (estilo São Paulo)',
     'boca-chest-band': 'faixa horizontal central larga (estilo Boca Juniors)',
     'ajax-center-pillar': 'faixa vertical central larga (estilo Ajax)',
@@ -547,7 +552,11 @@ REGRAS OBRIGATÓRIAS DE DESIGN FUTEBOLÍSTICO:
 3. Se a edição for "all-black", use paleta toda em tons de preto/grafite sofisticados e crestColorMode="all-black". Se for "all-white", use branco/off-white/prata e crestColorMode="all-white". Caso contrário, respeite fielmente as cores do clube e garanta alto contraste entre primary, secondary e accent/trim.
 4. ATENÇÃO AOS NOMES E TIPOGRAFIA NA CAMISA: Defina "chestWordmark" como o nome POPULAR e CONCISO do clube (ex: "${club.chestWordmark || club.name.toUpperCase()}", MÁXIMO 14 caracteres — NUNCA escreva nomes burocráticos longos como "ASSOCIAÇÃO CHAPECOENSE DE FUTEBOL" ou "CLUBE DE REGATAS DO FLAMENGO" para não ficar pequeno ou cortado!). Defina "backName" também curto (máx 12 caracteres, ex: "${club.defaultBackName || club.shortName}"). Para "fontStyle", priorize fontes com pegada street/retrô de futebol ("greek-freak", "lt-glockenspiel", "mexican-fiesta", "kelvinized", "retro-arch-serif", "street-blackletter", "vintage-slab-arch", "street-script", "y2k-street-wide", além de "classic-serif" ou "pro-grotesque") variando o estilo de acordo com a identidade do clube!
 5. ${VIDEO_TIMELINE_SYNC_RULES}${recentBlock}
-6. O campo "socialCaption" e o campo "stageHighlights.ctaNote" também devem seguir o estilo "${archetype.label}", sem repetir clichês e SEM pedir like, curtida, inscrição ou para seguir — feche perguntando qual próxima camisa ou clube fazer.`;
+6. O campo "socialCaption" e o campo "stageHighlights.ctaNote" também devem seguir o estilo "${archetype.label}", sem repetir clichês e SEM pedir like, curtida, inscrição ou para seguir — feche perguntando qual próxima camisa ou clube fazer.${
+        club.id === 'santa-cruz'
+          ? `\n7. REGRA SAGRADA E OBRIGATÓRIA DO SANTA CRUZ (COBRA CORAL): O PRETO (#141417) e o VERMELHO (#D3151B) NUNCA podem se encostar diretamente na camisa! Use SEMPRE o BRANCO (#F7F7F5) como cor primária (primary) e separador obrigatório (trim="#F7F7F5") entre qualquer faixa, gola ou detalhe preto e vermelho. Use padronagem "santa-cruz-coral-hoops" ou "sao-paulo-tricolor-band" com panelStyle="clean-none" e detailStyle="none" para garantir 100% de separação branca entre o preto e o vermelho!`
+          : ''
+      }`;
 
       const responseSchema = {
         type: Type.OBJECT,
@@ -632,6 +641,7 @@ REGRAS OBRIGATÓRIAS DE DESIGN FUTEBOLÍSTICO:
             type: Type.STRING,
             enum: [
               'solid-clean',
+              'santa-cruz-coral-hoops',
               'sao-paulo-tricolor-band',
               'boca-chest-band',
               'ajax-center-pillar',
@@ -798,9 +808,37 @@ REGRAS OBRIGATÓRIAS DE DESIGN FUTEBOLÍSTICO:
       if (parsed && typeof parsed === 'object') {
         parsed.narrativeStyle = archetype.id;
         parsed.narrationScript = ensureSignatureCatchphrase(parsed.narrationScript);
+        const effectiveEdition = kitEdition || parsed.kitEdition || 'tradicional';
         if (parsed.palette && typeof parsed.palette === 'object') {
-          const effectiveEdition = kitEdition || parsed.kitEdition || 'tradicional';
           parsed.palette.boardTint = effectiveEdition === 'all-white' ? '#E5E3DC' : '#ECEBE6';
+        }
+        // Hard statutory guardrail for Santa Cruz FC: black and red must NEVER directly touch on non-monochrome editions!
+        if (
+          club.id === 'santa-cruz' &&
+          effectiveEdition !== 'all-black' &&
+          effectiveEdition !== 'all-white'
+        ) {
+          parsed.palette = {
+            ...(parsed.palette || {}),
+            primary: '#F7F7F5',
+            secondary: '#D3151B',
+            accent: '#141417',
+            trim: '#F7F7F5',
+            collar: '#141417',
+            boardTint: '#ECEBE6',
+          };
+          const safeSantaCruzPatterns = new Set([
+            'santa-cruz-coral-hoops',
+            'sao-paulo-tricolor-band',
+            'solid-clean',
+          ]);
+          if (!safeSantaCruzPatterns.has(parsed.patternStyle)) {
+            parsed.patternStyle = 'santa-cruz-coral-hoops';
+          }
+          parsed.panelStyle = 'clean-none';
+          if (parsed.detailStyle === 'ornamental-side-tape' || parsed.detailStyle === 'side-chevrons') {
+            parsed.detailStyle = 'none';
+          }
         }
       }
       res.json({ concept: parsed });
